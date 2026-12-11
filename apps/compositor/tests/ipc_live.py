@@ -4,7 +4,7 @@ Start a fresh one first (it is locked by the end, so use a new one per run):
 
     target/debug/compositor --winit
 
-then run this with `python3 -I compositor/tests/ipc_live.py`. It only selects
+then run this with `python3 -I apps/compositor/tests/ipc_live.py`. It only selects
 workspaces A, S and D, which have no application attached. It must not be run
 against the real session: it locks the screen.
 """

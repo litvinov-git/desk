@@ -10,3 +10,13 @@ I am writing a simple desktop environment (mostly for myself but it should be po
 - file manager, a cli and a gui one
 
 This directory is going to be the project directory for the entire DE project. 
+
+## Layout
+One git repo and one Cargo workspace (root `Cargo.toml`, one `Cargo.lock`, one `target/`), history of the former repos kept (`git subtree`).
+- `apps/compositor` – the Smithay compositor (was `litvinov-git/compositor`; has its own `CLAUDE.md`, `docs/`, `pkg/` PKGBUILD, `resources/`).
+- `apps/player` – the mpdgrid music player, package `mpdgrid` (was `litvinov-git/mpdgrid`; own `CLAUDE.md`, `UI.md`, `ROADMAP.md`).
+- `apps/gallery` – deskkit widget gallery and headless screenshots.
+- `crates/protocol` – compositor IPC wire format. `crates/deskkit` / `crates/deskkit-core` – shared egui UI kit and its toolkit-free half. `crates/mpdgrid-core` – player backend without a toolkit.
+- Per-crate `docs/` live next to the crate. Rustfmt: root `rustfmt.toml` (120 cols); `apps/compositor` and `crates/protocol` keep rustfmt defaults.
+- `just check` at the root checks everything; `just compositor::…` and `just player::…` are the app recipes. Read an app's `CLAUDE.md` before working in it.
+Future tools (hub, ctl, screenshots, settings panels, file manager) become new `apps/*` and `crates/*` members.

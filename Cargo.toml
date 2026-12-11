@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = [
+    "apps/compositor",
+    "apps/player",
+    "apps/gallery",
+    "crates/protocol",
+    "crates/mpdgrid-core",
+    "crates/deskkit",
+    "crates/deskkit-core",
+]
+default-members = ["apps/compositor", "apps/player"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+protocol = { path = "crates/protocol" }
+mpdgrid-core = { path = "crates/mpdgrid-core" }
+deskkit = { path = "crates/deskkit" }
+deskkit-core = { path = "crates/deskkit-core" }

@@ -1,6 +1,0 @@
-target
-
-# makepkg
-/pkg/src/
-/pkg/pkg/
-/pkg/*.pkg.tar.*

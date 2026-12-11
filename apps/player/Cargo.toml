@@ -1,13 +1,15 @@
-[workspace]
-resolver = "3"
-members = ["crates/core", "crates/deskkit-core", "crates/deskkit", "crates/egui", "crates/gallery"]
-default-members = ["crates/egui"]
+[package]
+name = "mpdgrid"
+version.workspace = true
+edition.workspace = true
+description = "mpdgrid with egui and FastFrame"
 
-[workspace.package]
-version = "0.1.0"
-edition = "2024"
-
-[workspace.dependencies]
-mpdgrid-core = { path = "crates/core" }
-deskkit = { path = "crates/deskkit" }
-deskkit-core = { path = "crates/deskkit-core" }
+[dependencies]
+mpdgrid-core.workspace = true
+deskkit.workspace = true
+deskkit-core.workspace = true
+eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11", "default_fonts", "clipboard", "accesskit"] }
+egui = "0.38"
+fastframe-ui = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-scroll = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+serde = { version = "1", features = ["derive"] }

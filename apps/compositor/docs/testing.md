@@ -103,7 +103,7 @@ event diffing. The rest needs a compositor: start a fresh nested one and run the
 script, which locks it (so use a new one each time):
 
     target/debug/compositor --winit
-    python3 -I compositor/tests/ipc_live.py
+    python3 -I apps/compositor/tests/ipc_live.py
 
 It finds the socket in `$XDG_RUNTIME_DIR` (`compositor-wayland-N.sock`), so
 there must be only one instance running. It checks the queries, commands,

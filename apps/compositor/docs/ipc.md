@@ -7,9 +7,9 @@ each other.
 
 ## What exists
 
-- `protocol/` is the wire format, with tests (`protocol/tests/wire.rs`). It has
+- `crates/protocol/` is the wire format, with tests (`crates/protocol/tests/wire.rs`). It has
   no sockets and does not know the compositor.
-- `compositor/src/ipc/` is the socket side of it: the safe tier below. Not
+- `apps/compositor/src/ipc/` is the socket side of it: the safe tier below. Not
   built yet: the grant tier (`docs/control.md`), tool spawning with the path checks,
   and `cctl`.
 
@@ -27,14 +27,14 @@ each other.
   change.
 - Commands: `hello monitors workspaces focused locked run lock monitor-enable
   monitor-rotate subscribe`. Events: `monitor-added monitor-removed switch
-  workspace layout focus lock`. These mirror `compositor/src/api.rs`.
+  workspace layout focus lock`. These mirror `apps/compositor/src/api.rs`.
 
 ### In the compositor
 
 - `socket.rs` creates the socket (checks below), `outbox.rs` is a client's
   bounded output queue, `snapshot.rs` is the picture compared after each batch
   of events, `commands.rs` is what requests do, `mod.rs` is the connections.
-  The first three are tested without a compositor; `compositor/tests/ipc_live.py`
+  The first three are tested without a compositor; `apps/compositor/tests/ipc_live.py`
   drives a nested one (see `docs/testing.md`).
 - It starts from `main.rs` (`start_ipc`) and is simply off, with a warning, if
   the socket cannot be made safely.
