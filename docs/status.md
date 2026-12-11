@@ -36,15 +36,25 @@ The lock screen:
 
 ## Installed on the user's machine
 
-- `/usr/local/bin/compositor` is a copy (not a symlink) of a release
-  build; check its date against `git log` before assuming it is current. Rebuilding does not change the session until:
-  `sudo install -m755 target/release/compositor /usr/local/bin/compositor`
-- `/usr/local/bin/compositor-session` is the SDDM session's wrapper
-  (`/usr/share/wayland-sessions/compositor.desktop`). It sets `TERMINAL`,
-  `WINDOW_MANAGER` and `DESKTOP_LOCK="pkill -USR1 -x compositor"`, and logs to
-  `~/.local/state/compositor.log`.
-- The screen sharing portal file is installed in
-  `~/.config/xdg-desktop-portal/` (command in `README.md`).
+- Install is a local pacman package: `pkg/PKGBUILD` builds the checkout (no
+  download; version `0.1.0.r<commits>.g<hash>`). `just install` builds it as the
+  user and runs `sudo pacman -U`; do not prefix it with `sudo`, or `target/`
+  becomes root-owned. A new build is used at the next login.
+- The package installs `/usr/bin/compositor`, `/usr/bin/compositor-session`
+  (the SDDM session's wrapper: sets `TERMINAL`, `WINDOW_MANAGER` and
+  `DESKTOP_LOCK="pkill -USR1 -x compositor"`, logs to
+  `~/.local/state/compositor.log`), `/usr/share/wayland-sessions/compositor.desktop`
+  and `/usr/share/xdg-desktop-portal/compositor-portals.conf`. The wrapper and
+  desktop file live in `resources/`.
+- Until the user switches over, the older hand-placed copies are still in
+  `/usr/local/bin/{compositor,compositor-session}` and
+  `/usr/share/wayland-sessions/compositor.desktop`. They must be removed once
+  (pacman will not overwrite them, and `/usr/local/bin` shadows `/usr/bin`).
+  Check whether that happened (`pacman -Qo /usr/bin/compositor`) before
+  assuming the package is what runs. A login through the packaged wrapper has
+  not been tested.
+- The screen sharing portal file is also in `~/.config/xdg-desktop-portal/`
+  (command in `README.md`); the packaged system copy makes that redundant.
 - The user's daily compositor so far is Hyprland (`~/.config/hypr/`, read it,
   don't change it).
 
