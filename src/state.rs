@@ -5,7 +5,7 @@ use std::{collections::HashMap, ffi::OsString, process::Child, sync::Arc, time::
 
 use smithay::{
     desktop::{PopupGrab, PopupManager, Window},
-    input::{Seat, keyboard::KeyboardHandle, keyboard::XkbConfig, pointer::PointerHandle},
+    input::{Seat, keyboard::KeyboardHandle, pointer::PointerHandle},
     output::Output,
     reexports::{
         calloop::{
@@ -28,7 +28,7 @@ use crate::{
     api::Event,
     backend::Backend,
     handlers::{Protocols, lock::Lock},
-    input::InputState,
+    input::{InputState, devices::xkb_config},
     model::workspaces::Workspaces,
     render::{capture::Captures, cursor::Cursor},
     settings::Config,
@@ -102,11 +102,7 @@ impl State {
         let mut protocols = Protocols::new(&display_handle);
 
         let mut seat = protocols.seat.new_wl_seat(&display_handle, "seat0");
-        let xkb = XkbConfig {
-            layout: config.keyboard.layout,
-            options: Some(config.keyboard.options.into()),
-            ..Default::default()
-        };
+        let xkb = xkb_config(&config.keyboard.keymap);
         let keyboard = seat.add_keyboard(
             xkb,
             config.keyboard.repeat_delay,

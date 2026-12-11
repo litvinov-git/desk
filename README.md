@@ -30,6 +30,13 @@ laptop panel off while an external monitor is connected:
         api.spawn(LOCK);
     }
 
+## Input devices
+
+`Config::devices` overrides the keymap or pointer speed of single devices, by
+their libinput names. The compositor logs each device name as it appears (so
+does `libinput list-devices`). The keymap follows the keyboard being typed on; the selected layout is
+shared.
+
 ## Behavior
 
 - Workspaces A S D Z F C V X are fixed. Every monitor shows exactly one.

@@ -30,6 +30,8 @@ pub struct Config {
     /// Pixels a divider moves per resize.
     pub resize_step: i32,
     pub keyboard: Keyboard,
+    /// Devices that differ from the rest.
+    pub devices: &'static [Device],
     pub touchpad: Touchpad,
     pub cursor: Cursor,
     /// Monitors whose name starts with this are placed rightmost.
@@ -105,9 +107,25 @@ pub struct Border {
     pub unfocused: u32,
 }
 
-pub struct Keyboard {
+/// What the keys of a keyboard mean.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Keymap {
     pub layout: &'static str,
     pub options: &'static str,
+}
+
+/// Overrides for one input device; `None` keeps the common setting.
+pub struct Device {
+    /// As libinput names it; the log lists each device as it appears.
+    pub name: &'static str,
+    pub keymap: Option<Keymap>,
+    /// Pointer speed, -1.0 to 1.0.
+    pub sensitivity: Option<f64>,
+}
+
+pub struct Keyboard {
+    /// For keyboards without their own in `Config::devices`.
+    pub keymap: Keymap,
     pub repeat_delay: i32,
     pub repeat_rate: i32,
 }

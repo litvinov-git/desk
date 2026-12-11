@@ -19,7 +19,7 @@ use smithay::{
             output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements},
         },
         egl::{EGLContext, EGLDisplay},
-        input::InputEvent,
+        input::{Event as BackendEvent, InputEvent, KeyState, KeyboardKeyEvent},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::gles::GlesRenderer,
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
@@ -42,8 +42,12 @@ use smithay::{
 };
 use smithay_drm_extras::drm_scanner::{DrmScanEvent, DrmScanner};
 
+/// The evdev code of the A key.
+const KEY_A: u32 = 30;
+
 use crate::{
     backend::{Backend, new_output},
+    input::devices::device_config,
     render::Element,
     settings::Config,
     state::State,
@@ -98,6 +102,11 @@ impl Udev {
 
     /// Prepares an input device, and remembers keyboards for their LEDs.
     fn device_added(&mut self, device: &mut InputDevice, config: &Config) {
+        let name = InputDevice::name(device);
+        tracing::info!(name = &*name, "input device");
+        if let Some(sensitivity) = device_config(config, &name).and_then(|d| d.sensitivity) {
+            let _ = device.config_accel_set_speed(sensitivity);
+        }
         if device.has_capability(DeviceCapability::Keyboard) {
             self.keyboards.push(device.clone());
         }
@@ -200,6 +209,15 @@ pub fn start(
                     InputEvent::DeviceAdded { device } => udev.device_added(device, state.config),
                     InputEvent::DeviceRemoved { device } => udev.keyboards.retain(|k| k != device),
                     _ => {}
+                }
+            }
+            // Buttons and hotkeys without letters don't choose the keymap.
+            if let InputEvent::Keyboard { event } = &event
+                && event.state() == KeyState::Pressed
+            {
+                let device = BackendEvent::device(event);
+                if device.keyboard_has_key(KEY_A).unwrap_or(false) {
+                    state.use_keymap_of(&InputDevice::name(&device));
                 }
             }
             state.handle_input(event);

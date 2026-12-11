@@ -1,5 +1,6 @@
 //! Input events.
 
+pub mod devices;
 mod gestures;
 mod hit;
 mod keyboard;
@@ -20,11 +21,13 @@ use smithay::{
 
 use crate::{
     api::{Event, Switch},
-    settings::{Action, Bind, Config, Mods},
+    settings::{Action, Bind, Config, Keymap, Mods},
     state::State,
 };
 
 pub struct InputState {
+    /// The one in use, which follows the keyboard being typed on.
+    keymap: Keymap,
     /// The configured binds plus two per workspace.
     binds: Vec<Bind>,
     /// Keys whose press was handled by a bind, so the release is too.
@@ -56,6 +59,7 @@ impl InputState {
         });
         Self {
             binds: config.binds.iter().copied().chain(workspaces).collect(),
+            keymap: config.keyboard.keymap,
             swallowed: HashSet::new(),
             repeat: None,
             super_tap: false,

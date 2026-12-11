@@ -115,11 +115,22 @@ pub const CONFIG: Config = Config {
     background: 0x000000ff,
     resize_step: 200,
     keyboard: Keyboard {
-        layout: "us,ru",
-        options: "grp:ctrl_space_toggle,caps:swapescape",
+        keymap: Keymap {
+            layout: "us,ru",
+            options: "grp:ctrl_space_toggle",
+        },
         repeat_delay: 600,
         repeat_rate: 25,
     },
+    // The built in keyboard also has Caps Lock and Escape swapped.
+    devices: &[Device {
+        name: "AT Translated Set 2 keyboard",
+        keymap: Some(Keymap {
+            layout: "us,ru",
+            options: "grp:ctrl_space_toggle,caps:swapescape",
+        }),
+        sensitivity: None,
+    }],
     touchpad: Touchpad {
         tap: true,
         natural_scroll: true,
