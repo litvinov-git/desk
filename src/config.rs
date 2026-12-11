@@ -5,12 +5,22 @@ use std::time::Duration;
 use smithay::input::keyboard::keysyms as key;
 
 use crate::{
+    api::{Api, Event, Switch},
     model::layout::{Direction::*, Mode},
     settings::{Action::*, *},
 };
 
 const TERMINAL: &str = "rio";
 const MENU: &str = "pkill fuzzel || fuzzel";
+const CONFIG_MENU: &str = "zsh -c $HOME/.local/bin/menu.sh";
+const LOCK: &str = "waylock -init-color 0x221111 -input-color 0x112211 -fail-color 0x221111";
+/// The laptop's own screen.
+const PANEL: &str = "eDP-1";
+
+const VOLUME_UP: &str = r#"wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 2%+ && makoctl dismiss -a && notify-send "$(wpctl get-volume @DEFAULT_AUDIO_SINK@)" && sleep 0.8 && makoctl dismiss -n 0"#;
+const VOLUME_DOWN: &str = r#"wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%- && makoctl dismiss -a && notify-send "$(wpctl get-volume @DEFAULT_AUDIO_SINK@)" -t 800"#;
+const MUTE: &str = r#"wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && makoctl dismiss -a && notify-send "$(wpctl get-volume @DEFAULT_AUDIO_SINK@)" -t 800"#;
+const MIC_MUTE: &str = r#"wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && makoctl dismiss -a && notify-send "[input] $(wpctl get-volume @DEFAULT_AUDIO_SOURCE@)" -t 800"#;
 
 const SUPER: Mods = Mods {
     logo: true,
@@ -21,6 +31,12 @@ const SUPER: Mods = Mods {
 const SUPER_CTRL: Mods = Mods {
     ctrl: true,
     ..SUPER
+};
+const NONE: Mods = Mods {
+    logo: false,
+    ctrl: false,
+    alt: false,
+    shift: false,
 };
 const CTRL_ALT: Mods = Mods {
     logo: false,
@@ -64,8 +80,30 @@ pub const CONFIG: Config = Config {
         bind(SUPER, key::KEY_Up, Resize(Up)),
         bind(SUPER, key::KEY_Down, Resize(Down)),
         bind(CTRL_ALT, key::KEY_BackSpace, Quit),
+        bind(SUPER, key::KEY_g, Spawn(CONFIG_MENU)),
+        bind(SUPER, key::KEY_Escape, Spawn("makoctl dismiss -a")),
+        bind(SUPER_CTRL, key::KEY_q, Spawn("hyprpicker -a")),
+        bind(SUPER_CTRL, key::KEY_Right, Custom(rotate_clockwise)),
+        bind(SUPER_CTRL, key::KEY_Left, Custom(rotate_counterclockwise)),
+        bind(SUPER_CTRL, key::KEY_m, Custom(toggle_panel)),
+        held(key::KEY_XF86AudioRaiseVolume, VOLUME_UP),
+        held(key::KEY_XF86AudioLowerVolume, VOLUME_DOWN),
+        held(key::KEY_XF86AudioMute, MUTE),
+        held(key::KEY_XF86AudioMicMute, MIC_MUTE),
+        held(
+            key::KEY_XF86MonBrightnessUp,
+            "brightnessctl -e4 -n2 set 5%+",
+        ),
+        held(
+            key::KEY_XF86MonBrightnessDown,
+            "brightnessctl -e4 -n2 set 5%-",
+        ),
+        media(key::KEY_XF86AudioPlay, "playerctl play-pause"),
+        media(key::KEY_XF86AudioNext, "playerctl next"),
+        media(key::KEY_XF86AudioPrev, "playerctl previous"),
     ],
     super_tap: Some(Spawn(MENU)),
+    on_event,
     autostart: &[],
     launch_cooldown: Duration::from_secs(5),
     border: Border {
@@ -85,7 +123,11 @@ pub const CONFIG: Config = Config {
         tap: true,
         natural_scroll: true,
     },
-    cursor_size: 24,
+    cursor: Cursor {
+        size: 24,
+        hide_after: Some(Duration::from_secs(10)),
+        hide_on_key_press: true,
+    },
     internal_output_prefix: "eDP",
 };
 
@@ -103,5 +145,66 @@ const fn app(app_id: &'static str, command: &'static str) -> Option<App> {
 }
 
 const fn bind(mods: Mods, key: u32, action: Action) -> Bind {
-    Bind { mods, key, action }
+    Bind {
+        mods,
+        key,
+        action,
+        locked: false,
+        repeat: false,
+    }
+}
+
+/// A media key: no modifiers, and it works on the lock screen.
+const fn media(key: u32, command: &'static str) -> Bind {
+    Bind {
+        locked: true,
+        ..bind(NONE, key, Spawn(command))
+    }
+}
+
+/// A media key that repeats while held.
+const fn held(key: u32, command: &'static str) -> Bind {
+    Bind {
+        repeat: true,
+        ..media(key, command)
+    }
+}
+
+/// Locks when the lid closes, and turns the laptop panel off while an external
+/// monitor is in use.
+fn on_event(api: &mut dyn Api, event: &Event) {
+    if let Event::Switch {
+        switch: Switch::Lid,
+        on: true,
+    } = event
+    {
+        api.spawn(LOCK);
+    }
+    if let Event::MonitorAdded { name } | Event::MonitorRemoved { name } = event
+        && name != PANEL
+    {
+        let external = api.monitors().iter().any(|m| m.name != PANEL && m.enabled);
+        api.set_monitor_enabled(PANEL, !external);
+    }
+}
+
+fn toggle_panel(api: &mut dyn Api) {
+    if let Some(panel) = api.monitors().into_iter().find(|m| m.name == PANEL) {
+        api.set_monitor_enabled(PANEL, !panel.enabled);
+    }
+}
+
+fn rotate_clockwise(api: &mut dyn Api) {
+    rotate(api, 1);
+}
+
+fn rotate_counterclockwise(api: &mut dyn Api) {
+    rotate(api, 3);
+}
+
+/// Turns the focused monitor by quarter turns.
+fn rotate(api: &mut dyn Api, quarters: u8) {
+    if let Some(monitor) = api.monitors().into_iter().find(|m| m.active) {
+        api.set_monitor_rotation(&monitor.name, monitor.rotation + quarters);
+    }
 }

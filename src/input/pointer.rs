@@ -20,6 +20,7 @@ const BTN_RIGHT: u32 = 0x111;
 
 impl State {
     pub(super) fn on_relative_motion<B: InputBackend>(&mut self, event: B::PointerMotionEvent) {
+        self.pointer_used();
         let pointer = self.pointer.clone();
         let from = pointer.current_location();
         let under = self.surface_under(from);
@@ -79,6 +80,7 @@ impl State {
         &mut self,
         event: B::PointerMotionAbsoluteEvent,
     ) {
+        self.pointer_used();
         let Some(bounds) = self
             .outputs
             .iter()
@@ -121,16 +123,15 @@ impl State {
             }
         }
 
+        // Focus follows the mouse: moving over a window focuses it. A pointer
+        // that rests leaves focus to the keyboard.
         if self.input.drag.is_none() && !self.pointer.is_grabbed() {
             if let Some(monitor) = self.monitor_at(location) {
                 self.focus_monitor(monitor);
             }
-            // Focus follows the mouse when it enters another window only, so
-            // that keys can move focus away from under a resting pointer.
-            let entered = self.window_under(location).filter(|window| {
-                self.window_under(self.pointer.current_location()).as_ref() != Some(window)
-            });
-            if let Some(window) = entered {
+            if let Some(window) = self.window_under(location)
+                && (self.focused_window().as_ref() != Some(&window) || self.layer_focus.is_some())
+            {
                 self.focus_window(&window);
             }
         }
@@ -158,6 +159,7 @@ impl State {
     }
 
     pub(super) fn on_button<B: InputBackend>(&mut self, event: B::PointerButtonEvent) {
+        self.pointer_used();
         let pointer = self.pointer.clone();
         let button = event.button_code();
         let pressed = event.state() == ButtonState::Pressed;
@@ -203,6 +205,7 @@ impl State {
     }
 
     pub(super) fn on_axis<B: InputBackend>(&mut self, event: B::PointerAxisEvent) {
+        self.pointer_used();
         let pointer = self.pointer.clone();
         self.cancel_super_tap();
         let mut frame = AxisFrame::new(event.time()).source(event.source());

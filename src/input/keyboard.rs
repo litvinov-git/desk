@@ -1,17 +1,24 @@
+use std::time::Duration;
+
 use smithay::{
     backend::{
         input::{InputTime, KeyState},
         session::Session,
     },
     input::keyboard::{FilterResult, Keycode, Keysym, keysyms},
+    reexports::calloop::timer::{TimeoutAction, Timer},
     utils::SERIAL_COUNTER,
     wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat,
 };
 
-use crate::{backend::Backend, settings::Action, state::State};
+use crate::{
+    backend::Backend,
+    settings::{Action, Bind},
+    state::State,
+};
 
 enum Key {
-    Run(Action),
+    Run(Bind),
     SwitchVt(i32),
     Swallow,
 }
@@ -27,6 +34,13 @@ impl State {
                 .is_some_and(|inhibitor| inhibitor.is_active())
         });
         let mut tapped = false;
+        // Any new key, or letting go of the repeating one, ends the repeat.
+        if pressed || self.input.repeat.is_some_and(|(held, _)| held == code) {
+            self.stop_repeat();
+        }
+        if pressed && self.config.cursor.hide_on_key_press {
+            self.hide_cursor();
+        }
 
         let key = keyboard.input(
             self,
@@ -62,21 +76,24 @@ impl State {
                         FilterResult::Forward
                     };
                 }
-                if state.lock.is_locked() || inhibited {
-                    return FilterResult::Forward;
-                }
-                match latin.and_then(|key| state.input.action(modifiers, key)) {
-                    Some(action) => {
+                let locked = state.lock.is_locked();
+                match latin.and_then(|key| state.input.bind(modifiers, key)) {
+                    Some(bind) if !inhibited && (bind.locked || !locked) => {
                         state.input.swallowed.insert(code);
-                        FilterResult::Intercept(Key::Run(action))
+                        FilterResult::Intercept(Key::Run(bind))
                     }
-                    None => FilterResult::Forward,
+                    _ => FilterResult::Forward,
                 }
             },
         );
 
         match key {
-            Some(Key::Run(action)) => self.run(action),
+            Some(Key::Run(bind)) => {
+                self.run(bind.action);
+                if bind.repeat {
+                    self.start_repeat(code, bind.action);
+                }
+            }
             Some(Key::SwitchVt(vt)) => {
                 if let Some(Backend::Udev(udev)) = &mut self.backend
                     && let Err(err) = udev.session.change_vt(vt)
@@ -109,9 +126,32 @@ impl State {
                 |_, _, _| FilterResult::Forward,
             );
         }
+        self.stop_repeat();
         self.input.swallowed.clear();
         self.input.super_tap = false;
         self.input.drag = None;
+    }
+
+    /// Runs an action like a held key types, until `stop_repeat`.
+    fn start_repeat(&mut self, code: Keycode, action: Action) {
+        let delay = Duration::from_millis(self.config.keyboard.repeat_delay.max(0) as u64);
+        let rate = self.config.keyboard.repeat_rate.max(1) as f64;
+        let interval = Duration::from_secs_f64(1.0 / rate);
+        let timer = Timer::from_duration(delay);
+        let inserted = self.loop_handle.insert_source(timer, move |_, _, state| {
+            state.run(action);
+            TimeoutAction::ToDuration(interval)
+        });
+        match inserted {
+            Ok(token) => self.input.repeat = Some((code, token)),
+            Err(err) => tracing::warn!(?err, "failed to repeat a key"),
+        }
+    }
+
+    fn stop_repeat(&mut self) {
+        if let Some((_, token)) = self.input.repeat.take() {
+            self.loop_handle.remove(token);
+        }
     }
 
     /// A click or scroll while Super is down is not a tap.

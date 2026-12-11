@@ -17,7 +17,7 @@ use smithay::{
 };
 
 use super::arrange::set_tiled;
-use crate::state::State;
+use crate::{model::layout::Rect, state::State};
 
 /// Whether a surface has a buffer attached, i.e. has something to show.
 pub fn is_mapped(surface: &WlSurface) -> bool {
@@ -137,9 +137,20 @@ impl State {
         self.insert_window(window.clone(), placement);
     }
 
+    /// The area windows of a workspace are laid out in.
+    fn area_of(&self, workspace: usize) -> Rect {
+        self.workspaces
+            .monitor_of(workspace)
+            .and_then(|monitor| self.outputs.get(monitor))
+            .or(self.active_output())
+            .map(|output| self.usable_area(output))
+            .unwrap_or_default()
+    }
+
     pub fn unmap_window(&mut self, window: &Window) {
         if let Some(ws) = self.workspaces.find(window) {
-            self.workspaces.list[ws].remove(window);
+            let area = self.area_of(ws);
+            self.workspaces.list[ws].close(window, area);
             self.input.drag = None;
             self.arrange();
         }
@@ -177,7 +188,6 @@ impl State {
         self.workspaces.show(index);
         tracing::debug!(name = self.workspaces.list[index].name, "showing workspace");
         self.arrange();
-        self.launch_app(index);
     }
 
     pub fn move_to_workspace(&mut self, index: usize) {
@@ -187,14 +197,15 @@ impl State {
         };
         if from != index {
             let floating = self.workspaces.list[from].floating.contains(&window);
-            self.workspaces.list[from].remove(&window);
+            let area = self.area_of(from);
+            self.workspaces.list[from].close(&window, area);
             self.workspaces.list[index].add(window, floating);
         }
         self.show_workspace(index);
     }
 
     /// Starts the workspace's application unless it already has a window.
-    fn launch_app(&mut self, index: usize) {
+    pub fn launch_app(&mut self, index: usize) {
         let Some(app) = &self.config.workspaces[index].app else {
             return;
         };

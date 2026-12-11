@@ -19,7 +19,7 @@ use smithay::{
     },
 };
 
-use crate::state::State;
+use crate::{state::State, wm::api::rotation_transform};
 
 #[derive(Default)]
 pub struct Captures {
@@ -43,8 +43,10 @@ impl State {
             .partition(|(o, ..)| o == output);
         self.captures.waiting = rest;
         for (_, cursor, frame) in waiting {
-            match self.capture(renderer, output, cursor, &frame) {
-                Ok(()) => frame.success(Transform::Normal, None, Duration::from(self.clock.now())),
+            // The buffer is in the monitor's own orientation.
+            let transform = rotation_transform(self.rotation_of(&output.name()));
+            match self.capture(renderer, output, transform, cursor, &frame) {
+                Ok(()) => frame.success(transform, None, Duration::from(self.clock.now())),
                 Err(err) => {
                     tracing::warn!(%err, "screenshot failed");
                     frame.fail(CaptureFailureReason::Unknown);
@@ -57,6 +59,7 @@ impl State {
         &mut self,
         renderer: &mut GlesRenderer,
         output: &Output,
+        transform: Transform,
         cursor: bool,
         frame: &Frame,
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -66,7 +69,7 @@ impl State {
 
         let mut target: GlesRenderbuffer = renderer.create_buffer(Fourcc::Argb8888, buffer_size)?;
         let mut framebuffer = renderer.bind(&mut target)?;
-        OutputDamageTracker::new(size, 1.0, Transform::Normal).render_output(
+        OutputDamageTracker::new(size, 1.0, transform).render_output(
             renderer,
             &mut framebuffer,
             0,

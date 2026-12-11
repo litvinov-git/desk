@@ -1,3 +1,4 @@
+mod api;
 mod backend;
 mod config;
 mod handlers;
@@ -68,6 +69,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for command in config.autostart.iter().copied().chain(startup.as_deref()) {
         state.spawn(command);
     }
+
+    // Starts the cursor's idle timer, and lets hooks react to the monitors.
+    state.pointer_used();
+    state.refresh();
 
     event_loop.run(None, &mut state, |state| {
         state.refresh();

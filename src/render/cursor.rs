@@ -1,6 +1,6 @@
 //! The pointer image and the drag-and-drop icon.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Instant};
 
 use smithay::{
     backend::{
@@ -14,7 +14,10 @@ use smithay::{
         },
     },
     input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData},
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    reexports::{
+        calloop::timer::{TimeoutAction, Timer},
+        wayland_server::protocol::wl_surface::WlSurface,
+    },
     utils::{IsAlive, Logical, Point, Transform},
     wayland::compositor::{SurfaceAttributes, with_states},
 };
@@ -26,6 +29,10 @@ type Themed = Option<(MemoryRenderBuffer, Point<i32, Logical>)>;
 
 pub struct Cursor {
     pub status: CursorImageStatus,
+    /// Out of the way until the mouse is used again.
+    hidden: bool,
+    last_used: Instant,
+    idle_timer: bool,
     /// Icon following the pointer during drag-and-drop, with its offset.
     pub dnd_icon: Option<(WlSurface, Point<i32, Logical>)>,
     theme: xcursor::CursorTheme,
@@ -39,6 +46,9 @@ impl Cursor {
         let theme = std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "default".into());
         Self {
             status: CursorImageStatus::default_named(),
+            hidden: false,
+            last_used: Instant::now(),
+            idle_timer: false,
             dnd_icon: None,
             theme: xcursor::CursorTheme::load(&theme),
             size,
@@ -114,6 +124,39 @@ fn load(theme: &xcursor::CursorTheme, icon: CursorIcon, size: u32) -> Themed {
 }
 
 impl State {
+    /// Shows the cursor and restarts its idle time.
+    pub fn pointer_used(&mut self) {
+        self.cursor.last_used = Instant::now();
+        if std::mem::take(&mut self.cursor.hidden) {
+            self.needs_redraw = true;
+        }
+        let Some(after) = self.config.cursor.hide_after else {
+            return;
+        };
+        if self.cursor.idle_timer {
+            return;
+        }
+        // One timer, which sleeps again if the mouse was used meanwhile.
+        let timer = Timer::from_duration(after);
+        let inserted = self.loop_handle.insert_source(timer, move |_, _, state| {
+            match after.checked_sub(state.cursor.last_used.elapsed()) {
+                Some(left) if !left.is_zero() => TimeoutAction::ToDuration(left),
+                _ => {
+                    state.cursor.idle_timer = false;
+                    state.hide_cursor();
+                    TimeoutAction::Drop
+                }
+            }
+        });
+        self.cursor.idle_timer = inserted.is_ok();
+    }
+
+    pub fn hide_cursor(&mut self) {
+        if !std::mem::replace(&mut self.cursor.hidden, true) {
+            self.needs_redraw = true;
+        }
+    }
+
     pub(super) fn cursor_elements(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -129,7 +172,11 @@ impl State {
         if matches!(&self.cursor.status, CursorImageStatus::Surface(s) if !s.alive()) {
             self.cursor.status = CursorImageStatus::default_named();
         }
-        match self.cursor.status.clone() {
+        let status = match self.cursor.hidden {
+            true => CursorImageStatus::Hidden,
+            false => self.cursor.status.clone(),
+        };
+        match status {
             CursorImageStatus::Hidden => {}
             CursorImageStatus::Surface(surface) => {
                 let hotspot = with_states(&surface, |states| {

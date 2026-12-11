@@ -1,7 +1,10 @@
 //! Runs on the hardware: libseat session, libinput and DRM/KMS. Only the
 //! primary GPU is driven.
 
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use smithay::{
     backend::{
@@ -71,11 +74,22 @@ pub struct Udev {
     node: DrmNode,
     manager: OutputManager,
     scanner: DrmScanner,
+    /// Every monitor that is plugged in; those not disabled have a surface.
+    connectors: HashMap<crtc::Handle, connector::Info>,
+    disabled: HashSet<String>,
     surfaces: HashMap<crtc::Handle, Surface>,
     keyboards: Vec<InputDevice>,
 }
 
 impl Udev {
+    /// The plugged in monitors, and whether each is enabled.
+    pub fn connected(&self) -> Vec<(String, bool)> {
+        self.connectors
+            .iter()
+            .map(|(crtc, c)| (connector_name(c), self.surfaces.contains_key(crtc)))
+            .collect()
+    }
+
     pub fn set_leds(&mut self, leds: LedState) {
         for keyboard in &mut self.keyboards {
             keyboard.led_update(leds.into());
@@ -137,6 +151,8 @@ pub fn init() -> Result<(Udev, Sources), Box<dyn std::error::Error>> {
             node,
             manager,
             scanner: DrmScanner::new(),
+            connectors: HashMap::new(),
+            disabled: HashSet::new(),
             surfaces: HashMap::new(),
             keyboards: Vec::new(),
         },
@@ -260,20 +276,69 @@ fn scan(state: &mut State) {
             DrmScanEvent::Connected {
                 connector,
                 crtc: Some(crtc),
-            } => connect(state, connector, crtc),
+            } => plug(state, connector, crtc),
             DrmScanEvent::Disconnected {
                 crtc: Some(crtc), ..
-            } => disconnect(state, crtc),
+            } => unplug(state, crtc),
             // The mode list changed under a connected monitor, as happens with
             // docks that report it before reading the EDID.
             DrmScanEvent::Changed {
                 connector,
                 crtc: Some(crtc),
             } => {
-                disconnect(state, crtc);
-                connect(state, connector, crtc);
+                unplug(state, crtc);
+                plug(state, connector, crtc);
             }
             _ => {}
+        }
+    }
+}
+
+fn connector_name(connector: &connector::Info) -> String {
+    format!(
+        "{}-{}",
+        connector.interface().as_str(),
+        connector.interface_id()
+    )
+}
+
+fn plug(state: &mut State, connector: connector::Info, crtc: crtc::Handle) {
+    let Some(Backend::Udev(udev)) = &mut state.backend else {
+        return;
+    };
+    udev.connectors.insert(crtc, connector.clone());
+    if !udev.disabled.contains(&connector_name(&connector)) {
+        connect(state, connector, crtc);
+    }
+}
+
+fn unplug(state: &mut State, crtc: crtc::Handle) {
+    if let Some(Backend::Udev(udev)) = &mut state.backend {
+        udev.connectors.remove(&crtc);
+    }
+    disconnect(state, crtc);
+}
+
+/// Turns a plugged in monitor off or back on.
+pub fn set_enabled(state: &mut State, name: &str, enabled: bool) {
+    let Some(Backend::Udev(udev)) = &mut state.backend else {
+        return;
+    };
+    let found = udev
+        .connectors
+        .iter()
+        .find(|(_, c)| connector_name(c) == name)
+        .map(|(&crtc, c)| (crtc, c.clone()));
+    let Some((crtc, connector)) = found else {
+        return;
+    };
+    if !enabled {
+        udev.disabled.insert(name.to_string());
+        disconnect(state, crtc);
+    } else {
+        udev.disabled.remove(name);
+        if !udev.surfaces.contains_key(&crtc) {
+            connect(state, connector, crtc);
         }
     }
 }
@@ -282,11 +347,7 @@ fn connect(state: &mut State, connector: connector::Info, crtc: crtc::Handle) {
     let Some(Backend::Udev(udev)) = &mut state.backend else {
         return;
     };
-    let name = format!(
-        "{}-{}",
-        connector.interface().as_str(),
-        connector.interface_id()
-    );
+    let name = connector_name(&connector);
     let Some(&drm_mode) = connector
         .modes()
         .iter()

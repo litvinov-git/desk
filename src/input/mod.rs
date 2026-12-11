@@ -8,13 +8,18 @@ mod pointer;
 use std::collections::HashSet;
 
 use smithay::{
-    backend::input::{Event, InputBackend, InputEvent, KeyboardKeyEvent},
+    backend::input::{
+        Event as _, InputBackend, InputEvent, KeyboardKeyEvent, Switch as HardwareSwitch,
+        SwitchState, SwitchToggleEvent,
+    },
     desktop::Window,
     input::keyboard::{Keycode, Keysym, ModifiersState},
+    reexports::calloop::RegistrationToken,
     utils::{Logical, Point},
 };
 
 use crate::{
+    api::{Event, Switch},
     settings::{Action, Bind, Config, Mods},
     state::State,
 };
@@ -24,6 +29,8 @@ pub struct InputState {
     binds: Vec<Bind>,
     /// Keys whose press was handled by a bind, so the release is too.
     swallowed: HashSet<Keycode>,
+    /// The held key whose bind is repeating, and its timer.
+    repeat: Option<(Keycode, RegistrationToken)>,
     /// Super is down and nothing else has happened since.
     super_tap: bool,
     /// Split resize with Super + right button: window and last position.
@@ -43,18 +50,21 @@ impl InputState {
                 mods,
                 key: ws.key,
                 action,
+                locked: false,
+                repeat: false,
             })
         });
         Self {
             binds: config.binds.iter().copied().chain(workspaces).collect(),
             swallowed: HashSet::new(),
+            repeat: None,
             super_tap: false,
             drag: None,
             cursor_hint: None,
         }
     }
 
-    fn action(&self, held: &ModifiersState, key: Keysym) -> Option<Action> {
+    fn bind(&self, held: &ModifiersState, key: Keysym) -> Option<Bind> {
         let held = Mods {
             logo: held.logo,
             ctrl: held.ctrl,
@@ -64,7 +74,7 @@ impl InputState {
         self.binds
             .iter()
             .find(|b| b.mods == held && Keysym::new(b.key) == key)
-            .map(|b| b.action)
+            .copied()
     }
 }
 
@@ -78,6 +88,17 @@ impl State {
             InputEvent::PointerMotionAbsolute { event } => self.on_absolute_motion::<B>(event),
             InputEvent::PointerButton { event } => self.on_button::<B>(event),
             InputEvent::PointerAxis { event } => self.on_axis::<B>(event),
+            InputEvent::SwitchToggle { event } => {
+                let switch = match event.switch() {
+                    Some(HardwareSwitch::Lid) => Switch::Lid,
+                    Some(HardwareSwitch::TabletMode) => Switch::TabletMode,
+                    _ => return,
+                };
+                self.events.push(Event::Switch {
+                    switch,
+                    on: event.state() == SwitchState::On,
+                });
+            }
             other => self.on_gesture(other),
         }
     }

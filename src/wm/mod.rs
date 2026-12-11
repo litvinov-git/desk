@@ -1,5 +1,6 @@
 //! Window management: what is where, and what has focus.
 
+pub mod api;
 pub mod arrange;
 pub mod outputs;
 

@@ -31,8 +31,13 @@ impl State {
                     self.resize_split(&window, direction.axis(), delta);
                 }
             }
-            Action::Show(index) => self.show_workspace(index),
+            // Only selecting a workspace starts its application.
+            Action::Show(index) => {
+                self.show_workspace(index);
+                self.launch_app(index);
+            }
             Action::MoveTo(index) => self.move_to_workspace(index),
+            Action::Custom(custom) => custom(self),
             Action::Quit => self.loop_signal.stop(),
         }
     }
@@ -47,6 +52,27 @@ impl State {
             .tree
             .resize(window, axis, delta, area);
         self.arrange();
+    }
+
+    /// Brings the pointer along when the keyboard moves focus.
+    fn warp_to_focused(&mut self) {
+        let monitor = self.workspaces.active;
+        let Some(focused) = self.focused_window() else {
+            return;
+        };
+        if monitor >= self.outputs.len() {
+            return;
+        }
+        let rect = self
+            .visible(monitor)
+            .into_iter()
+            .find(|p| p.window == focused)
+            .map(|p| p.rect);
+        if let Some(rect) = rect
+            && !rect.to_f64().contains(self.pointer.current_location())
+        {
+            self.move_pointer(center(rect));
+        }
     }
 
     fn focus_direction(&mut self, direction: Direction) {
@@ -74,6 +100,7 @@ impl State {
             };
             if let Some(next) = next {
                 self.focus_window(&next);
+                self.warp_to_focused();
                 return;
             }
         }
@@ -87,7 +114,11 @@ impl State {
             .collect();
         if let Some(other) = neighbor(&monitors, &monitor, direction) {
             self.focus_monitor(other);
-            self.move_pointer(center(monitors[other].1));
+            if self.focused_window().is_some() {
+                self.warp_to_focused();
+            } else {
+                self.move_pointer(center(monitors[other].1));
+            }
         }
     }
 
@@ -103,6 +134,7 @@ impl State {
         if let Some(other) = neighbor(&rects, &focused, direction) {
             self.workspaces.current_mut().tree.swap(&focused, &other);
             self.arrange();
+            self.warp_to_focused();
         }
     }
 }

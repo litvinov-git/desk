@@ -2,7 +2,9 @@
 //! Invariant: every monitor shows exactly one workspace, and no workspace is
 //! shown twice.
 
-use super::layout::{Mode, Tree};
+use smithay::utils::Point;
+
+use super::layout::{Mode, Rect, Tree};
 
 #[derive(Debug)]
 pub struct Workspace<W> {
@@ -79,6 +81,26 @@ impl<W: Clone + PartialEq> Workspace<W> {
         self.focus_stack.retain(|w| w != window);
     }
 
+    /// Removes a window that goes away from view. If it had focus, focus goes
+    /// to whatever takes its place in the layout; a floating window hands it
+    /// back to the one focused before.
+    pub fn close(&mut self, window: &W, area: Rect) {
+        let had_focus = self.focused() == Some(window);
+        let hole = self
+            .tree
+            .arrange(area)
+            .into_iter()
+            .find(|(w, _)| w == window);
+        self.remove(window);
+        if had_focus && let Some((_, hole)) = hole {
+            let center = hole.loc + Point::from((hole.size.w / 2, hole.size.h / 2));
+            let mut tiles = self.tree.arrange(area).into_iter();
+            if let Some((next, _)) = tiles.find(|(_, rect)| rect.contains(center)) {
+                self.focus(&next);
+            }
+        }
+    }
+
     pub fn contains(&self, window: &W) -> bool {
         self.focus_stack.contains(window)
     }
@@ -115,6 +137,8 @@ pub struct Workspaces<W> {
     pub shown: Vec<usize>,
     /// Index into `shown`.
     pub active: usize,
+    /// Shown by the next monitor while there is none.
+    fallback: usize,
 }
 
 impl<W: Clone + PartialEq> Workspaces<W> {
@@ -126,12 +150,17 @@ impl<W: Clone + PartialEq> Workspaces<W> {
                 .collect(),
             shown: Vec::new(),
             active: 0,
+            fallback: 0,
         }
     }
 
-    /// The workspace of the focused monitor, or the startup one without monitors.
+    /// The workspace of the focused monitor, or the one the next monitor will
+    /// show.
     pub fn current(&self) -> usize {
-        self.shown.get(self.active).copied().unwrap_or(0)
+        self.shown
+            .get(self.active)
+            .copied()
+            .unwrap_or(self.fallback)
     }
 
     pub fn current_mut(&mut self) -> &mut Workspace<W> {
@@ -139,9 +168,13 @@ impl<W: Clone + PartialEq> Workspaces<W> {
         &mut self.list[i]
     }
 
-    /// A new monitor shows `preferred` if no other does, else the first hidden
-    /// workspace.
+    /// The first monitor shows what was current without one. Further ones show
+    /// `preferred` if no other does, else the first hidden workspace.
     pub fn add_monitor(&mut self, preferred: Option<usize>) {
+        if self.shown.is_empty() {
+            self.shown.push(self.fallback);
+            return;
+        }
         let hidden = preferred
             .into_iter()
             .chain(0..self.list.len())
@@ -150,11 +183,19 @@ impl<W: Clone + PartialEq> Workspaces<W> {
         self.shown.push(hidden);
     }
 
-    /// Returns the workspace the monitor was showing.
+    /// Returns the workspace the monitor was showing. If the monitor had focus,
+    /// that workspace stays in view on the monitor that gets it.
     pub fn remove_monitor(&mut self, monitor: usize) -> usize {
+        let focused = self.active == monitor;
         let shown = self.shown.remove(monitor);
         if self.active > monitor || self.active >= self.shown.len() {
             self.active = self.active.saturating_sub(1);
+        }
+        if focused {
+            match self.shown.get_mut(self.active) {
+                Some(next) => *next = shown,
+                None => self.fallback = shown,
+            }
         }
         shown
     }
@@ -168,6 +209,7 @@ impl<W: Clone + PartialEq> Workspaces<W> {
     /// two monitors swap workspaces.
     pub fn show(&mut self, workspace: usize) {
         if self.shown.is_empty() {
+            self.fallback = workspace;
             return;
         }
         let previous = self.current();
@@ -220,6 +262,36 @@ mod tests {
     }
 
     #[test]
+    fn closing_focuses_what_takes_the_place() {
+        let area = Rect::new((0, 0).into(), (1000, 600).into());
+        let mut ws = spaces();
+        let one = ws.current_mut();
+        // 1 on the left; 2 above 3 on the right.
+        for window in [1, 2, 3] {
+            one.add(window, false);
+            one.tree.arrange(area);
+        }
+        one.focus(&1);
+        one.focus(&2);
+        one.close(&2, area);
+        assert_eq!(one.focused(), Some(&3));
+    }
+
+    #[test]
+    fn the_workspace_in_view_survives_its_monitor() {
+        let mut ws = spaces();
+        ws.add_monitor(None);
+        ws.add_monitor(None);
+        ws.remove_monitor(0);
+        assert_eq!(ws.shown, vec![0]);
+        ws.show(2);
+        ws.remove_monitor(0);
+        assert_eq!(ws.current(), 2);
+        ws.add_monitor(Some(1));
+        assert_eq!(ws.shown, vec![2]);
+    }
+
+    #[test]
     fn showing_a_visible_workspace_swaps_monitors() {
         let mut ws = spaces();
         ws.add_monitor(None);
@@ -239,7 +311,8 @@ mod tests {
         ws.remove_monitor(0);
         assert_eq!((ws.active, ws.current()), (0, 1));
         ws.remove_monitor(0);
-        assert_eq!((ws.active, ws.current()), (0, 0));
+        // Without monitors the last workspace in view stays current.
+        assert_eq!((ws.active, ws.current()), (0, 1));
     }
 
     #[test]

@@ -4,10 +4,11 @@ use smithay::{
     desktop::{LayerSurface, WindowSurfaceType, layer_map_for_output},
     output::Output,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Point},
+    utils::{Logical, Point, Transform},
 };
 
-use crate::{model::layout::Rect, state::State};
+use super::api::rotation_transform;
+use crate::{api::Event, backend::Backend, model::layout::Rect, state::State};
 
 pub fn center(rect: Rect) -> Point<f64, Logical> {
     rect.loc.to_f64() + Point::from((rect.size.w as f64 / 2.0, rect.size.h as f64 / 2.0))
@@ -60,7 +61,23 @@ impl State {
         let preferred = self.remembered_outputs.get(&output.name()).copied();
         self.outputs.push(output);
         self.workspaces.add_monitor(preferred);
+        let output = &self.outputs[self.outputs.len() - 1];
+        self.events.push(Event::MonitorAdded {
+            name: output.name(),
+        });
+        self.apply_rotation(&output.clone());
         self.place_outputs();
+    }
+
+    /// Sets a monitor's transform from the one asked for.
+    pub fn apply_rotation(&self, output: &Output) {
+        // The nested backend's window is upside down to begin with.
+        let base = match self.backend {
+            Some(Backend::Udev(_)) => Transform::Normal,
+            _ => Transform::Flipped180,
+        };
+        let transform = base + rotation_transform(self.rotation_of(&output.name()));
+        output.change_current_state(None, Some(transform), None, None);
     }
 
     pub fn remove_output(&mut self, output: &Output) {
@@ -76,6 +93,9 @@ impl State {
         self.remembered_outputs.insert(output.name(), shown);
         self.lock.output_removed(output);
         self.captures.output_removed(output);
+        self.events.push(Event::MonitorRemoved {
+            name: output.name(),
+        });
         self.place_outputs();
     }
 

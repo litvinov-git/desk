@@ -25,6 +25,7 @@ use smithay::{
 };
 
 use crate::{
+    api::Event,
     backend::Backend,
     handlers::{Protocols, lock::Lock},
     input::InputState,
@@ -56,6 +57,10 @@ pub struct State {
     pub outputs: Vec<Output>,
     /// Which workspace a monitor showed when it went away, by name.
     pub remembered_outputs: HashMap<String, usize>,
+    /// Quarter turns asked for, by monitor name.
+    pub rotations: HashMap<String, u8>,
+    /// Waiting for the configuration's hook.
+    pub events: Vec<Event>,
     /// Tiled windows of each monitor, kept up to date by `arrange`.
     pub tiled: Vec<Vec<Placed>>,
     /// Toplevels that have not committed anything yet.
@@ -130,7 +135,7 @@ impl State {
 
         Ok(Self {
             workspaces: Workspaces::new(config.workspaces.iter().map(|ws| (ws.name, ws.mode))),
-            cursor: Cursor::new(config.cursor_size),
+            cursor: Cursor::new(config.cursor.size),
             input: InputState::new(config),
             config,
             display_handle,
@@ -147,6 +152,8 @@ impl State {
             backend: Some(backend),
             outputs: Vec::new(),
             remembered_outputs: HashMap::new(),
+            rotations: HashMap::new(),
+            events: Vec::new(),
             tiled: Vec::new(),
             pending: Vec::new(),
             launched: HashMap::new(),
@@ -169,6 +176,7 @@ impl State {
 
     /// Brings everything derived up to date; run after each batch of events.
     pub fn refresh(&mut self) {
+        self.dispatch_events();
         self.popups.cleanup();
         self.refresh_focus();
         self.refresh_pointer();

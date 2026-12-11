@@ -3,7 +3,10 @@
 
 use std::time::Duration;
 
-use crate::model::layout::{Direction, Mode};
+use crate::{
+    api::{Api, Event},
+    model::layout::{Direction, Mode},
+};
 
 pub struct Config {
     /// The first one is shown at startup.
@@ -13,6 +16,8 @@ pub struct Config {
     /// Held with a workspace's key to move the focused window there.
     pub move_mods: Mods,
     pub binds: &'static [Bind],
+    /// Called for every event; see `crate::api`.
+    pub on_event: fn(&mut dyn Api, &Event),
     /// Run when Super is pressed and released on its own.
     pub super_tap: Option<Action>,
     /// Shell commands run once the compositor is up.
@@ -26,7 +31,7 @@ pub struct Config {
     pub resize_step: i32,
     pub keyboard: Keyboard,
     pub touchpad: Touchpad,
-    pub cursor_size: u32,
+    pub cursor: Cursor,
     /// Monitors whose name starts with this are placed rightmost.
     pub internal_output_prefix: &'static str,
 }
@@ -52,6 +57,10 @@ pub struct Bind {
     pub mods: Mods,
     pub key: u32,
     pub action: Action,
+    /// Also works on the lock screen.
+    pub locked: bool,
+    /// Acts again and again while held.
+    pub repeat: bool,
 }
 
 /// The modifiers that must be held, no more and no fewer.
@@ -75,7 +84,17 @@ pub enum Action {
     Show(usize),
     /// Index into `Config::workspaces`.
     MoveTo(usize),
+    /// Anything the configuration can express through the API.
+    Custom(fn(&mut dyn Api)),
     Quit,
+}
+
+pub struct Cursor {
+    pub size: u32,
+    /// Hide after the mouse has been still this long.
+    pub hide_after: Option<Duration>,
+    /// Hide while typing, until the mouse moves.
+    pub hide_on_key_press: bool,
 }
 
 pub struct Border {

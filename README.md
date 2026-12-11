@@ -17,6 +17,19 @@ the hardware otherwise.
 
 X11 applications need `xwayland-satellite`.
 
+## Extending from the configuration
+
+`api.rs` is the whole interface. `Config::on_event` is called after a monitor is
+added or removed (also when enabled or disabled) and when the lid or tablet
+switch flips. A key can run any function with `Custom(function)`. Both get a
+`&mut dyn Api`: spawn commands, run actions, list monitors, turn them off and on,
+rotate them. `config.rs` uses this to lock when the lid closes and to turn the
+laptop panel off while an external monitor is connected:
+
+    if let Event::Switch { switch: Switch::Lid, on: true } = event {
+        api.spawn(LOCK);
+    }
+
 ## Behavior
 
 - Workspaces A S D Z F C V X are fixed. Every monitor shows exactly one.
@@ -25,10 +38,14 @@ X11 applications need `xwayland-satellite`.
   An application's fullscreen request switches to monocle until it is undone.
   Panels stay visible.
 - Windows with a parent or a fixed size float, centered. Nothing else does.
-- Focus follows the mouse when it enters another window.
+- Focus follows the mouse: moving over a window focuses it. Moving focus with
+  the keyboard brings the cursor along.
+- Closing a window focuses the one that takes its place.
+- The cursor hides while typing and after 10 seconds without use.
 - A client may take over the shortcuts (VMs, remote desktops); VT switching
   still works.
-- A workspace with an app starts it when selected and the app has no window.
+- A workspace with an app starts it when selected (not when a window is moved
+  there) and the app has no window.
   The app's windows open on that workspace, which is then shown.
 
 ## Keys
@@ -45,6 +62,12 @@ X11 applications need `xwayland-satellite`.
 | Super+right drag          | move the split dividers with the mouse |
 | Super+workspace key       | show workspace                        |
 | Super+Ctrl+workspace key  | move window there and follow          |
+| Super+G                   | system menu                           |
+| Super+Escape              | dismiss notifications                 |
+| Super+Ctrl+Q              | color picker                          |
+| Super+Ctrl+Left, Right    | rotate monitor                        |
+| Super+Ctrl+M              | laptop panel off/on                   |
+| volume, brightness, media | also on the lock screen               |
 | Ctrl+Alt+Fn               | switch VT                             |
 | Ctrl+Alt+Backspace        | quit                                  |
 
@@ -54,6 +77,7 @@ X11 applications need `xwayland-satellite`.
 |---------------|-----------------------------------------------------------|
 | `config.rs`   | workspaces, apps, keys, colors, input settings            |
 | `settings.rs` | the types of the configuration, and the actions           |
+| `api.rs`      | what configuration code may call, and the events it gets  |
 | `model/`      | dwindle tree, workspaces and monitors (pure, unit tested) |
 | `state.rs`    | the compositor state and its construction                 |
 | `wm/`         | monitors, windows, geometry, focus, actions, processes    |
@@ -72,9 +96,8 @@ gestures, keyboard-shortcuts-inhibit, ext-image-copy-capture.
 
 ## Not implemented
 
-Lid switch and turning off the laptop panel; monitor rotation, scaling and
-output management; volume, brightness and media keys; touch and tablets;
-input methods and virtual keyboards; idle notification and inhibit;
+Monitor scaling and output management; a screenshot key submap; touch and
+tablets; input methods and virtual keyboards; idle notification and inhibit;
 presentation-time; fractional scale; gamma control. Screen capture is of whole
 outputs only (works with `grim`, not with screen sharing through a portal).
 
