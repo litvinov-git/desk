@@ -8,7 +8,7 @@ description = "mpdgrid without a toolkit: the player backend, library, config, s
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 fastframe-dirs = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
 fastframe-now-playing = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
-deskkit-core.workspace = true
+deskkit.workspace = true
 mpd = "0.1"
 serde = { version = "1", features = ["derive"] }
 toml = "1"

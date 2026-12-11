@@ -2,7 +2,7 @@
 //! the layout's character when it knows it and by the key's position (US layout) otherwise, so `f` is still found on a
 //! Russian layout. Modifiers are matched too: a press with Ctrl, Alt or Shift that no bind asks for is left alone.
 
-use deskkit_core::{
+use crate::{
     keys::{Bind, Keymap},
     nav::{Direction, Nav},
 };
@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn every_named_key_is_an_egui_key() {
-        for name in deskkit_core::keys::NAMED {
+        for name in crate::keys::NAMED {
             assert!(egui_key(name).is_some(), "{name}");
         }
     }

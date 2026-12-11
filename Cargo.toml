@@ -5,7 +5,6 @@ members = [
     "compositor/protocol",
     "player/core",
     "player/egui",
-    "deskkit/core",
     "deskkit/ui",
     "deskkit/gallery",
 ]
@@ -19,4 +18,3 @@ edition = "2024"
 protocol = { path = "compositor/protocol" }
 mpdgrid-core = { path = "player/core" }
 deskkit = { path = "deskkit/ui" }
-deskkit-core = { path = "deskkit/core" }

@@ -1,5 +1,5 @@
 //! gallery: the desktop's components on fake data, to draft and style them without building an app. It is navigated with
-//! the same keys as the player (`deskkit_core::keys::Keymap`): the motion keys move the highlight, Shift + a motion key
+//! the same keys as the player (`deskkit::keys::Keymap`): the motion keys move the highlight, Shift + a motion key
 //! moves the focus between the sidebar and the page, `f` searches, `s` sorts, `v` switches between split and single,
 //! `;` opens the theme tweak panel, `?` lists the keys.
 //!
@@ -24,7 +24,7 @@ use deskkit::{
     theme::Theme,
     widgets::{entry, list},
 };
-use deskkit_core::{keys::Keymap, nav::Nav};
+use deskkit::{keys::Keymap, nav::Nav};
 use egui::{Event, Key};
 use specimens::{Ctx, State};
 use std::path::PathBuf;

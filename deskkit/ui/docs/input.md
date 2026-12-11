@@ -4,7 +4,7 @@ Keys and keybinds on any keyboard layout. Binds are matched against egui's **key
 is in the layout's own alphabet). egui-winit names a key by the layout's character when egui knows it, and by its
 position on the US layout otherwise: Dvorak and AZERTY keep their letters, Russian or Greek use the positions.
 
-- `Bind` (parsed in `deskkit-core`, `docs/deskkit-core/keys.md`) is matched here: `Pressed::pressed(event)` wants exactly its
+- `Bind` (parsed in `keys.rs`, `keys.md`) is matched here: `Pressed::pressed(event)` wants exactly its
   modifiers; for a symbol or digit written without Shift, Shift is ignored (some layouts need it). `?` also matches Shift
   and the `/` position, because the Russian layout types a comma there. The key name is turned into an egui `Key` by
   `egui_key`.

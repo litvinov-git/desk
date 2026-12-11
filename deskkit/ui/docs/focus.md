@@ -1,6 +1,6 @@
 # `deskkit/ui/src/focus.rs`
 
-Which region has the focus, in egui terms. The logic is toolkit-free in `deskkit_core::focus` (`Regions`, `Area`).
+Which region has the focus. `Regions<R>` and `Area` are plain rectangles (which region is under a point, which is nearest in a direction; tests); the rest is egui glue.
 
 - `area(rect)`: an egui `Rect` as an `Area`.
 - `under_pointer(ui, pointed, &regions)`: the region the pointer moved into this frame (only when `pointed`: the pointer

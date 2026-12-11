@@ -16,7 +16,7 @@ pub fn entry(key: &str, name: &str, current: bool) -> Entry {
     (key.to_string(), capitalized(name), current)
 }
 
-pub use deskkit_core::text::capitalized;
+pub use crate::text::capitalized;
 
 /// Draws one line of text vertically centred at the left of `rect`, cut with "…" if it does not fit.
 pub fn paint_text(ui: &Ui, rect: Rect, text: &str, size: f32, color: Color32) {

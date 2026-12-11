@@ -7,7 +7,7 @@ use crate::{
     input::{self as keyboard, Pressed, movement},
     prompt::Prompt,
 };
-use deskkit_core::{
+use crate::{
     keys::Keymap,
     nav::{Direction, Nav},
 };

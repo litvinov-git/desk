@@ -820,21 +820,13 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 name = "deskkit"
 version = "0.1.0"
 dependencies = [
- "deskkit-core",
  "egui",
  "fastframe-fonts",
  "fastframe-text",
  "fastframe-ui",
- "serde",
- "toml",
-]
-
-[[package]]
-name = "deskkit-core"
-version = "0.1.0"
-dependencies = [
  "nucleo-matcher",
  "serde",
+ "toml",
 ]
 
 [[package]]
@@ -1506,7 +1498,6 @@ name = "gallery"
 version = "0.1.0"
 dependencies = [
  "deskkit",
- "deskkit-core",
  "eframe",
  "egui",
  "egui_kittest",
@@ -2215,7 +2206,6 @@ name = "mpdgrid"
 version = "0.1.0"
 dependencies = [
  "deskkit",
- "deskkit-core",
  "eframe",
  "egui",
  "fastframe-scroll",
@@ -2228,7 +2218,7 @@ dependencies = [
 name = "mpdgrid-core"
 version = "0.1.0"
 dependencies = [
- "deskkit-core",
+ "deskkit",
  "dirs",
  "fastframe-dirs",
  "fastframe-now-playing",

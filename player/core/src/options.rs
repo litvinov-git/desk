@@ -7,7 +7,7 @@ use crate::{
     library::{self, Album},
     player::{Cmd, Track},
 };
-use deskkit_core::text::{capitalized, fmt_time};
+use deskkit::text::{capitalized, fmt_time};
 
 /// What the options of an item can do with it.
 pub enum Action {

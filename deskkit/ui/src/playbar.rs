@@ -1,8 +1,8 @@
 //! The bar at the bottom of the window: a seekable progress line (the bar's top edge), previous / play-pause / next, the
 //! song name and the time. It only draws and reports what was clicked; the app sends the commands.
 
+use crate::text::fmt_time;
 use crate::widgets::paint_text;
-use deskkit_core::text::fmt_time;
 use egui::{Align, Color32, FontId, Layout, Pos2, Rect, Sense, Shape, Stroke, TextStyle, Ui, pos2, vec2};
 use fastframe_ui::Slider;
 

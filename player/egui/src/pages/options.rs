@@ -4,8 +4,8 @@
 use super::{Env, cover_page, heading, text_size};
 use crate::covers::Covers;
 use deskkit::input::{self as keyboard, Pressed};
+use deskkit::keys::Bind;
 use deskkit::widgets::{entry, field, guide, list};
-use deskkit_core::keys::Bind;
 use egui::{Event, Id, Key, Ui};
 use fastframe_ui::Input;
 use mpdgrid_core::options::{Action, Item, MENU, Options, Stage, Step, item};

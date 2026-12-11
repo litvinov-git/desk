@@ -7,7 +7,7 @@ use crate::{
     input::{self as keyboard, Pressed},
     widgets::{Entry, field, guide},
 };
-use deskkit_core::{keys::Keymap, nav::Nav, search::fuzzy};
+use crate::{keys::Keymap, nav::Nav, search::fuzzy};
 use egui::{Align, Event, Id, Key, Response, Ui};
 use fastframe_ui::{Input, VirtualList};
 

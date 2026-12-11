@@ -16,7 +16,7 @@ the order stays put until it is picked again). `apply(list, reverse, seed)` sort
 (`a`, `t`, `y`, `n`, `r`) for the sort list.
 
 ## Searching
-`fuzzy(items, query)` (`deskkit_core::search::fuzzy`) returns the indices of the items that match, best first, using `nucleo-matcher` (smart case; several
+`fuzzy(items, query)` (`deskkit::search::fuzzy`) returns the indices of the items that match, best first, using `nucleo-matcher` (smart case; several
 words are separate patterns). Both pages call it through `Prompt::matches`; an album is matched
 against its `search` text, "artist title year".
 

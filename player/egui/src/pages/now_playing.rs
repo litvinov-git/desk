@@ -10,11 +10,11 @@ use crate::{
     library,
     player::{Cmd, Track},
 };
+use deskkit::text::fmt_time;
 use deskkit::{
     items,
     widgets::{Entry, entry, numbered_row},
 };
-use deskkit_core::text::fmt_time;
 use egui::{Event, Ui};
 use mpdgrid_core::options::Target;
 

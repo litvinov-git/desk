@@ -3,13 +3,13 @@
 //! a list or a grid have a prompt, so the window's keys (search, sort, move, Enter) work on them as they do in the player.
 
 use crate::fake::{self, Album, Song};
+use deskkit::text::fmt_time;
 use deskkit::{
     grid, items, layout, page,
     playbar::{self, Data},
     prompt::{INVERT, Prompt},
     widgets::{Entry, entry, field, guide, list, numbered_row},
 };
-use deskkit_core::text::fmt_time;
 use egui::{Sense, TextureHandle, Ui};
 use fastframe_ui::Input;
 use std::collections::HashMap;

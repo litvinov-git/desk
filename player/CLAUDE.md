@@ -6,7 +6,7 @@ TOML config. Built for one person's own use, on Linux (the user's own compositor
 Read this file first, then `UI.md` (what every UI element should be like) before any UI change, then `<crate>/docs/<file>.md` for the file you are touching (one doc per source file, mirroring that crate's `src/`).
 `ROADMAP.md` says what comes next: now fonts/cosmetics, next playlists, later other backends.
 The egui version on `main` is the maintained one; the `qt` and `slint` branches are frozen (`BENCHMARKS.md` compares them).
-This app lives in the desk monorepo (a Cargo workspace; the crates are `core/` and `egui/` here, `../../deskkit/*` for the shared ones; formerly `crates/` of `litvinov-git/mpdgrid`): `deskkit/core` (keymap, directions, focus regions, fuzzy search as plain data) and `deskkit/ui` (egui + FastFrame pieces shared by the desktop's apps: theme with a live-reloaded file, key matching, the highlight model `prompt`, focus, `routing` (what a key event asks for), widgets, `items` (a list or a grid with the highlight built in), the grid tiles, `image`, the cover page, the playbar, layout), `deskkit/gallery` (all of them on fake data, navigated with the player's keys, a theme tweak panel, headless screenshots), `player/core` (`mpdgrid-core`, no toolkit: backend, library, config, state, covers loader,
+This app lives in the desk monorepo (a Cargo workspace; the crates are `core/` and `egui/` here, `../../deskkit/*` for the shared ones; formerly `crates/` of `litvinov-git/mpdgrid`): `deskkit/ui` (package `deskkit`; egui + FastFrame pieces shared by the desktop's apps: keymap, directions, focus regions, fuzzy search, theme with a live-reloaded file, key matching, the highlight model `prompt`, focus, `routing` (what a key event asks for), widgets, `items` (a list or a grid with the highlight built in), the grid tiles, `image`, the cover page, the playbar, layout), `deskkit/gallery` (all of them on fake data, navigated with the player's keys, a theme tweak panel, headless screenshots), `player/core` (`mpdgrid-core`, no toolkit: backend, library, config, state, covers loader,
 media controls) and `player/egui` (the binary `mpdgrid`). Another toolkit is another crate that uses the core.
 
 ## Build, run, test
@@ -46,7 +46,7 @@ cargo fmt --all                # rustfmt.toml: 120 columns, compact style
   the albums exist.
 
 ### Keys
-Binds match **key events**, not typed text (egui: `deskkit::input`; the bind itself is `keys.rs` in `deskkit-core`), so they work on any layout; no bind acts in a
+Binds match **key events**, not typed text (egui: `deskkit::input`; the bind itself is `keys.rs` in `deskkit`), so they work on any layout; no bind acts in a
 text field. A search takes two Esc: leave the field, then close. Modifiers must match exactly. Configurable (`[keys]` in the config, a key or a combo like `ctrl+f`): `search f`, `sort s`, `help ?`, `view v`, `options ;`,
 `motion [i j k l]` (up, left, down, right; with Shift: focus that way), `next n`, `previous p`. Tab does nothing. Fixed: arrows (left/right seek), Enter (play the highlighted), Esc, Space (play/pause), Ctrl +/- (zoom,
 remembered). Sort letters: albums `a t y n r` (artist, title, year, new, random) and `i` invert; queue `n r i` (number, random, invert;

@@ -3,11 +3,10 @@
 `deskkit`: the pieces the desktop apps share, on top of egui and FastFrame. Apps depend on it as `deskkit.workspace = true`.
 
 - Look: `theme` (palette, shape, metrics), `file` (a theme file with live reload).
-- Input and the highlight model: `input` (keys matched against egui events), `prompt` (search, sort and the highlighted item),
-  `focus` (which region has the focus), `routing` (what a key event asks for, shared by the apps' `on_event`).
+- Input and the highlight model: `keys` (`keys.md`: `Bind` and `Keymap`, the keybinds every app has: search, sort, help, view, options, motion), `nav` (`Direction`: up, left, down, right; `Nav`: a move or Enter), `input` (keys matched against egui events), `prompt` (search, sort and the highlighted item),
+  `focus` (which region has the focus; `Regions<R>` is plain rectangles, the rest is egui glue), `search` (`fuzzy(items, query)`: the indices matching loosely, best first), `text` (`fmt_time`: `3:07`, `1:12:30`; `capitalized`), `routing` (what a key event asks for, shared by the apps' `on_event`).
 - Components: `widgets` (key guide, list rows, inline field), `items` (a list or a grid with the highlight built in), `grid`
   (its tiles), `image` (a picture: texture, loaded image or blank), `page` (a picture with details), `playbar`, `layout` (margins and
   the side panel).
 
-The `gallery` crate (`docs/gallery/overview.md`) shows all of them on fake data and is navigated with the same keys. The
-toolkit-free half is `deskkit-core` (`docs/deskkit-core/lib.md`).
+The player's `mpdgrid-core` uses `keys`, `nav`, `search` and `text` directly (no re-exports). The `gallery` crate (`deskkit/gallery/docs/overview.md`) shows all of them on fake data and is navigated with the same keys. The

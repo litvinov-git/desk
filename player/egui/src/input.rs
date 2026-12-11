@@ -7,11 +7,11 @@ use crate::{
     player::Cmd,
     view::{Focus, View},
 };
+use deskkit::nav::{Direction, Nav};
 use deskkit::{
     input::{self as keyboard, Pressed},
     routing::{self, Command},
 };
-use deskkit_core::nav::{Direction, Nav};
 use egui::{Event, Key};
 use mpdgrid_core::options::{Options, Step};
 

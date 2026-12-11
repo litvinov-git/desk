@@ -26,7 +26,7 @@ The look is mostly settled; what is left is making it consistent and fixing smal
 - [ ] A config option (`mpris = false`) to turn it off.
 
 ## Alongside: deskkit (shared library for the desktop's apps; the hub is the next app)
-`deskkit/core` (keybinds as data) and `deskkit/ui` (theme, theme file with live reload, key matching, widgets);
+`deskkit/ui` (keybinds, theme, theme file with live reload, key matching, widgets);
 `deskkit/gallery` drafts widgets on fake data (`docs/gallery/overview.md`).
 - [x] Theme with `Metrics`, a TOML theme file reloaded live, the gallery with a tweak panel and headless screenshots.
 - [x] Key matching and the key guide, list rows and inline field moved out of mpdgrid.
@@ -37,7 +37,7 @@ The look is mostly settled; what is left is making it consistent and fixing smal
 - [x] The key routing (`deskkit::routing`) is shared by the player's `App::on_event` and the gallery's `Gallery::on_event`.
 - [ ] **Actions and keymap**: the app declares actions, deskkit resolves a key through a context stack (global, page,
   modal, text field), and the keybinds pane is generated from the same list.
-- [ ] **Generic plumbing** from `mpdgrid-core` into `deskkit-core` (config file with a commented first run, saved state, cli)
+- [ ] **Generic plumbing** from `mpdgrid-core` into `deskkit` (config file with a commented first run, saved state, cli)
   when the hub needs it.
 - [x] A gallery specimen for every component that is shared.
 - [ ] A screenshot per specimen at scales 1.0, 1.3 and 1.5 as a check.

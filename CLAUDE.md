@@ -14,7 +14,7 @@ This directory is going to be the project directory for the entire DE project.
 One git repo and one Cargo workspace (root `Cargo.toml`, one `Cargo.lock`, one `target/`); the history of the former repos is kept (`git subtree`). Each top-level directory is one project holding its crates; a crate used by several projects gets its own top-level directory, otherwise it lives beside its owner.
 - `compositor/` – the Smithay compositor (was `litvinov-git/compositor`). Crates: `compositor/` (binary), `protocol/` (IPC wire format). Own `CLAUDE.md`, `docs/`, `pkg/` PKGBUILD, `resources/`.
 - `player/` – the mpdgrid music player (was `litvinov-git/mpdgrid`). Crates: `core/` (package `mpdgrid-core`, no toolkit), `egui/` (package `mpdgrid`, the binary). Own `CLAUDE.md`, `UI.md`, `ROADMAP.md`.
-- `deskkit/` – the shared UI kit. Crates: `core/` (package `deskkit-core`, toolkit-free: keybinds, focus, search), `ui/` (package `deskkit`, egui widgets and theme), `gallery/` (widgets on fake data, headless screenshots).
+- `deskkit/` – the shared UI kit, one library on egui and FastFrame. Crates: `ui/` (package `deskkit`: keybinds, focus, search, theme, widgets; no toolkit-free split on purpose, the desktop uses egui only), `gallery/` (widgets on fake data, headless screenshots).
 - Per-crate `docs/` live next to the crate. Rustfmt: root `rustfmt.toml` (120 cols); `compositor/` keeps rustfmt defaults via its own `rustfmt.toml`.
 - `just check` at the root checks everything; `just compositor::…` and `just player::…` are the app recipes. Read a project's `CLAUDE.md` before working in it.
 - A future tool (hub, ctl, screenshots, settings panels, file manager) gets its own top-level directory, or goes beside the project it belongs to (a ctl would sit in `compositor/`).

@@ -1,6 +1,6 @@
 //! TOML configuration: `~/.config/mpdgrid/config.toml` (or the path given as the first argument).
 
-use deskkit_core::keys::{Bind, Keymap};
+use deskkit::keys::{Bind, Keymap};
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -9,7 +9,7 @@ pub fn dirs() -> Option<fastframe_dirs::Dirs> {
     fastframe_dirs::Dirs::platform("", "", "mpdgrid")
 }
 
-/// The keybinds: the desktop's (`deskkit_core::keys::Keymap`, reachable through `Deref`) and the player's own.
+/// The keybinds: the desktop's (`deskkit::keys::Keymap`, reachable through `Deref`) and the player's own.
 #[derive(Clone, Deserialize)]
 #[serde(default)]
 pub struct Keys {

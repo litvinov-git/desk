@@ -1,4 +1,4 @@
-# `deskkit/core/src/keys.rs`
+# `deskkit/ui/src/keys.rs`
 
 A configured key as plain data, for every toolkit.
 
