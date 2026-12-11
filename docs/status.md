@@ -36,8 +36,8 @@ On `lock` (not merged into `main`):
   (`/usr/share/wayland-sessions/compositor.desktop`). It sets `TERMINAL`,
   `WINDOW_MANAGER` and `DESKTOP_LOCK="pkill -USR1 -x compositor"`, and logs to
   `~/.local/state/compositor.log`.
-- The screen sharing portal file is **not** installed yet (command in
-  `README.md`).
+- The screen sharing portal file is installed in
+  `~/.config/xdg-desktop-portal/` (command in `README.md`).
 - The user's daily compositor so far is Hyprland (`~/.config/hypr/`, read it,
   don't change it).
 
