@@ -71,9 +71,11 @@ The lock screen:
 
 - The direction, agreed with the user: a desktop of separate binaries (launcher,
   audio, Bluetooth, network, file picker, lock client) over IPC. Build order and
-  security design in `docs/ipc.md`. Open: `compositorctl`, tool spawning with an
-  inherited descriptor, the launcher. Screenshots (grim/slurp or a built in tool) and
-  the keys for them are undecided.
+  security design in `docs/ipc.md`. Open: the grant table and `cctl`
+  (`docs/control.md`, designed with the user, not built), tool spawning with
+  startup grants, the launcher. Screenshots (grim/slurp or a built in tool) and
+  the keys for them are undecided; the control design gives the compositor
+  `screenshot` behind the `capture` scope.
 - No keybind locks the screen (the `Lock` action exists); offered, not asked.
 - Possible: lock before suspend.
 - Missing features are listed under "Not implemented" in `README.md`.

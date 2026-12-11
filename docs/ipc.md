@@ -10,8 +10,8 @@ each other.
 - `protocol/` is the wire format, with tests (`protocol/tests/wire.rs`). It has
   no sockets and does not know the compositor.
 - `compositor/src/ipc/` is the socket side of it: the safe tier below. Not
-  built yet: the inherited-descriptor tier, tool spawning with the path checks,
-  and `compositorctl`.
+  built yet: the grant tier (`docs/control.md`), tool spawning with the path checks,
+  and `cctl`.
 
 ### The protocol
 
@@ -69,11 +69,12 @@ make the worst a same-user process can do harmless, and to stop impersonation of
 the desktop's own tools. niri and Hyprland both treat their socket as fully
 trusted and leave sandboxing to the user.
 
-Two tiers of connection (the first is built):
+Two tiers of connection (the first is built; the second was redesigned, see
+`docs/control.md`):
 
 1. **The socket**, `$XDG_RUNTIME_DIR/compositor-$WAYLAND_DISPLAY.sock` (named
    after the Wayland socket so the nested `--winit` instance never replaces the
-   real session's). For scripts and `compositorctl`. Mode 0600 (`umask 0177`),
+   real session's). For scripts and `cctl`. Mode 0600 (`umask 0177`),
    after checking that the runtime directory is the user's and 0700. Never
    `/tmp`, never an abstract socket (those ignore file permissions). On accept,
    check `SO_PEERCRED` for the same uid. A stale socket is removed only if
@@ -81,14 +82,14 @@ Two tiers of connection (the first is built):
    cap on each subscriber's queued output (a slow subscriber is dropped, never
    buffered without bound), a timeout on half sent lines. It accepts the safe
    commands only: queries, `subscribe`, and `run` for named actions.
-2. **An inherited descriptor.** The compositor spawns each trusted tool itself
-   and passes one end of a `socketpair` (`COMPOSITOR_FD=3`). That connection
-   gets the full command set, whatever is added beyond the safe tier later.
-   There is no path anyone else could connect to. Injecting into a running tool
-   needs ptrace, which `kernel.yama.ptrace_scope = 1` (the Arch default,
-   checked) limits to ancestors, and the compositor launches the tool, so an
-   attacker controls neither its environment nor `LD_PRELOAD`. A tool started by
-   hand gets only the safe tier. This depends on `ptrace_scope` staying at 1.
+2. **A grant** (superseded design: an inherited `socketpair` descriptor,
+   `COMPOSITOR_FD=3`). A process gets more than the safe commands only through
+   a grant held by the compositor, keyed by the process's pidfd: given at
+   startup to tools the compositor spawns, or at runtime after a password
+   prompt drawn by the compositor, and passed on only by explicit delegation.
+   An inherited descriptor cannot be revoked, cannot expire and does not
+   extend to children. The full design is in `docs/control.md`. It still depends
+   on `kernel.yama.ptrace_scope = 1` (the Arch default, checked).
 
 Considered and not chosen: a group or a separate user for tools (a group alone
 cannot tell processes of the same uid apart; a separate user cannot read the
@@ -106,8 +107,10 @@ for `target/`.
 
 ## Next steps
 
-1. `compositorctl`, a small client crate.
-2. Spawning tools with an inherited descriptor and the path checks, and the
+1. The grant table, then `cctl`, the small client crate (named `cctl`, not
+   `compositorctl`; `compctl` is a zsh builtin). Build order in
+   `docs/control.md`.
+2. Spawning tools with a startup grant and the path checks (below), and the
    full command set that tier gets.
 3. The launcher as the first real client; then split the lock screen into its
    own client over `ext-session-lock-v1` (the compositor already speaks it), and
