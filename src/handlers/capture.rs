@@ -17,7 +17,7 @@ use smithay::{
     },
 };
 
-use crate::state::State;
+use crate::{render::capture::Request, state::State};
 
 impl ImageCaptureSourceHandler for State {}
 
@@ -57,15 +57,19 @@ impl ImageCopyCaptureHandler for State {
     }
 
     fn session_destroyed(&mut self, session: SessionRef) {
-        self.captures.sessions.retain(|s| **s != session);
+        self.captures.session_destroyed(&session);
     }
 
     fn frame(&mut self, session: &SessionRef, frame: Frame) {
         match source_output(&session.source()) {
             Some(output) => {
-                self.captures
-                    .waiting
-                    .push((output, session.draw_cursor(), frame));
+                self.captures.waiting.push(Request {
+                    session: session.clone(),
+                    output,
+                    cursor: session.draw_cursor(),
+                    frame,
+                    unchanged: false,
+                });
                 self.needs_redraw = true;
             }
             None => frame.fail(CaptureFailureReason::Unknown),

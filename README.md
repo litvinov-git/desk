@@ -37,6 +37,18 @@ their libinput names. The compositor logs each device name as it appears (so
 does `libinput list-devices`). The keymap follows the keyboard being typed on; the selected layout is
 shared.
 
+## Screen sharing
+
+Apps share the screen through `xdg-desktop-portal`, with
+`xdg-desktop-portal-wlr` capturing. The portal service needs to be told to use
+it for this desktop:
+
+    install -Dm644 resources/compositor-portals.conf \
+        ~/.config/xdg-desktop-portal/compositor-portals.conf
+
+Changes are sent as they happen. A still screen is repeated at 30 fps from a
+copy, without drawing it again.
+
 ## Behavior
 
 - Workspaces A S D Z F C V X are fixed. Every monitor shows exactly one.
@@ -107,7 +119,7 @@ gestures, keyboard-shortcuts-inhibit, ext-image-copy-capture.
 Monitor scaling and output management; a screenshot key submap; touch and
 tablets; input methods and virtual keyboards; idle notification and inhibit;
 presentation-time; fractional scale; gamma control. Screen capture is of whole
-outputs only (works with `grim`, not with screen sharing through a portal).
+outputs only; single windows cannot be shared.
 
 ## Credits
 
