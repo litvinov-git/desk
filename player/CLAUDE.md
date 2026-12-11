@@ -1,24 +1,34 @@
 # mpdgrid
 
 A small, album-focused **MPD frontend** (a client, not a daemon) in Rust: egui + FastFrame (fastframe.dev, an egui add-on),
-TOML config. Built for one person's own use, on Linux (the user's own compositor; it was Hyprland). Repo: `git@github.com:litvinov-git/mpdgrid.git`, branch `main`.
+TOML config. Built for one person's own use, on Linux (the user's own compositor; it was Hyprland). Lives in the desk monorepo as `player/` (it was the repo `litvinov-git/mpdgrid`; its history is kept), branch `main`.
 
 Read this file first, then `UI.md` (what every UI element should be like) before any UI change, then `<crate>/docs/<file>.md` for the file you are touching (one doc per source file, mirroring that crate's `src/`).
 `ROADMAP.md` says what comes next: now fonts/cosmetics, next playlists, later other backends.
-The egui version on `main` is the maintained one; the `qt` and `slint` branches are frozen (`BENCHMARKS.md` compares them).
-This app lives in the desk monorepo (a Cargo workspace; the crates are `core/` and `egui/` here, `../../deskkit/*` for the shared ones; formerly `crates/` of `litvinov-git/mpdgrid`): `deskkit/ui` (package `deskkit`; egui + FastFrame pieces shared by the desktop's apps: keymap, directions, focus regions, fuzzy search, theme with a live-reloaded file, key matching, the highlight model `prompt`, focus, `routing` (what a key event asks for), widgets, `items` (a list or a grid with the highlight built in), the grid tiles, `image`, the cover page, the playbar, layout), `deskkit/gallery` (all of them on fake data, navigated with the player's keys, a theme tweak panel, headless screenshots), `player/core` (`mpdgrid-core`, no toolkit: backend, library, config, state, covers loader,
-media controls) and `player/egui` (the binary `mpdgrid`). Another toolkit is another crate that uses the core.
+The egui version on `main` is the maintained one; the `qt`, `slint` and `gpui` branches are frozen and stayed in the old `mpdgrid` repo, not in the monorepo (`BENCHMARKS.md` compares them).
+Crates (one Cargo workspace for the whole desk repo): `player/core` (package `mpdgrid-core`, no toolkit: backend, library,
+config, state, covers loader, media controls) and `player/egui` (package and binary `mpdgrid`). Another toolkit is another
+crate that uses the core. Shared with the other desktop apps, in `deskkit/ui` (package `deskkit`): egui + FastFrame pieces
+(keymap and `Bind`, directions, focus regions, fuzzy search, theme with a live-reloaded file, key matching, the highlight
+model `prompt`, `routing` (what a key event asks for), widgets, `items` (a list or a grid with the highlight built in), the
+grid tiles, `image`, the cover page, the playbar, layout); `deskkit/gallery` shows them on fake data (navigated with the
+player's keys, a theme tweak panel, headless screenshots). A change to a `deskkit` module is a change to every app, so check
+the compositor's lock screen too when it affects the look. Paths in this file and in the docs are relative to the repository
+root unless they start with a crate directory name; `<crate>/docs/` is that crate's docs, `docs/architecture.html` and the
+other `*.md` files here are the player's.
 
 ## Build, run, test
 ```sh
-just check                     # fmt, clippy -D warnings, tests, rustdoc -D warnings: run it before saying a change is done
-just build                     # release binary: target/release/mpdgrid (cargo, capped and niced like `just check`)
-cargo run --release            # needs a running MPD (default 127.0.0.1:6600)
-cargo fmt --all                # rustfmt.toml: 120 columns, compact style
+# from the repository root (~/desk)
+just player::check             # fmt, clippy -D warnings, tests, rustdoc -D warnings for the player crates: run it before saying a change is done
+just check                     # the same for the whole workspace (do this when you touched deskkit)
+just player::build             # release binary: target/release/mpdgrid (cargo, capped and niced like the checks)
+cargo run --release -p mpdgrid # needs a running MPD (default 127.0.0.1:6600)
+cargo fmt --all                # root rustfmt.toml: 120 columns, compact style
 ```
 - Needs Rust 1.98+ (FastFrame). FastFrame is not on crates.io: git dependencies pinned to tag `v0.20.0`
   (`fastframe-ui`, `-fonts`, `-dirs`, `-scroll`, `-text`, `-now-playing`).
-- `~/.local/bin/mpdgrid` is a symlink to the release binary and `~/.local/share/applications/mpdgrid.desktop` launches it
+- `~/.local/bin/mpdgrid` is a symlink to the release binary (it must point at `~/desk/target/release/mpdgrid`, the monorepo's target dir) and `~/.local/share/applications/mpdgrid.desktop` launches it
   (both outside the repo). A rebuild is enough; restart the app to see it.
 - Files: config `~/.config/mpdgrid/config.toml` (created on first run, commented), state `~/.local/state/mpdgrid/state.toml`
   (`ui_scale`, `view`), cover cache `~/.cache/mpdgrid/covers/`.
@@ -78,7 +88,7 @@ player/core    (no toolkit)                              player/egui    (the app
   logic that does not need a toolkit in the core.
 
 ## Conventions
-- Minimal, modular, commented code; `///` on every item, `//!` on every module; keep clippy at zero; run `just check` (it includes the format check).
+- Minimal, modular, commented code; `///` on every item, `//!` on every module; keep clippy at zero; run `just player::check` (it includes the format check).
 - Prefer FastFrame components over hand-drawn egui when they fit (Button/ButtonGroup, Slider, Scrollable, VirtualList,
   Input, DescriptionList, Dialog). Hand-drawn on purpose: the prev/play/next icons (FastFrame has
   no skip icons), `Separator` was not used (1 pt, no thickness), queue rows (`List` has fixed typography and its own state).
@@ -100,13 +110,13 @@ player/core    (no toolkit)                              player/egui    (the app
 
 ## Drafting and testing the UI
 - **No compositor tooling**: the user moved to their own compositor, so the `hyprctl` recipes below do not work (kept for
-  reference). Draft and check widgets in `deskkit/gallery` (`just gallery`; `just shot NAME /abs/out.png [scale] [WxH]` renders a
+  reference). Draft and check widgets in `deskkit/gallery` (`just deskkit::gallery`; `just deskkit::shot NAME /abs/out.png [scale] [WxH]` renders a
   specimen headless to a PNG you can look at, at any scale). Tune colours and spacing live through
   `~/.config/desk/theme.toml` (reloaded while running) or the gallery's tweak panel. A change to a page of an app (not a
   `deskkit` widget) cannot be seen headless: say so.
 
 ### Old Hyprland recipes (do not work on the user's own compositor)
-- Launch: `hyprctl dispatch 'hl.dsp.exec_cmd("/home/vlitvinov/player/target/release/mpdgrid")'` (the config is Lua; the old
+- Launch: `hyprctl dispatch 'hl.dsp.exec_cmd("/home/vlitvinov/desk/target/release/mpdgrid")'` (the config is Lua; the old
   `hyprctl dispatch exec` syntax and `sendshortcut` do not work on 0.57).
 - Keys: `hyprctl dispatch 'hl.dsp.send_shortcut({ mods = "", key = "semicolon", window = "class:mpdgrid" })'` (`SHIFT` for `?`:
   `mods="SHIFT", key="slash"`). Sleep about 0.5 s between keys. Binds match the key event; text fields read the typed text.

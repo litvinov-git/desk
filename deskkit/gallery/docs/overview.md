@@ -3,9 +3,9 @@
 Drafting UI without an app: the `deskkit` components on fake data, navigated with the player's keys.
 
 ```sh
-just gallery                                   # the window
-just shot "album grid" /abs/out.png 1.3 900x520   # one specimen as a PNG, headless (no window, no compositor)
-just shot window /abs/out.png 1.0 1200x700     # the whole window (sidebar and the first specimen)
+just deskkit::gallery                                   # the window
+just deskkit::shot "album grid" /abs/out.png 1.3 900x520   # one specimen as a PNG, headless (no window, no compositor)
+just deskkit::shot window /abs/out.png 1.0 1200x700     # the whole window (sidebar and the first specimen)
 cargo run --release -p gallery -- --list       # the specimens
 ```
 

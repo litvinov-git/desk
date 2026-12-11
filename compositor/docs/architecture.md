@@ -1,9 +1,9 @@
 # Architecture
 
-A crate in the desk workspace: `compositor/` is the binary, `compositor/protocol/` the messages it will
+A crate in the desk workspace: `compositor/` is the binary, `protocol/` the messages it will
 exchange with tools (`docs/ipc.md`). In the compositor: one calloop event loop,
 one `State` (`state.rs`). Smithay is pinned
-to git revision `385347e` in `compositor/compositor/Cargo.toml`; its source is under
+to git revision `385347e` in `compositor/Cargo.toml`; its source is under
 `~/.cargo/git/checkouts/smithay-*/`. Rendering is a single `GlesRenderer` on
 the primary GPU. The directory table is in `README.md`.
 

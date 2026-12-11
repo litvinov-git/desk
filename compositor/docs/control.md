@@ -215,7 +215,7 @@ builds; see "Care" in `CLAUDE.md`).
 
 1. The grant table: pidfd keys, the ancestry walk, expiry, revoke; with the
    forced pid reuse test (`unshare -Upfr`, `ns_last_pid`).
-2. `grant`, `delegate`, `grants`, `revoke` in `compositor/protocol/` and the compositor;
+2. `grant`, `delegate`, `grants`, `revoke` in `protocol/` and the compositor;
    the `cctl` crate (rename of the planned `compositorctl`), including `allow`
    and the grammar above with its tests.
 3. The password prompt (reuse the lock screen's PAM and egui code), the

@@ -3,6 +3,7 @@ cargo := "systemd-run --user --scope -q -p CPUQuota=300% -p CPUWeight=20 nice -n
 
 mod compositor 'compositor/justfile'
 mod player 'player/justfile'
+mod deskkit 'deskkit/justfile'
 
 # Format check, clippy without warnings, tests, rustdoc without warnings: the whole workspace.
 check:

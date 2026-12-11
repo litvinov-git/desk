@@ -21,9 +21,9 @@ The lock screen:
 9. Lock screen background clipped on a larger monitor: fixed (egui scale per
    pass). The user had not confirmed it on their screen at the time.
 10. `lock` merged into `main`; `origin` is `git@github.com:litvinov-git/compositor.git`.
-11. Cargo workspace (`compositor/`, `compositor/protocol/`); the wire format for IPC.
+11. Cargo workspace (`compositor/`, `protocol/`); the wire format for IPC.
 12. The `ipc/` module: the socket and its safe tier of commands and events.
-    Tested live in a nested compositor (`compositor/compositor/tests/ipc_live.py`), not on
+    Tested live in a nested compositor (`compositor/tests/ipc_live.py`), not on
     the user's session yet.
 
 ## Decisions from the start

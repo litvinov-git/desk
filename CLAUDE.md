@@ -16,5 +16,5 @@ One git repo and one Cargo workspace (root `Cargo.toml`, one `Cargo.lock`, one `
 - `player/` – the mpdgrid music player (was `litvinov-git/mpdgrid`). Crates: `core/` (package `mpdgrid-core`, no toolkit), `egui/` (package `mpdgrid`, the binary). Own `CLAUDE.md`, `UI.md`, `ROADMAP.md`.
 - `deskkit/` – the shared UI kit, one library on egui and FastFrame. Crates: `ui/` (package `deskkit`: keybinds, focus, search, theme, widgets; no toolkit-free split on purpose, the desktop uses egui only), `gallery/` (widgets on fake data, headless screenshots).
 - Per-crate `docs/` live next to the crate. Rustfmt: root `rustfmt.toml` (120 cols); `compositor/` keeps rustfmt defaults via its own `rustfmt.toml`.
-- `just check` at the root checks everything; `just compositor::…` and `just player::…` are the app recipes. Read a project's `CLAUDE.md` before working in it.
+- `just check` at the root checks everything; `just compositor::…`, `just player::…` and `just deskkit::…` are the per-project recipes (check, build, gallery…). Read a project's `CLAUDE.md` before working in it.
 - A future tool (hub, ctl, screenshots, settings panels, file manager) gets its own top-level directory, or goes beside the project it belongs to (a ctl would sit in `compositor/`).

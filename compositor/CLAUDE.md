@@ -3,6 +3,12 @@ The goal is to create a smithay compositor based on the dwl structure, replacing
 
 ## Working on this project
 
+This is the `compositor/` project of the desk monorepo (see the root `CLAUDE.md`). It was the repo
+`litvinov-git/compositor`; its history is kept. Two crates, in one Cargo workspace with the rest of the desktop:
+`compositor/` (the binary, package `compositor`) and `protocol/` (the IPC wire format, package `protocol`, which tools such
+as a future `ctl` will depend on). Paths in this file and in `docs/` are relative to this directory; shell commands run
+from the repository root (`~/desk`).
+
 The paragraph above is the original brief. Read these before changing things:
 
 - `README.md`: what the compositor does, its keys and its source layout.
@@ -16,24 +22,29 @@ The paragraph above is the original brief. Read these before changing things:
 ### How the user likes to work
 
 - Ask until the task is clear before starting something big.
-- Commit only when asked. Work happens on `main`, which is pushed to `origin`
-  (`git@github.com:litvinov-git/compositor.git`) when asked.
+- Commit only when asked. Work happens on `main` of the desk repo; push only when asked (the repo has no remote
+  yet; the old `litvinov-git/compositor` is no longer the home of this code).
 - Configuration stays separate from the core: values in `config.rs`, types in
   `settings.rs`, behaviour reachable through `api.rs`. Only `main.rs` reads
   `config::CONFIG`.
 - Minimal and modular; share code rather than repeat it. Check input, monitor,
   protocol and popup edge cases against Smithay's anvil (MIT, code may be
   followed) and niri (GPL-3.0, behaviour reference only, copy nothing).
-- UI takes its style from the user's `litvinov-git/mpdgrid`: dark, square
+- UI takes its style from the desktop's own `deskkit/` (and the player in `player/`): dark, square
   corners, and fastframe crates where they fit.
 
 ### Checks before calling work done
 
-    cargo fmt --check && cargo clippy --all-targets && cargo test
-    cargo build --release
+    just compositor::check     # fmt, clippy and tests of `compositor` and `protocol`
+    cargo build --release -p compositor
+
+`just check` at the root runs everything in the workspace; use it when you touched `protocol` (the player and tools may
+depend on it) or the shared lockfile. The lockfile and `target/` are the workspace's, not this project's.
+Formatting here keeps rustfmt defaults (`rustfmt.toml` in this directory); the rest of the tree uses 120 columns.
 
 ### Care
 
+- `just compositor::install` builds `pkg/PKGBUILD` from the repository root (it builds the checkout, no download).
 - The installed binary is the user's login session. Never install, or run
   `sudo`, for them; give them the command.
 - Never leave test code (the script hook, a stand-in PAM rule, forced battery
