@@ -1,6 +1,8 @@
 //! How the lock screen looks: the time, the date, a password field and the
 //! keyboard layout. Square corners and flat colors.
 
+use std::ffi::CStr;
+
 use egui::{Align2, Color32, Context, FontId, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 
 use crate::settings::LockStyle;
@@ -16,6 +18,24 @@ pub struct Content {
     pub typed: usize,
     pub checking: bool,
     pub message: Option<String>,
+}
+
+/// The local time in `strftime` notation.
+pub fn local_time(format: &CStr) -> String {
+    let mut buffer = [0u8; 64];
+    // Safety: the buffer's length is passed along with it.
+    let length = unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut local = std::mem::zeroed();
+        libc::localtime_r(&now, &mut local);
+        libc::strftime(
+            buffer.as_mut_ptr().cast(),
+            buffer.len(),
+            format.as_ptr(),
+            &local,
+        )
+    };
+    String::from_utf8_lossy(&buffer[..length]).into_owned()
 }
 
 const FIELD_WIDTH: f32 = 320.0;

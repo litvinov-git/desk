@@ -22,10 +22,7 @@ use smithay::{
 };
 
 use crate::{
-    lockscreen::{
-        local_time,
-        ui::{self, Content},
-    },
+    lockscreen::ui::{self, Content, local_time},
     settings::LockStyle,
     state::State,
 };
@@ -222,9 +219,9 @@ impl State {
             date: local_time(c"%A, %-d %B"),
             layout,
             caps_lock: keyboard.modifier_state().caps_lock,
-            typed: self.lockscreen.typed(),
-            checking: self.lockscreen.checking(),
-            message: self.lockscreen.message().map(String::from),
+            typed: self.lockscreen.prompt.typed(),
+            checking: self.lockscreen.prompt.checking(),
+            message: self.lockscreen.prompt.message().map(String::from),
         }
     }
 }

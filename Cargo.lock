@@ -394,6 +394,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "xcursor",
+ "xkeysym",
  "zeroize",
 ]
 

@@ -15,6 +15,7 @@ smithay-drm-extras = { git = "https://github.com/Smithay/smithay.git", rev = "38
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 xcursor = "0.3"
+xkeysym = "0.2"
 
 [dependencies.smithay]
 git = "https://github.com/Smithay/smithay.git"
