@@ -12,7 +12,7 @@ On `main`:
    keyboard only).
 5. Screen sharing: portal configuration and the capture pacing.
 
-On `lock` (not merged into `main`):
+The lock screen:
 
 6. Built in lock screen.
 7. Its typing logic split into `lockscreen/prompt.rs`.
@@ -29,8 +29,8 @@ On `lock` (not merged into `main`):
 
 ## Installed on the user's machine
 
-- `/usr/local/bin/compositor` is a copy (not a symlink) of the `lock` release
-  build, installed 17:39. Rebuilding does not change the session until:
+- `/usr/local/bin/compositor` is a copy (not a symlink) of a release
+  build; check its date against `git log` before assuming it is current. Rebuilding does not change the session until:
   `sudo install -m755 target/release/compositor /usr/local/bin/compositor`
 - `/usr/local/bin/compositor-session` is the SDDM session's wrapper
   (`/usr/share/wayland-sessions/compositor.desktop`). It sets `TERMINAL`,
@@ -52,7 +52,6 @@ On `lock` (not merged into `main`):
 
 ## Open items
 
-- Merge `lock` into `main` when the user is happy with it.
 - No keybind locks the screen (the `Lock` action exists); offered, not asked.
 - Possible: lock before suspend.
 - Missing features are listed under "Not implemented" in `README.md`.

@@ -39,7 +39,7 @@ something changes: `xdg-desktop-portal-wlr` then gets disconnected ("create_fram
 sent before the previous frame was destroyed") when a viewer pauses and resumes
 the stream.
 
-## Lock screen (`lock` branch)
+## Lock screen
 
 | File | Role | Knows the compositor? |
 |---|---|---|

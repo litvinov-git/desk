@@ -13,7 +13,8 @@ The paragraph above is the original brief. Read these before changing things:
 ### How the user likes to work
 
 - Ask until the task is clear before starting something big.
-- Commit only when asked. The lock screen work lives on the `lock` branch.
+- Commit only when asked. Work happens on `main`, which is pushed to `origin`
+  (`git@github.com:litvinov-git/compositor.git`) when asked.
 - Configuration stays separate from the core: values in `config.rs`, types in
   `settings.rs`, behaviour reachable through `api.rs`. Only `main.rs` reads
   `config::CONFIG`.
