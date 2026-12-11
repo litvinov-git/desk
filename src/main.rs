@@ -1,0 +1,86 @@
+mod backend;
+mod config;
+mod handlers;
+mod input;
+mod model;
+mod render;
+mod settings;
+mod state;
+mod wm;
+
+use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
+
+use crate::{backend::Backend, state::State};
+
+const USAGE: &str = "usage: compositor [--winit | --tty] [-c COMMAND]";
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| "info,smithay=warn".into());
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .init();
+
+    // Without a choice, open a window if there is a compositor to open it in.
+    let mut nested =
+        std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some();
+    let mut startup = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--winit" => nested = true,
+            "--tty" => nested = false,
+            "-c" => startup = Some(args.next().ok_or(USAGE)?),
+            _ => return Err(USAGE.into()),
+        }
+    }
+
+    let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
+    let handle = event_loop.handle();
+    let display = Display::new()?;
+    let signal = event_loop.get_signal();
+
+    // The only place that knows where the configuration comes from.
+    let config = &config::CONFIG;
+    let new_state = |backend| State::new(config, display, handle.clone(), signal, backend);
+    let mut state = if nested {
+        let (winit, events) = backend::winit::init()?;
+        let mut state = new_state(Backend::Winit(Box::new(winit)))?;
+        backend::winit::start(&mut state, &handle, events)?;
+        state
+    } else {
+        let (udev, sources) = backend::udev::init()?;
+        let mut state = new_state(Backend::Udev(Box::new(udev)))?;
+        backend::udev::start(&mut state, &handle, sources)?;
+        state
+    };
+    tracing::info!(socket = ?state.socket_name, "listening");
+
+    state.start_xwayland();
+    if !nested {
+        // So that D-Bus activated programs (mako) find us.
+        state.spawn(
+            "dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY \
+             XDG_SESSION_TYPE XDG_CURRENT_DESKTOP",
+        );
+    }
+    for command in config.autostart.iter().copied().chain(startup.as_deref()) {
+        state.spawn(command);
+    }
+
+    event_loop.run(None, &mut state, |state| {
+        state.refresh();
+        if !nested {
+            backend::udev::render(state);
+        } else if std::mem::take(&mut state.needs_redraw) {
+            backend::winit::schedule(state);
+        }
+        if let Err(err) = state.display_handle.flush_clients() {
+            tracing::warn!(?err, "failed to flush clients");
+        }
+    })?;
+
+    state.stop_xwayland();
+    Ok(())
+}

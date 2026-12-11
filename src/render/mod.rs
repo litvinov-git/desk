@@ -1,0 +1,204 @@
+//! Builds what is drawn on a monitor.
+
+pub mod capture;
+pub mod cursor;
+mod frames;
+
+use smithay::{
+    backend::renderer::{
+        Color32F,
+        element::{
+            AsRenderElements, Id, Kind,
+            memory::MemoryRenderBufferRenderElement,
+            solid::SolidColorRenderElement,
+            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            utils::CropRenderElement,
+        },
+        gles::GlesRenderer,
+        utils::CommitCounter,
+    },
+    desktop::{PopupManager, layer_map_for_output},
+    output::Output,
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    render_elements,
+    utils::{Logical, Physical, Point, Rectangle, Scale},
+    wayland::{seat::WaylandFocus, shell::wlr_layer::Layer},
+};
+
+use crate::{model::layout::Rect, state::State, wm::arrange::Placed};
+
+render_elements! {
+    pub Element<=GlesRenderer>;
+    Surface=WaylandSurfaceRenderElement<GlesRenderer>,
+    Solid=SolidColorRenderElement,
+    Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
+    Cropped=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
+}
+
+/// 0xRRGGBBAA as the premultiplied color the renderer expects.
+fn color(rgba: u32) -> Color32F {
+    let [r, g, b, a] = rgba.to_be_bytes().map(|c| c as f32 / 255.0);
+    Color32F::from([r * a, g * a, b * a, a])
+}
+
+fn surface_tree<E: From<WaylandSurfaceRenderElement<GlesRenderer>>>(
+    renderer: &mut GlesRenderer,
+    surface: &WlSurface,
+    location: Point<i32, Logical>,
+    kind: Kind,
+) -> Vec<E> {
+    render_elements_from_surface_tree(renderer, surface, location.to_physical(1), 1.0, 1.0, kind)
+}
+
+/// Gives the border rectangles of a window stable identities across frames.
+struct BorderIds([Id; 4]);
+
+fn borders(
+    placed: &Placed,
+    origin: Point<i32, Logical>,
+    color: Color32F,
+    focused: bool,
+) -> impl Iterator<Item = Element> {
+    let ids = placed
+        .window
+        .user_data()
+        .get_or_insert(|| BorderIds([(); 4].map(|_| Id::new())))
+        .0
+        .clone();
+    // A new commit counter per colour makes focus changes repaint.
+    let commit = CommitCounter::from(focused as usize);
+    let b = placed.border;
+    let Rect { loc, size, .. } = placed.rect;
+    let loc = loc - origin;
+    let sides = [
+        (loc.x, loc.y, size.w, b),
+        (loc.x, loc.y + size.h - b, size.w, b),
+        (loc.x, loc.y + b, b, size.h - 2 * b),
+        (loc.x + size.w - b, loc.y + b, b, size.h - 2 * b),
+    ];
+    ids.into_iter()
+        .zip(sides)
+        .filter(move |_| b > 0)
+        .map(move |(id, (x, y, w, h))| {
+            let rect: Rectangle<i32, Physical> = Rectangle::new((x, y).into(), (w, h).into());
+            let element = SolidColorRenderElement::new(id, rect, commit, color, Kind::Unspecified);
+            Element::Solid(element)
+        })
+}
+
+impl State {
+    pub fn background(&self) -> Color32F {
+        color(self.config.background)
+    }
+
+    /// Elements of a monitor from top to bottom, in output coordinates.
+    pub fn elements(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        output: &Output,
+        cursor: bool,
+    ) -> Vec<Element> {
+        let mut elements = Vec::new();
+        let screen = self.output_rect(output);
+
+        if cursor {
+            self.cursor_elements(renderer, screen, &mut elements);
+        }
+
+        if self.lock.is_locked() {
+            if let Some(lock) = self.lock.surface(output) {
+                elements.extend(surface_tree::<Element>(
+                    renderer,
+                    lock.wl_surface(),
+                    (0, 0).into(),
+                    Kind::Unspecified,
+                ));
+            }
+            return elements;
+        }
+
+        let Some(monitor) = self.outputs.iter().position(|o| o == output) else {
+            return elements;
+        };
+        // Before the layer map is locked: finding the windows needs it too.
+        let mut windows = Vec::new();
+        self.window_elements(renderer, monitor, screen.loc, &mut windows);
+        let map = layer_map_for_output(output);
+        let layers = |renderer: &mut GlesRenderer, layer: Layer, elements: &mut Vec<Element>| {
+            for surface in map.layers_on(layer).rev() {
+                if let Some(geometry) = map.layer_geometry(surface) {
+                    elements.extend(AsRenderElements::render_elements::<Element>(
+                        surface,
+                        renderer,
+                        geometry.loc.to_physical(1),
+                        Scale::from(1.0),
+                        1.0,
+                    ));
+                }
+            }
+        };
+
+        layers(renderer, Layer::Overlay, &mut elements);
+        layers(renderer, Layer::Top, &mut elements);
+        elements.append(&mut windows);
+        layers(renderer, Layer::Bottom, &mut elements);
+        layers(renderer, Layer::Background, &mut elements);
+        elements
+    }
+
+    fn window_elements(
+        &self,
+        renderer: &mut GlesRenderer,
+        monitor: usize,
+        origin: Point<i32, Logical>,
+        elements: &mut Vec<Element>,
+    ) {
+        let focused = self.focused_window();
+        let windows = self.visible(monitor);
+
+        // Popups go above every window, not just their own.
+        for placed in windows.iter().rev() {
+            let Some(surface) = placed.window.wl_surface() else {
+                continue;
+            };
+            let location = placed.content().loc - origin;
+            for (popup, offset) in PopupManager::popups_for_surface(&surface) {
+                let at = location + offset - popup.geometry().loc;
+                elements.extend(surface_tree::<Element>(
+                    renderer,
+                    popup.wl_surface(),
+                    at,
+                    Kind::Unspecified,
+                ));
+            }
+        }
+        for placed in windows.iter().rev() {
+            let is_focused = focused.as_ref() == Some(&placed.window);
+            let border = &self.config.border;
+            let tint = color(if is_focused {
+                border.focused
+            } else {
+                border.unfocused
+            });
+            elements.extend(borders(placed, origin, tint, is_focused));
+
+            let Some(surface) = placed.window.wl_surface() else {
+                continue;
+            };
+            // Cropped to the tile, so shadows and oversized buffers don't spill
+            // onto the neighbors.
+            let mut content = placed.content();
+            content.loc -= origin;
+            let tree: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = surface_tree(
+                renderer,
+                &surface,
+                placed.surface_origin() - origin,
+                Kind::Unspecified,
+            );
+            elements.extend(tree.into_iter().filter_map(|element| {
+                CropRenderElement::from_element(element, 1.0, content.to_physical(1))
+                    .map(Element::Cropped)
+            }));
+        }
+    }
+}

@@ -1,0 +1,11 @@
+//! Window management: what is where, and what has focus.
+
+pub mod arrange;
+pub mod outputs;
+
+mod actions;
+mod focus;
+mod spawn;
+mod windows;
+
+pub use windows::is_mapped;

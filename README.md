@@ -1,0 +1,85 @@
+# compositor
+
+A minimal Smithay compositor in the spirit of dwl. All configuration is
+compile-time: edit the values in `src/config.rs` and rebuild. The types are in
+`src/settings.rs`, and only `main.rs` reads the configuration, handing it to the
+core.
+
+## Running
+
+    cargo build --release
+    target/release/compositor            # from a TTY
+    target/release/compositor --winit    # nested in another compositor
+    target/release/compositor -c rio     # run a command at startup
+
+Without a flag it runs nested if `WAYLAND_DISPLAY` or `DISPLAY` is set, and on
+the hardware otherwise.
+
+X11 applications need `xwayland-satellite`.
+
+## Behavior
+
+- Workspaces A S D Z F C V X are fixed. Every monitor shows exactly one.
+  Selecting a workspace visible on another monitor swaps the two.
+- Layouts, per workspace: dwindle (splits are preserved) and monocle.
+  An application's fullscreen request switches to monocle until it is undone.
+  Panels stay visible.
+- Windows with a parent or a fixed size float, centered. Nothing else does.
+- Focus follows the mouse when it enters another window.
+- A client may take over the shortcuts (VMs, remote desktops); VT switching
+  still works.
+- A workspace with an app starts it when selected and the app has no window.
+  The app's windows open on that workspace, which is then shown.
+
+## Keys
+
+| Key                       | Action                                |
+|---------------------------|---------------------------------------|
+| Super (tap)               | toggle fuzzel                         |
+| Super+Return, Super+R     | terminal                              |
+| Super+Q                   | close window                          |
+| Super+B                   | toggle dwindle/monocle                |
+| Super+J I K L             | focus left, up, down, right           |
+| Super+Ctrl+J I K L        | swap left, up, down, right            |
+| Super+arrows              | move the split divider                |
+| Super+right drag          | move the split dividers with the mouse |
+| Super+workspace key       | show workspace                        |
+| Super+Ctrl+workspace key  | move window there and follow          |
+| Ctrl+Alt+Fn               | switch VT                             |
+| Ctrl+Alt+Backspace        | quit                                  |
+
+## Layout of the source
+
+| Path          | Contents                                                  |
+|---------------|-----------------------------------------------------------|
+| `config.rs`   | workspaces, apps, keys, colors, input settings            |
+| `settings.rs` | the types of the configuration, and the actions           |
+| `model/`      | dwindle tree, workspaces and monitors (pure, unit tested) |
+| `state.rs`    | the compositor state and its construction                 |
+| `wm/`         | monitors, windows, geometry, focus, actions, processes    |
+| `input/`      | keyboard, pointer, gestures, hit testing                  |
+| `render/`     | drawing, cursor, screenshots, frame callbacks             |
+| `handlers/`   | Wayland protocols                                         |
+| `backend/`    | TTY (`udev.rs`) and nested (`winit.rs`)                   |
+
+## Protocols
+
+xdg-shell, xdg-decoration, xdg-activation, xdg-foreign, layer-shell,
+session-lock, linux-dmabuf, linux-drm-syncobj, viewporter, single-pixel-buffer,
+cursor-shape, xdg-output, clipboard and primary selection (also wlr and ext
+data control), drag-and-drop, relative pointer, pointer constraints and
+gestures, keyboard-shortcuts-inhibit, ext-image-copy-capture.
+
+## Not implemented
+
+Lid switch and turning off the laptop panel; monitor rotation, scaling and
+output management; volume, brightness and media keys; touch and tablets;
+input methods and virtual keyboards; idle notification and inhibit;
+presentation-time; fractional scale; gamma control. Screen capture is of whole
+outputs only (works with `grim`, not with screen sharing through a portal).
+
+## Credits
+
+Parts of the pointer constraint, buffer synchronization and popup grab handling
+follow Smithay's example compositor, anvil (MIT). niri (GPL-3.0) was used as a
+reference for behaviour only.

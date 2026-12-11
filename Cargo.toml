@@ -1,0 +1,27 @@
+[package]
+name = "compositor"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+smithay-drm-extras = { git = "https://github.com/Smithay/smithay.git", rev = "385347e83565e46de0379283e0e8209a4b6bcd55" }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+xcursor = "0.3"
+
+[dependencies.smithay]
+git = "https://github.com/Smithay/smithay.git"
+rev = "385347e83565e46de0379283e0e8209a4b6bcd55"
+default-features = false
+features = [
+    "wayland_frontend",
+    "desktop",
+    "renderer_gl",
+    "backend_drm",
+    "backend_gbm",
+    "backend_egl",
+    "backend_libinput",
+    "backend_udev",
+    "backend_session_libseat",
+    "backend_winit",
+]

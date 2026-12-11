@@ -1,0 +1,176 @@
+//! The compositor state and its construction. Behaviour lives in `wm`, `input`,
+//! `render` and `handlers`.
+
+use std::{collections::HashMap, ffi::OsString, process::Child, sync::Arc, time::Instant};
+
+use smithay::{
+    desktop::{PopupGrab, PopupManager, Window},
+    input::{Seat, keyboard::KeyboardHandle, keyboard::XkbConfig, pointer::PointerHandle},
+    output::Output,
+    reexports::{
+        calloop::{
+            Interest, LoopHandle, LoopSignal, Mode as CalloopMode, PostAction, generic::Generic,
+        },
+        wayland_server::{
+            Display, DisplayHandle,
+            backend::{ClientData, ClientId, DisconnectReason},
+            protocol::wl_surface::WlSurface,
+        },
+    },
+    utils::{Clock, Monotonic},
+    wayland::{
+        compositor::CompositorClientState, shell::xdg::ToplevelSurface,
+        socket::ListeningSocketSource,
+    },
+};
+
+use crate::{
+    backend::Backend,
+    handlers::{Protocols, lock::Lock},
+    input::InputState,
+    model::workspaces::Workspaces,
+    render::{capture::Captures, cursor::Cursor},
+    settings::Config,
+    wm::arrange::Placed,
+};
+
+pub struct State {
+    pub config: &'static Config,
+    pub display_handle: DisplayHandle,
+    pub loop_handle: LoopHandle<'static, State>,
+    pub loop_signal: LoopSignal,
+    pub clock: Clock<Monotonic>,
+    pub socket_name: OsString,
+    pub x_display: Option<String>,
+    pub xwayland: Option<Child>,
+
+    pub protocols: Protocols,
+    pub seat: Seat<State>,
+    pub keyboard: KeyboardHandle<State>,
+    pub pointer: PointerHandle<State>,
+    /// `None` only while the backend is borrowed together with the state.
+    pub backend: Option<Backend>,
+
+    pub workspaces: Workspaces<Window>,
+    /// Monitors, in the order of `workspaces.shown`.
+    pub outputs: Vec<Output>,
+    /// Which workspace a monitor showed when it went away, by name.
+    pub remembered_outputs: HashMap<String, usize>,
+    /// Tiled windows of each monitor, kept up to date by `arrange`.
+    pub tiled: Vec<Vec<Placed>>,
+    /// Toplevels that have not committed anything yet.
+    pub pending: Vec<ToplevelSurface>,
+    pub launched: HashMap<usize, Instant>,
+
+    pub popups: PopupManager,
+    /// The menu holding keyboard and pointer, and the surface it belongs to.
+    pub popup_grab: Option<(WlSurface, PopupGrab<State>)>,
+    /// Layer surface that took focus by being clicked.
+    pub layer_focus: Option<WlSurface>,
+
+    pub lock: Lock,
+    pub cursor: Cursor,
+    pub captures: Captures,
+    pub input: InputState,
+    pub needs_redraw: bool,
+}
+
+#[derive(Default)]
+pub struct ClientState {
+    pub compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _: ClientId) {}
+    fn disconnected(&self, _: ClientId, _: DisconnectReason) {}
+}
+
+impl State {
+    pub fn new(
+        config: &'static Config,
+        display: Display<State>,
+        loop_handle: LoopHandle<'static, State>,
+        loop_signal: LoopSignal,
+        backend: Backend,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let display_handle = display.handle();
+        let mut protocols = Protocols::new(&display_handle);
+
+        let mut seat = protocols.seat.new_wl_seat(&display_handle, "seat0");
+        let xkb = XkbConfig {
+            layout: config.keyboard.layout,
+            options: Some(config.keyboard.options.into()),
+            ..Default::default()
+        };
+        let keyboard = seat.add_keyboard(
+            xkb,
+            config.keyboard.repeat_delay,
+            config.keyboard.repeat_rate,
+        )?;
+        let pointer = seat.add_pointer();
+
+        let socket = ListeningSocketSource::new_auto()?;
+        let socket_name = socket.socket_name().to_os_string();
+        loop_handle.insert_source(socket, |stream, _, state| {
+            if let Err(err) = state
+                .display_handle
+                .insert_client(stream, Arc::new(ClientState::default()))
+            {
+                tracing::warn!(?err, "failed to add client");
+            }
+        })?;
+        loop_handle.insert_source(
+            Generic::new(display, Interest::READ, CalloopMode::Level),
+            |_, display, state| {
+                // Safety: the display is never dropped while the source is registered.
+                unsafe { display.get_mut().dispatch_clients(state)? };
+                Ok(PostAction::Continue)
+            },
+        )?;
+
+        Ok(Self {
+            workspaces: Workspaces::new(config.workspaces.iter().map(|ws| (ws.name, ws.mode))),
+            cursor: Cursor::new(config.cursor_size),
+            input: InputState::new(config),
+            config,
+            display_handle,
+            loop_handle,
+            loop_signal,
+            clock: Clock::new(),
+            socket_name,
+            x_display: None,
+            xwayland: None,
+            protocols,
+            seat,
+            keyboard,
+            pointer,
+            backend: Some(backend),
+            outputs: Vec::new(),
+            remembered_outputs: HashMap::new(),
+            tiled: Vec::new(),
+            pending: Vec::new(),
+            launched: HashMap::new(),
+            popups: PopupManager::default(),
+            popup_grab: None,
+            layer_focus: None,
+            lock: Lock::default(),
+            captures: Captures::default(),
+            needs_redraw: true,
+        })
+    }
+
+    /// Lends out the backend and the state side by side.
+    pub fn with_backend<T>(&mut self, f: impl FnOnce(&mut Self, &mut Backend) -> T) -> Option<T> {
+        let mut backend = self.backend.take()?;
+        let result = f(self, &mut backend);
+        self.backend = Some(backend);
+        Some(result)
+    }
+
+    /// Brings everything derived up to date; run after each batch of events.
+    pub fn refresh(&mut self) {
+        self.popups.cleanup();
+        self.refresh_focus();
+        self.refresh_pointer();
+    }
+}
