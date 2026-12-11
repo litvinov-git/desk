@@ -1,0 +1,16 @@
+[package]
+name = "mpdgrid-core"
+version.workspace = true
+edition.workspace = true
+description = "mpdgrid without a toolkit: the player backend, library, config, state and covers"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+fastframe-dirs = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-now-playing = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+deskkit-core.workspace = true
+mpd = "0.1"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+dirs = "7"
+

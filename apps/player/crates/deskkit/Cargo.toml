@@ -1,0 +1,14 @@
+[package]
+name = "deskkit"
+version.workspace = true
+edition.workspace = true
+description = "Shared egui + FastFrame pieces for the desktop apps: the look first, then input and widgets"
+
+[dependencies]
+deskkit-core.workspace = true
+egui = "0.38"
+fastframe-ui = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-text = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-fonts = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0", default-features = false }
+serde = { version = "1", features = ["derive"] }
+toml = "1"

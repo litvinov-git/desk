@@ -1,0 +1,15 @@
+[package]
+name = "mpdgrid"
+version.workspace = true
+edition.workspace = true
+description = "mpdgrid with egui and FastFrame"
+
+[dependencies]
+mpdgrid-core.workspace = true
+deskkit.workspace = true
+deskkit-core.workspace = true
+eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11", "default_fonts", "clipboard", "accesskit"] }
+egui = "0.38"
+fastframe-ui = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-scroll = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+serde = { version = "1", features = ["derive"] }

@@ -1,0 +1,3 @@
+# Compact but readable: 120 columns, short calls and structs kept on one line.
+max_width = 120
+use_small_heuristics = "Max"

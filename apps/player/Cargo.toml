@@ -1,0 +1,13 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/deskkit-core", "crates/deskkit", "crates/egui", "crates/gallery"]
+default-members = ["crates/egui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+mpdgrid-core = { path = "crates/core" }
+deskkit = { path = "crates/deskkit" }
+deskkit-core = { path = "crates/deskkit-core" }

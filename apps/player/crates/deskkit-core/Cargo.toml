@@ -1,0 +1,9 @@
+[package]
+name = "deskkit-core"
+version.workspace = true
+edition.workspace = true
+description = "deskkit without a toolkit: what the desktop's apps share that needs no UI (keybinds so far)"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+nucleo-matcher = "0.3"
