@@ -18,6 +18,10 @@ The lock screen:
 7. Its typing logic split into `lockscreen/prompt.rs`.
 8. Battery, larger layout: layout name and battery face each other under the
    field, Caps Lock between them, a bolt across the battery when plugged in.
+9. Lock screen background clipped on a larger monitor: fixed (egui scale per
+   pass). The user had not confirmed it on their screen at the time.
+10. `lock` merged into `main`; `origin` is `git@github.com:litvinov-git/compositor.git`.
+11. Cargo workspace (`compositor/`, `protocol/`); the wire format for IPC.
 
 ## Decisions from the start
 
@@ -52,6 +56,11 @@ The lock screen:
 
 ## Open items
 
+- The direction, agreed with the user: a desktop of separate binaries (launcher,
+  audio, Bluetooth, network, file picker, lock client) over IPC. Build order and
+  security design in `docs/ipc.md`. Open: the `ipc/` module, `compositorctl`,
+  tool spawning, the launcher. Screenshots (grim/slurp or a built in tool) and
+  the keys for them are undecided.
 - No keybind locks the screen (the `Lock` action exists); offered, not asked.
 - Possible: lock before suspend.
 - Missing features are listed under "Not implemented" in `README.md`.

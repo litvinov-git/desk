@@ -1,7 +1,9 @@
 # Architecture
 
-One binary, one calloop event loop, one `State` (`state.rs`). Smithay is pinned
-to git revision `385347e` in `Cargo.toml`; its source is under
+A Cargo workspace: `compositor/` is the binary, `protocol/` the messages it will
+exchange with tools (`docs/ipc.md`). In the compositor: one calloop event loop,
+one `State` (`state.rs`). Smithay is pinned
+to git revision `385347e` in `compositor/Cargo.toml`; its source is under
 `~/.cargo/git/checkouts/smithay-*/`. Rendering is a single `GlesRenderer` on
 the primary GPU. The directory table is in `README.md`.
 
@@ -53,6 +55,9 @@ the stream.
 - Locked means a live or dead lock client, or the built in lock
   (`handlers/lock.rs`). Both are drawn instead of the session; if drawing the
   built in one fails the monitor stays blank, never showing the session.
+- egui is told each monitor's scale per pass (`pass_input` in `render/lock.rs`).
+  Never change its zoom factor between monitors: egui answers by resizing the
+  previous pass's screen, which clips the next monitor's background (tested).
 - While it is up, `input/keyboard.rs` intercepts every key. Binds marked
   `locked` and VT switching still work.
 - A living lock client cannot be taken over, and clients are refused while the

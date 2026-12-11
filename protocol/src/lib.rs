@@ -1,0 +1,30 @@
+//! The messages the compositor and its tools exchange over a socket: one JSON
+//! value per line. Plain data, nothing here talks to a socket or the
+//! compositor, so both ends (and tests) can share it.
+//!
+//! A client sends a [`Request`] and gets a [`Reply`] with the same `id`. After
+//! `subscribe` it also receives [`Event`]s, which carry no `id`. Unknown
+//! fields are ignored, so either side may grow without breaking the other.
+
+mod command;
+mod event;
+mod line;
+mod reply;
+mod types;
+
+pub use command::{Action, Command, Direction, Request};
+pub use event::{Event, EventKind, Switch};
+pub use line::{Line, Lines, MAX_LINE};
+pub use reply::{Error, ErrorCode, Outcome, Reply, parse_request};
+pub use types::{Focused, Hello, Mode, Monitor, Workspace};
+
+/// Bumped when a message changes in a way older clients cannot ignore.
+pub const VERSION: u32 = 1;
+
+/// A message as one line, newline included.
+pub fn encode<T: serde::Serialize>(message: &T) -> Vec<u8> {
+    // These types are plain data with string keys: they always serialize.
+    let mut line = serde_json::to_vec(message).expect("protocol messages serialize");
+    line.push(b'\n');
+    line
+}

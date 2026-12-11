@@ -1,0 +1,91 @@
+# IPC between the compositor and its tools
+
+The plan is a desktop made of small separate binaries (launcher, audio,
+Bluetooth, network, file picker, the lock screen, `compositorctl`) that talk to
+the compositor, which is the one authority on session state. Tools never talk to
+each other.
+
+## What exists
+
+`protocol/` is the wire format, with tests (`protocol/tests/wire.rs`). It has no
+sockets and does not know the compositor. **Nothing in the compositor uses it
+yet**: there is no `ipc/` module, no socket, no `compositorctl`.
+
+- One JSON value per line. A request is `{"id":N,"cmd":…}`, its reply
+  `{"id":N,"ok":…}` or `{"id":N,"err":{"code":…,"msg":…}}`. After `subscribe`
+  the connection also receives events, `{"event":…}`, with no `id`.
+- Unknown fields are ignored. Unknown commands and bad arguments get an error
+  reply (`parse_request` returns it ready to send), never a panic.
+- `Lines` cuts a byte stream into lines and drops any longer than `MAX_LINE`
+  (64 KiB) without buffering it. `Lines::is_partial` is for timing out a client
+  that stops halfway.
+- `hello` is optional; `VERSION` is bumped when an older client cannot ignore a
+  change.
+- Commands: `hello monitors workspaces focused locked run lock monitor-enable
+  monitor-rotate subscribe`. Events: `monitor-added monitor-removed switch
+  workspace layout focus lock`. These mirror `compositor/src/api.rs`.
+
+## What must never be in the protocol
+
+Anything on the socket is reachable by every process of the user's, so none of
+these exist, and `there_is_no_way_to_spawn_or_quit` tests it: unlock or anything
+touching passwords, spawning arbitrary commands, quitting, capturing the
+screen, injecting keys or pointer input, changing the configuration. `run` takes
+named actions only (workspaces by name), never `Spawn` or `Custom`. Tools start
+apps themselves. Adding any of these is an explicit decision.
+
+## Security design (agreed, not built)
+
+The trust boundary is the user's uid. Nothing local stops a hostile process of
+the same user outright; the goal is to keep out other users and sandboxes, to
+make the worst a same-user process can do harmless, and to stop impersonation of
+the desktop's own tools. niri and Hyprland both treat their socket as fully
+trusted and leave sandboxing to the user.
+
+Two tiers of connection:
+
+1. **The socket**, `$XDG_RUNTIME_DIR/compositor-$WAYLAND_DISPLAY.sock` (named
+   after the Wayland socket so the nested `--winit` instance never replaces the
+   real session's). For scripts and `compositorctl`. Mode 0600 (`umask 0177`),
+   after checking that the runtime directory is the user's and 0700. Never
+   `/tmp`, never an abstract socket (those ignore file permissions). On accept,
+   check `SO_PEERCRED` for the same uid. A stale socket is removed only if
+   connecting to it is refused. Limits: line length, client count (about 32), a
+   cap on each subscriber's queued output (a slow subscriber is dropped, never
+   buffered without bound), a timeout on half sent lines. It accepts the safe
+   commands only: queries, `subscribe`, and `run` for named actions.
+2. **An inherited descriptor.** The compositor spawns each trusted tool itself
+   and passes one end of a `socketpair` (`COMPOSITOR_FD=3`). That connection
+   gets the full command set, whatever is added beyond the safe tier later.
+   There is no path anyone else could connect to. Injecting into a running tool
+   needs ptrace, which `kernel.yama.ptrace_scope = 1` (the Arch default,
+   checked) limits to ancestors, and the compositor launches the tool, so an
+   attacker controls neither its environment nor `LD_PRELOAD`. A tool started by
+   hand gets only the safe tier. This depends on `ptrace_scope` staying at 1.
+
+Considered and not chosen: a group or a separate user for tools (a group alone
+cannot tell processes of the same uid apart; a separate user cannot read the
+user's files or start their apps), setgid binaries (a large GUI stack running
+with elevated privilege in an environment the attacker controls), an
+allow list of peer executables, and checksums of tool binaries (the expected
+hash needs a trusted home, a check-then-run gap, and the threat already needs
+root).
+
+Spawning tools: absolute paths fixed at build time, never looked up in `PATH`.
+Before each spawn check that the path is a regular file owned by root, not group
+or world writable, with every parent directory the same, and run the file that
+was checked (`fexecve`). A dev setting, off in release builds, may relax this
+for `target/`.
+
+## Next steps
+
+1. `compositor/src/ipc/`: the listener as a calloop source, enforcing the limits
+   above and translating requests to the existing `Api` methods and `Event`s. It
+   is the only code that touches socket input.
+2. `compositorctl`, a small client crate.
+3. Spawning tools with an inherited descriptor and the path checks.
+4. The launcher as the first real client; then split the lock screen into its
+   own client over `ext-session-lock-v1` (the compositor already speaks it), and
+   a shared `ui` crate once two clients need the same egui and fastframe
+   glue. Do not delete the built in lock before the separate one has locked and
+   unlocked on the user's real session.

@@ -8,6 +8,7 @@ The paragraph above is the original brief. Read these before changing things:
 - `README.md`: what the compositor does, its keys and its source layout.
 - `docs/architecture.md`: how the code fits together and what to watch out for.
 - `docs/testing.md`: how to test without a TTY and without risking the session.
+- `docs/ipc.md`: the planned IPC and tool architecture, and its security design.
 - `docs/status.md`: history, decisions, the installed state and open items.
 
 ### How the user likes to work

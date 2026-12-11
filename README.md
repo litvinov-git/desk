@@ -1,8 +1,8 @@
 # compositor
 
 A minimal Smithay compositor in the spirit of dwl. All configuration is
-compile-time: edit the values in `src/config.rs` and rebuild. The types are in
-`src/settings.rs`, and only `main.rs` reads the configuration, handing it to the
+compile-time: edit the values in `compositor/src/config.rs` and rebuild. The types are in
+`compositor/src/settings.rs`, and only `main.rs` reads the configuration, handing it to the
 core.
 
 ## Running
@@ -107,7 +107,10 @@ copy, without drawing it again.
 
 ## Layout of the source
 
-| Path          | Contents                                                  |
+A Cargo workspace. `protocol/` is the messages tools and the compositor
+exchange (see `docs/ipc.md`); everything else is the `compositor/` crate:
+
+| Path (in `compositor/src/`) | Contents                                    |
 |---------------|-----------------------------------------------------------|
 | `config.rs`   | workspaces, apps, keys, colors, input settings            |
 | `settings.rs` | the types of the configuration, and the actions           |
