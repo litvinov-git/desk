@@ -114,17 +114,7 @@ impl LockRenderer {
         let Some(painter) = &mut self.painter else {
             return Err("no painter".into());
         };
-        // Everything grows with monitors taller than 1080 pixels.
-        let scale = (size.h as f32 / 1080.0).max(1.0);
-        let screen = egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(size.w as f32, size.h as f32) / scale,
-        );
-        self.egui.set_pixels_per_point(scale);
-        let input = egui::RawInput {
-            screen_rect: Some(screen),
-            ..Default::default()
-        };
+        let (input, screen) = pass_input(size);
         let context = self.egui.clone();
         let mut output = context.run_ui(input, |_| ui::draw(&context, screen, content, style));
         let primitives = context.tessellate(output.shapes, output.pixels_per_point);
@@ -223,6 +213,56 @@ impl State {
             typed: self.lockscreen.prompt.typed(),
             checking: self.lockscreen.prompt.checking(),
             message: self.lockscreen.prompt.message().map(String::from),
+        }
+    }
+}
+
+/// What egui is told about a monitor for one pass, and the area it covers in
+/// points. Everything grows with monitors taller than 1080 pixels.
+///
+/// The scale is the pass's own, not a zoom factor: egui answers a changed zoom
+/// by resizing the previous pass's screen, which would clip the next monitor.
+fn pass_input(size: Size<i32, Physical>) -> (egui::RawInput, egui::Rect) {
+    let scale = (size.h as f32 / 1080.0).max(1.0);
+    let screen = egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(size.w as f32, size.h as f32) / scale,
+    );
+    let viewport = egui::ViewportInfo {
+        native_pixels_per_point: Some(scale),
+        ..Default::default()
+    };
+    let input = egui::RawInput {
+        screen_rect: Some(screen),
+        viewports: [(egui::ViewportId::ROOT, viewport)].into_iter().collect(),
+        ..Default::default()
+    };
+    (input, screen)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One egui context paints every monitor, whatever their sizes: each pass
+    /// must cover its own monitor, or the painter clips the background.
+    #[test]
+    fn every_pass_covers_its_monitor() {
+        let context = egui::Context::default();
+        let monitors: [Size<i32, Physical>; 3] = [
+            (1920, 1080).into(),
+            (2560, 1440).into(),
+            (3840, 2160).into(),
+        ];
+        for round in 0..12 {
+            let size = monitors[round % monitors.len()];
+            let (input, screen) = pass_input(size);
+            let mut covered = None;
+            let mut output = context.run_ui(input, |_| covered = Some(context.content_rect()));
+            output.textures_delta.clear();
+            let scale = (size.h as f32 / 1080.0).max(1.0);
+            assert_eq!(covered, Some(screen), "pass {round} at {size:?}");
+            assert_eq!(output.pixels_per_point, scale, "pass {round} at {size:?}");
         }
     }
 }
