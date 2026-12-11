@@ -1,0 +1,105 @@
+# Testing
+
+`cargo test` covers `model/`, `lockscreen/prompt.rs` and `battery.rs`.
+Everything else is tried in a nested window (`--winit`), which briefly appears
+on the user's screen. The TTY backend cannot be exercised this way.
+
+Don't launch the user's workspace apps or change their volume in tests.
+
+## Script hook
+
+Temporarily paste this into `main.rs` just before `event_loop.run(`, copying
+the file aside first and restoring it afterwards. `COMPOSITOR_SCRIPT` is a `;`
+separated list of steps, run 1.5 s apart (so shell commands in it cannot
+contain `;`).
+
+```rust
+    if let Ok(script) = std::env::var("COMPOSITOR_SCRIPT") {
+        use smithay::{
+            backend::input::{InputTime, KeyState},
+            input::keyboard::Keycode,
+            reexports::calloop::timer::{TimeoutAction, Timer},
+        };
+        let mut steps: std::collections::VecDeque<String> =
+            script.split(';').map(String::from).collect();
+        let timer = Timer::from_duration(std::time::Duration::from_secs(1));
+        handle
+            .insert_source(timer, move |_, _, state| {
+                let Some(step) = steps.pop_front() else {
+                    return TimeoutAction::Drop;
+                };
+                let (op, arg) = step.split_once(':').unwrap_or((&step, ""));
+                match op {
+                    "spawn" => state.spawn(arg),
+                    "key" => {
+                        let keys: Vec<u32> =
+                            arg.split('+').map(|k| k.parse().unwrap()).collect();
+                        for &k in &keys {
+                            let code = Keycode::new(k);
+                            state.on_key(code, KeyState::Pressed, InputTime::now());
+                        }
+                        for &k in keys.iter().rev() {
+                            let code = Keycode::new(k);
+                            state.on_key(code, KeyState::Released, InputTime::now());
+                        }
+                    }
+                    "lid" => state.events.push(crate::api::Event::Switch {
+                        switch: crate::api::Switch::Lid,
+                        on: true,
+                    }),
+                    "dump" => {
+                        let ws = &state.workspaces;
+                        tracing::info!(
+                            shown = ws.list[ws.current()].name,
+                            keyboard = state.keyboard.current_focus().is_some(),
+                            locked = state.lock.is_locked(),
+                            "dump"
+                        );
+                    }
+                    "quit" => state.loop_signal.stop(),
+                    _ => {}
+                }
+                TimeoutAction::ToDuration(std::time::Duration::from_millis(1500))
+            })
+            .unwrap();
+    }
+```
+
+Keycodes: Super 133, Ctrl 37, Caps 66, space 65, Return 36, Escape 9,
+BackSpace 22, a 38, s 39, d 40, f 41, e 26, r 27, c 54, t 28, q 24.
+
+    COMPOSITOR_SCRIPT="spawn:true;spawn:grim /path/shot.png;quit" \
+        timeout 60 target/debug/compositor --winit > run.log 2>&1
+
+`spawn:grim` screenshots the nested compositor. `spawn:true` is a pause.
+
+## Lock screen
+
+Lock with `spawn:kill -USR1 $PPID` (only the nested compositor) or `lid`.
+
+Don't test wrong passwords against real PAM: they count toward the account's
+lockout (three block it for 30 s, `sudo` included). Instead, temporarily swap
+`pam_start` in `lockscreen/auth.rs` for `pam_start_confdir`, which takes an
+extra last argument, a directory. Put in that directory a file `system-auth`:
+
+    auth required pam_exec.so quiet expose_authtok /abs/path/check.sh
+
+and an executable `check.sh`:
+
+    #!/bin/bash
+    IFS= read -r -d "" password
+    [ "$password" = secret ]
+
+Then type `secret` with `key:39;key:26;key:54;key:27;key:26;key:28;key:36`.
+Release builds must never contain this.
+
+For other battery states, temporarily make `battery::read` return a fixed
+`Battery`.
+
+## Screen sharing
+
+Done before with throwaway tools that are gone: inside the nested compositor,
+`dbus-run-session` starting `xdg-desktop-portal-wlr` (`chooser_type=none`),
+`gdbus` calls to CreateSession, SelectSources and Start, and a small PipeWire
+reader counting frames. Expect about 30 frames a second on a still screen, no
+protocol errors when the reader reconnects quickly, and `grim` still working.

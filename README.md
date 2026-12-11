@@ -33,9 +33,8 @@ laptop panel off while an external monitor is connected:
 ## Lock screen
 
 The compositor has its own lock screen: the time, a password field, the
-keyboard layout, a Caps Lock warning and the
-battery level. It locks when the lid closes, from a
-bind with the `Lock` action, and on `SIGUSR1`, for scripts and menus:
+keyboard layout, a Caps Lock warning and the battery level. It locks when the
+lid closes, from a bind with the `Lock` action, and on `SIGUSR1`, for scripts and menus:
 
     pkill -USR1 -x compositor
 

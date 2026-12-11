@@ -1,0 +1,65 @@
+# Architecture
+
+One binary, one calloop event loop, one `State` (`state.rs`). Smithay is pinned
+to git revision `385347e` in `Cargo.toml`; its source is under
+`~/.cargo/git/checkouts/smithay-*/`. Rendering is a single `GlesRenderer` on
+the primary GPU. The directory table is in `README.md`.
+
+## Flow
+
+Events (Wayland, libinput, udev, timers, channels, signals) change `State`.
+After each batch `main.rs` calls `State::refresh` (configuration hooks, popups,
+keyboard and pointer focus), then draws if `needs_redraw` was set.
+
+- `model/` is pure (dwindle tree, workspaces on monitors) and unit tested.
+- `wm/` turns the model into geometry, focus and processes.
+- `render/mod.rs` `State::elements` is the single description of what a monitor
+  shows. The backends and screen capture all use it.
+
+## Things that have bitten
+
+- The layer map is behind a non-reentrant `std::sync::Mutex`. Collect windows
+  (`visible()`) *before* calling `layer_map_for_output`, or it deadlocks.
+- Smithay's `set_modifier_state` drops the active layout. `input/devices.rs`
+  restores modifiers first, then the layout.
+- A popup menu from a panel that never takes the keyboard must not be given a
+  keyboard grab, or it is dismissed at once (`menu_takes_keyboard`).
+- The log line "surface missing from known popups" on closing a menu is a
+  harmless Smithay quirk.
+- `SIGUSR1` is blocked and read from the event loop. It must be set up before
+  any thread starts, and every child process needs its signal mask cleared
+  (`wm/spawn.rs`).
+
+## Screen capture (`render/capture.rs`)
+
+ext-image-copy-capture, shared memory only. Each session keeps a damage tracker
+and its last pixels. A changed monitor is rendered and sent at once; an
+unchanged one is answered from the copy after 33 ms. Do not hold requests until
+something changes: `xdg-desktop-portal-wlr` then gets disconnected ("create_frame
+sent before the previous frame was destroyed") when a viewer pauses and resumes
+the stream.
+
+## Lock screen (`lock` branch)
+
+| File | Role | Knows the compositor? |
+|---|---|---|
+| `lockscreen/prompt.rs` | typed password, checking, error; unit tested | no |
+| `lockscreen/auth.rs` | PAM `system-auth`, own FFI | no |
+| `lockscreen/battery.rs` | `/sys/class/power_supply` | no |
+| `lockscreen/ui.rs` | egui drawing and clock text | only `LockStyle` |
+| `lockscreen/mod.rs` | lock/unlock, PAM thread, one second timer | yes |
+| `render/lock.rs` | egui_glow into a texture per monitor | yes |
+
+- Locked means a live or dead lock client, or the built in lock
+  (`handlers/lock.rs`). Both are drawn instead of the session; if drawing the
+  built in one fails the monitor stays blank, never showing the session.
+- While it is up, `input/keyboard.rs` intercepts every key. Binds marked
+  `locked` and VT switching still work.
+- A living lock client cannot be taken over, and clients are refused while the
+  built in lock is up. A dead client's lock can be taken over by the built in
+  one, as a way back in.
+- fastframe supplies the system fonts and text rendering, looked up on a thread
+  because it asks the desktop portal. `fastframe-ui`'s password input was left
+  out: it keeps the text in egui's state where it cannot be wiped.
+- A move into a separate binary would reuse `prompt`, `auth`, `battery` and
+  `ui`. The session-lock client, surfaces and keyboard handling would be new.
