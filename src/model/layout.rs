@@ -102,6 +102,14 @@ impl<W: Clone + PartialEq> Tree<W> {
         }
     }
 
+    /// Turns the split a window is directly part of from side by side to one
+    /// above the other, or back. Takes effect once arranged.
+    pub fn toggle_split(&mut self, window: &W) {
+        if let Some(root) = &mut self.root {
+            toggle_split(root, window);
+        }
+    }
+
     pub fn arrange(&mut self, area: Rect) -> Vec<(W, Rect)> {
         let mut out = Vec::new();
         if let Some(root) = &mut self.root {
@@ -202,6 +210,29 @@ fn swap<W: Clone + PartialEq>(node: &mut Node<W>, a: &W, b: &W) {
             swap(first, a, b);
             swap(second, a, b);
         }
+    }
+}
+
+fn toggle_split<W: PartialEq>(node: &mut Node<W>, window: &W) {
+    let Node::Split {
+        axis,
+        first,
+        second,
+        ..
+    } = node
+    else {
+        return;
+    };
+    let is_window = |node: &Node<W>| matches!(node, Node::Leaf(w) if w == window);
+    if is_window(first) || is_window(second) {
+        // A split that was never arranged has no orientation to turn yet.
+        *axis = axis.map(|axis| match axis {
+            Axis::X => Axis::Y,
+            Axis::Y => Axis::X,
+        });
+    } else {
+        toggle_split(first, window);
+        toggle_split(second, window);
     }
 }
 
@@ -402,5 +433,23 @@ mod tests {
         assert_eq!(neighbor(&rects, &3, Direction::Left), Some(1));
         assert_eq!(neighbor(&rects, &2, Direction::Down), Some(3));
         assert_eq!(neighbor(&rects, &1, Direction::Left), None);
+    }
+
+    #[test]
+    fn toggling_turns_only_the_windows_own_split() {
+        let area = Rect::new((0, 0).into(), (1000, 600).into());
+        let mut tree = Tree::default();
+        for (window, target) in [(1, None), (2, Some(1)), (3, Some(2))] {
+            tree.insert(window, target.as_ref());
+            tree.arrange(area);
+        }
+        let before = tree.arrange(area);
+        tree.toggle_split(&3);
+        let after = tree.arrange(area);
+        assert_eq!(after[0], before[0]);
+        assert_eq!(after[1].1.size, (250, 600).into());
+        assert_eq!(after[2].1.loc, (750, 0).into());
+        tree.toggle_split(&3);
+        assert_eq!(tree.arrange(area), before);
     }
 }

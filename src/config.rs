@@ -67,6 +67,7 @@ pub const CONFIG: Config = Config {
         bind(SUPER, key::KEY_Return, Spawn(TERMINAL)),
         bind(SUPER, key::KEY_q, Close),
         bind(SUPER, key::KEY_b, ToggleMonocle),
+        bind(SUPER, key::KEY_o, ToggleSplit),
         bind(SUPER, key::KEY_j, Focus(Left)),
         bind(SUPER, key::KEY_i, Focus(Up)),
         bind(SUPER, key::KEY_k, Focus(Down)),

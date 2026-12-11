@@ -77,6 +77,8 @@ pub enum Action {
     Spawn(&'static str),
     Close,
     ToggleMonocle,
+    /// Turns the focused window's dwindle split.
+    ToggleSplit,
     Focus(Direction),
     Swap(Direction),
     Resize(Direction),

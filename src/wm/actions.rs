@@ -22,6 +22,7 @@ impl State {
                 self.workspaces.current_mut().toggle_monocle();
                 self.arrange();
             }
+            Action::ToggleSplit => self.toggle_split(),
             Action::Focus(direction) => self.focus_direction(direction),
             Action::Swap(direction) => self.swap(direction),
             Action::Resize(direction) => {
@@ -52,6 +53,18 @@ impl State {
             .tree
             .resize(window, axis, delta, area);
         self.arrange();
+    }
+
+    /// Does nothing in monocle, where the splits are out of sight.
+    fn toggle_split(&mut self) {
+        let Some(focused) = self.focused_window() else {
+            return;
+        };
+        let ws = self.workspaces.current_mut();
+        if ws.mode == Mode::Dwindle {
+            ws.tree.toggle_split(&focused);
+            self.arrange();
+        }
     }
 
     /// Brings the pointer along when the keyboard moves focus.

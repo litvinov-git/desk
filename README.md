@@ -56,6 +56,7 @@ laptop panel off while an external monitor is connected:
 | Super+Return, Super+R     | terminal                              |
 | Super+Q                   | close window                          |
 | Super+B                   | toggle dwindle/monocle                |
+| Super+O                   | turn the split side by side / stacked |
 | Super+J I K L             | focus left, up, down, right           |
 | Super+Ctrl+J I K L        | swap left, up, down, right            |
 | Super+arrows              | move the split divider                |
