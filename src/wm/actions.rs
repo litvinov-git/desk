@@ -22,6 +22,7 @@ impl State {
                 self.workspaces.current_mut().toggle_monocle();
                 self.arrange();
             }
+            Action::Lock => self.lock_screen(),
             Action::ToggleSplit => self.toggle_split(),
             Action::Focus(direction) => self.focus_direction(direction),
             Action::Swap(direction) => self.swap(direction),

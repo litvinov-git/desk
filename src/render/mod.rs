@@ -3,6 +3,7 @@
 pub mod capture;
 pub mod cursor;
 mod frames;
+pub mod lock;
 
 use smithay::{
     backend::renderer::{
@@ -12,9 +13,10 @@ use smithay::{
             memory::MemoryRenderBufferRenderElement,
             solid::SolidColorRenderElement,
             surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            texture::TextureRenderElement,
             utils::CropRenderElement,
         },
-        gles::GlesRenderer,
+        gles::{GlesRenderer, GlesTexture},
         utils::CommitCounter,
     },
     desktop::{PopupManager, layer_map_for_output},
@@ -32,6 +34,7 @@ render_elements! {
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     Solid=SolidColorRenderElement,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
+    Texture=TextureRenderElement<GlesTexture>,
     Cropped=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
 }
 
@@ -101,10 +104,14 @@ impl State {
         let mut elements = Vec::new();
         let screen = self.output_rect(output);
 
-        if cursor {
+        if cursor && !self.lock.is_builtin() {
             self.cursor_elements(renderer, screen, &mut elements);
         }
 
+        if self.lock.is_builtin() {
+            elements.extend(self.lock_element(renderer, output).map(Element::Texture));
+            return elements;
+        }
         if self.lock.is_locked() {
             if let Some(lock) = self.lock.surface(output) {
                 elements.extend(surface_tree::<Element>(

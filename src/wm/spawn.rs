@@ -1,6 +1,6 @@
 //! Child processes.
 
-use std::{path::Path, process::Command};
+use std::{os::unix::process::CommandExt, path::Path, process::Command};
 
 use crate::state::State;
 
@@ -17,6 +17,17 @@ impl State {
     }
 
     fn set_client_env(&self, command: &mut Command) {
+        // The compositor blocks the signals it listens for; programs must not
+        // inherit that.
+        // Safety: only async-signal-safe functions run between fork and exec.
+        unsafe {
+            command.pre_exec(|| {
+                let mut none = std::mem::zeroed();
+                libc::sigemptyset(&mut none);
+                libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
+                Ok(())
+            });
+        }
         command.env("WAYLAND_DISPLAY", &self.socket_name);
         command.env("XDG_SESSION_TYPE", "wayland");
         command.env("XDG_CURRENT_DESKTOP", "compositor");

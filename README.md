@@ -23,12 +23,26 @@ X11 applications need `xwayland-satellite`.
 added or removed (also when enabled or disabled) and when the lid or tablet
 switch flips. A key can run any function with `Custom(function)`. Both get a
 `&mut dyn Api`: spawn commands, run actions, list monitors, turn them off and on,
-rotate them. `config.rs` uses this to lock when the lid closes and to turn the
+lock the screen, rotate them. `config.rs` uses this to lock when the lid closes and to turn the
 laptop panel off while an external monitor is connected:
 
     if let Event::Switch { switch: Switch::Lid, on: true } = event {
-        api.spawn(LOCK);
+        api.lock();
     }
+
+## Lock screen
+
+The compositor has its own lock screen: the time, a password field, the
+keyboard layout and a Caps Lock warning. It locks when the lid closes, from a
+bind with the `Lock` action, and on `SIGUSR1`, for scripts and menus:
+
+    pkill -USR1 -x compositor
+
+The password is checked with PAM's `system-auth` rules, so nothing needs to be
+installed. Escape clears the field. Colors are in `Config::lock_screen`.
+
+Lock clients such as `waylock` still work. If one dies and leaves the screen
+locked, `SIGUSR1` from another TTY brings up the built in lock to get back in.
 
 ## Input devices
 
@@ -105,6 +119,7 @@ copy, without drawing it again.
 | `render/`     | drawing, cursor, screenshots, frame callbacks             |
 | `handlers/`   | Wayland protocols                                         |
 | `backend/`    | TTY (`udev.rs`) and nested (`winit.rs`)                   |
+| `lockscreen/` | the built in lock: typing, PAM and its look             |
 
 ## Protocols
 

@@ -1,5 +1,6 @@
-//! Screen locking. As in niri, the lock is only confirmed once every monitor
-//! has stopped showing the session, and a live lock cannot be taken over.
+//! Whether the session is locked, and the protocol for lock clients. As in
+//! niri, a client's lock is only confirmed once every monitor has stopped
+//! showing the session, and a live lock cannot be taken over.
 
 use smithay::{
     output::Output,
@@ -22,11 +23,38 @@ pub struct Lock {
     /// Waiting for these monitors before confirming.
     pending: Option<(SessionLocker, Vec<Output>)>,
     surfaces: Vec<(Output, LockSurface)>,
+    /// Locked by `crate::lockscreen`.
+    builtin: bool,
 }
 
 impl Lock {
     pub fn is_locked(&self) -> bool {
-        self.owner.is_some()
+        self.owner.is_some() || self.builtin
+    }
+
+    pub fn is_builtin(&self) -> bool {
+        self.builtin
+    }
+
+    /// Locks for the built in lock screen. False if the session is already
+    /// locked by it or by a living client.
+    pub fn engage(&mut self) -> bool {
+        if self.builtin || self.has_live_owner() {
+            return false;
+        }
+        *self = Lock {
+            builtin: true,
+            ..Lock::default()
+        };
+        true
+    }
+
+    pub fn release(&mut self) {
+        *self = Lock::default();
+    }
+
+    fn has_live_owner(&self) -> bool {
+        self.owner.as_ref().is_some_and(|owner| owner.is_alive())
     }
 
     pub fn surface(&self, output: &Output) -> Option<&LockSurface> {
@@ -76,17 +104,12 @@ impl SessionLockHandler for State {
     }
 
     fn lock(&mut self, locker: SessionLocker) {
-        if self
-            .lock
-            .owner
-            .as_ref()
-            .is_some_and(|owner| owner.is_alive())
-        {
+        if self.lock.builtin || self.lock.has_live_owner() {
             // Dropping the locker tells the newcomer that it failed.
             return;
         }
         self.end_popup_grab();
-        self.input.drag = None;
+        self.release_for_lock();
         self.lock.owner = Some(locker.ext_session_lock().clone());
         self.lock.surfaces.clear();
         self.lock.pending = Some((locker, self.outputs.clone()));

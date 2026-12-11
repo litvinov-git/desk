@@ -13,7 +13,6 @@ use crate::{
 const TERMINAL: &str = "rio";
 const MENU: &str = "pkill fuzzel || fuzzel";
 const CONFIG_MENU: &str = "zsh -c $HOME/.local/bin/menu.sh";
-const LOCK: &str = "waylock -init-color 0x221111 -input-color 0x112211 -fail-color 0x221111";
 /// The laptop's own screen.
 const PANEL: &str = "eDP-1";
 
@@ -140,6 +139,14 @@ pub const CONFIG: Config = Config {
         hide_after: Some(Duration::from_secs(10)),
         hide_on_key_press: true,
     },
+    lock_screen: LockStyle {
+        background: 0x0a0a0bff,
+        field: 0x18181bff,
+        outline: 0x2a2a2fff,
+        text: 0xe4e4e7ff,
+        secondary: 0x8b8b94ff,
+        error: 0xe5646eff,
+    },
     internal_output_prefix: "eDP",
 };
 
@@ -190,7 +197,7 @@ fn on_event(api: &mut dyn Api, event: &Event) {
         on: true,
     } = event
     {
-        api.spawn(LOCK);
+        api.lock();
     }
     if let Event::MonitorAdded { name } | Event::MonitorRemoved { name } = event
         && name != PANEL

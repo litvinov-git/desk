@@ -41,6 +41,8 @@ pub trait Api {
     fn spawn(&mut self, command: &str);
     /// Does what a key bound to the action would.
     fn run(&mut self, action: Action);
+    /// Locks the screen with the built in lock screen.
+    fn lock(&mut self);
     fn monitors(&self) -> Vec<Monitor>;
     /// Turns a connected monitor off or back on. Lasts until changed again.
     fn set_monitor_enabled(&mut self, name: &str, enabled: bool);

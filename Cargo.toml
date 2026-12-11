@@ -4,6 +4,13 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+calloop = { version = "0.14", features = ["signals"] }
+egui = { version = "0.38", default-features = false, features = ["default_fonts"] }
+egui_glow = { version = "0.38", default-features = false }
+fastframe-fonts = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0", default-features = false }
+fastframe-text = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+libc = "0.2"
+zeroize = "1"
 smithay-drm-extras = { git = "https://github.com/Smithay/smithay.git", rev = "385347e83565e46de0379283e0e8209a4b6bcd55" }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

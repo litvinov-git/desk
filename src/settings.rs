@@ -34,6 +34,7 @@ pub struct Config {
     pub devices: &'static [Device],
     pub touchpad: Touchpad,
     pub cursor: Cursor,
+    pub lock_screen: LockStyle,
     /// Monitors whose name starts with this are placed rightmost.
     pub internal_output_prefix: &'static str,
 }
@@ -74,11 +75,15 @@ pub struct Mods {
     pub shift: bool,
 }
 
+// Complete whether or not the current configuration uses all of it.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy)]
 pub enum Action {
     Spawn(&'static str),
     Close,
     ToggleMonocle,
+    /// Locks the screen.
+    Lock,
     /// Turns the focused window's dwindle split.
     ToggleSplit,
     Focus(Direction),
@@ -99,6 +104,17 @@ pub struct Cursor {
     pub hide_after: Option<Duration>,
     /// Hide while typing, until the mouse moves.
     pub hide_on_key_press: bool,
+}
+
+/// The look of the built in lock screen.
+pub struct LockStyle {
+    pub background: u32,
+    /// The password field.
+    pub field: u32,
+    pub outline: u32,
+    pub text: u32,
+    pub secondary: u32,
+    pub error: u32,
 }
 
 pub struct Border {

@@ -3,13 +3,20 @@ mod backend;
 mod config;
 mod handlers;
 mod input;
+mod lockscreen;
 mod model;
 mod render;
 mod settings;
 mod state;
 mod wm;
 
-use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
+use smithay::reexports::{
+    calloop::{
+        EventLoop,
+        signals::{Signal, Signals},
+    },
+    wayland_server::Display,
+};
 
 use crate::{backend::Backend, state::State};
 
@@ -37,6 +44,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // `SIGUSR1` locks the screen. Set up before any thread exists, so that all
+    // of them leave the signal to the event loop.
+    let lock_signal = Signals::new(&[Signal::SIGUSR1])?;
+
     let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
     let handle = event_loop.handle();
     let display = Display::new()?;
@@ -57,6 +68,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state
     };
     tracing::info!(socket = ?state.socket_name, "listening");
+    handle.insert_source(lock_signal, |_, _, state| state.lock_screen())?;
 
     state.start_xwayland();
     if !nested {

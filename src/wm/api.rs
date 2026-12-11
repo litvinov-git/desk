@@ -44,6 +44,10 @@ impl Api for State {
         State::run(self, action);
     }
 
+    fn lock(&mut self) {
+        self.lock_screen();
+    }
+
     fn monitors(&self) -> Vec<Monitor> {
         let active = self.active_output().map(|o| o.name());
         let connected = match &self.backend {

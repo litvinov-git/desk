@@ -29,8 +29,9 @@ use crate::{
     backend::Backend,
     handlers::{Protocols, lock::Lock},
     input::{InputState, devices::xkb_config},
+    lockscreen::Lockscreen,
     model::workspaces::Workspaces,
-    render::{capture::Captures, cursor::Cursor},
+    render::{capture::Captures, cursor::Cursor, lock::LockRenderer},
     settings::Config,
     wm::arrange::Placed,
 };
@@ -74,6 +75,8 @@ pub struct State {
     pub layer_focus: Option<WlSurface>,
 
     pub lock: Lock,
+    pub lockscreen: Lockscreen,
+    pub lock_renderer: LockRenderer,
     pub cursor: Cursor,
     pub captures: Captures,
     pub input: InputState,
@@ -129,6 +132,8 @@ impl State {
             },
         )?;
 
+        let lockscreen = Lockscreen::new(&loop_handle)?;
+
         Ok(Self {
             workspaces: Workspaces::new(config.workspaces.iter().map(|ws| (ws.name, ws.mode))),
             cursor: Cursor::new(config.cursor.size),
@@ -157,6 +162,8 @@ impl State {
             popup_grab: None,
             layer_focus: None,
             lock: Lock::default(),
+            lockscreen,
+            lock_renderer: LockRenderer::new(),
             captures: Captures::default(),
             needs_redraw: true,
         })
