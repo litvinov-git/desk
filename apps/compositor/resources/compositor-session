@@ -1,0 +1,6 @@
+#!/bin/sh
+export TERMINAL=rio
+export WINDOW_MANAGER=compositor
+export DESKTOP_LOCK="pkill -USR1 -x compositor"
+mkdir -p "$HOME/.local/state"
+exec /usr/bin/compositor --tty 2>"$HOME/.local/state/compositor.log"

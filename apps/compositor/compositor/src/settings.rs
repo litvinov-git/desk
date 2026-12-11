@@ -1,0 +1,152 @@
+//! The shape of the configuration. The values are in `config.rs`; the core only
+//! sees these types.
+
+use std::time::Duration;
+
+use crate::{
+    api::{Api, Event},
+    model::layout::{Direction, Mode},
+};
+
+pub struct Config {
+    /// The first one is shown at startup.
+    pub workspaces: &'static [Workspace],
+    /// Held with a workspace's key to show it.
+    pub show_mods: Mods,
+    /// Held with a workspace's key to move the focused window there.
+    pub move_mods: Mods,
+    pub binds: &'static [Bind],
+    /// Called for every event; see `crate::api`.
+    pub on_event: fn(&mut dyn Api, &Event),
+    /// Run when Super is pressed and released on its own.
+    pub super_tap: Option<Action>,
+    /// Shell commands run once the compositor is up.
+    pub autostart: &'static [&'static str],
+    /// A second launch of a workspace app is suppressed for this long.
+    pub launch_cooldown: Duration,
+    pub border: Border,
+    /// 0xRRGGBBAA, like all colors.
+    pub background: u32,
+    /// Pixels a divider moves per resize.
+    pub resize_step: i32,
+    pub keyboard: Keyboard,
+    /// Devices that differ from the rest.
+    pub devices: &'static [Device],
+    pub touchpad: Touchpad,
+    pub cursor: Cursor,
+    pub lock_screen: LockStyle,
+    /// Monitors whose name starts with this are placed rightmost.
+    pub internal_output_prefix: &'static str,
+}
+
+pub struct Workspace {
+    pub name: &'static str,
+    /// An XKB keysym of the Latin layout.
+    pub key: u32,
+    pub mode: Mode,
+    /// Started when the workspace is selected and the app has no window; its
+    /// windows open on this workspace.
+    pub app: Option<App>,
+}
+
+pub struct App {
+    /// `app_id` (X11: class) of the application's windows.
+    pub app_id: &'static str,
+    pub command: &'static str,
+}
+
+#[derive(Clone, Copy)]
+pub struct Bind {
+    pub mods: Mods,
+    pub key: u32,
+    pub action: Action,
+    /// Also works on the lock screen.
+    pub locked: bool,
+    /// Acts again and again while held.
+    pub repeat: bool,
+}
+
+/// The modifiers that must be held, no more and no fewer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Mods {
+    pub logo: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+}
+
+// Complete whether or not the current configuration uses all of it.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy)]
+pub enum Action {
+    Spawn(&'static str),
+    Close,
+    ToggleMonocle,
+    /// Locks the screen.
+    Lock,
+    /// Turns the focused window's dwindle split.
+    ToggleSplit,
+    Focus(Direction),
+    Swap(Direction),
+    Resize(Direction),
+    /// Index into `Config::workspaces`.
+    Show(usize),
+    /// Index into `Config::workspaces`.
+    MoveTo(usize),
+    /// Anything the configuration can express through the API.
+    Custom(fn(&mut dyn Api)),
+    Quit,
+}
+
+pub struct Cursor {
+    pub size: u32,
+    /// Hide after the mouse has been still this long.
+    pub hide_after: Option<Duration>,
+    /// Hide while typing, until the mouse moves.
+    pub hide_on_key_press: bool,
+}
+
+/// The look of the built in lock screen.
+pub struct LockStyle {
+    pub background: u32,
+    /// The password field.
+    pub field: u32,
+    pub outline: u32,
+    pub text: u32,
+    pub secondary: u32,
+    pub error: u32,
+}
+
+pub struct Border {
+    pub width: i32,
+    pub focused: u32,
+    pub unfocused: u32,
+}
+
+/// What the keys of a keyboard mean.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Keymap {
+    pub layout: &'static str,
+    pub options: &'static str,
+}
+
+/// Overrides for one input device; `None` keeps the common setting.
+pub struct Device {
+    /// As libinput names it; the log lists each device as it appears.
+    pub name: &'static str,
+    pub keymap: Option<Keymap>,
+    /// Pointer speed, -1.0 to 1.0.
+    pub sensitivity: Option<f64>,
+}
+
+pub struct Keyboard {
+    /// For keyboards without their own in `Config::devices`.
+    pub keymap: Keymap,
+    pub repeat_delay: i32,
+    pub repeat_rate: i32,
+}
+
+pub struct Touchpad {
+    pub tap: bool,
+    pub natural_scroll: bool,
+}
