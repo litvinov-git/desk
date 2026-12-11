@@ -22,6 +22,9 @@ The lock screen:
    pass). The user had not confirmed it on their screen at the time.
 10. `lock` merged into `main`; `origin` is `git@github.com:litvinov-git/compositor.git`.
 11. Cargo workspace (`compositor/`, `protocol/`); the wire format for IPC.
+12. The `ipc/` module: the socket and its safe tier of commands and events.
+    Tested live in a nested compositor (`compositor/tests/ipc_live.py`), not on
+    the user's session yet.
 
 ## Decisions from the start
 
@@ -58,8 +61,8 @@ The lock screen:
 
 - The direction, agreed with the user: a desktop of separate binaries (launcher,
   audio, Bluetooth, network, file picker, lock client) over IPC. Build order and
-  security design in `docs/ipc.md`. Open: the `ipc/` module, `compositorctl`,
-  tool spawning, the launcher. Screenshots (grim/slurp or a built in tool) and
+  security design in `docs/ipc.md`. Open: `compositorctl`, tool spawning with an
+  inherited descriptor, the launcher. Screenshots (grim/slurp or a built in tool) and
   the keys for them are undecided.
 - No keybind locks the screen (the `Lock` action exists); offered, not asked.
 - Possible: lock before suspend.

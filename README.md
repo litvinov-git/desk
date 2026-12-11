@@ -123,6 +123,7 @@ exchange (see `docs/ipc.md`); everything else is the `compositor/` crate:
 | `handlers/`   | Wayland protocols                                         |
 | `backend/`    | TTY (`udev.rs`) and nested (`winit.rs`)                   |
 | `lockscreen/` | the built in lock: typing, PAM and its look             |
+| `ipc/`        | the socket for tools and scripts (`docs/ipc.md`)        |
 
 ## Protocols
 

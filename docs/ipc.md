@@ -7,9 +7,13 @@ each other.
 
 ## What exists
 
-`protocol/` is the wire format, with tests (`protocol/tests/wire.rs`). It has no
-sockets and does not know the compositor. **Nothing in the compositor uses it
-yet**: there is no `ipc/` module, no socket, no `compositorctl`.
+- `protocol/` is the wire format, with tests (`protocol/tests/wire.rs`). It has
+  no sockets and does not know the compositor.
+- `compositor/src/ipc/` is the socket side of it: the safe tier below. Not
+  built yet: the inherited-descriptor tier, tool spawning with the path checks,
+  and `compositorctl`.
+
+### The protocol
 
 - One JSON value per line. A request is `{"id":N,"cmd":…}`, its reply
   `{"id":N,"ok":…}` or `{"id":N,"err":{"code":…,"msg":…}}`. After `subscribe`
@@ -24,6 +28,29 @@ yet**: there is no `ipc/` module, no socket, no `compositorctl`.
 - Commands: `hello monitors workspaces focused locked run lock monitor-enable
   monitor-rotate subscribe`. Events: `monitor-added monitor-removed switch
   workspace layout focus lock`. These mirror `compositor/src/api.rs`.
+
+### In the compositor
+
+- `socket.rs` creates the socket (checks below), `outbox.rs` is a client's
+  bounded output queue, `snapshot.rs` is the picture compared after each batch
+  of events, `commands.rs` is what requests do, `mod.rs` is the connections.
+  The first three are tested without a compositor; `compositor/tests/ipc_live.py`
+  drives a nested one (see `docs/testing.md`).
+- It starts from `main.rs` (`start_ipc`) and is simply off, with a warning, if
+  the socket cannot be made safely.
+- `COMPOSITOR_SOCKET` is set in everything the compositor starts, and removed
+  when the compositor has no socket, so a nested instance's children never get
+  the session's.
+- `workspace`, `layout`, `focus` and `lock` events come from comparing snapshots
+  after each batch, not from the places that change things. So a change that
+  undoes itself within one batch is not announced, and only the end result is.
+  Subscribing takes the first snapshot at once. `monitor-added`,
+  `monitor-removed` and `switch` are the configuration's own events, passed on
+  as they are queued.
+- `run` is refused while the session is locked, as keys are. Queries are not.
+  `focused` is `null` without a window; the `focus` event then has
+  `app_id: null` and the workspace that is current.
+- `run` with `show` starts that workspace's application, as its key does.
 
 ## What must never be in the protocol
 
@@ -42,7 +69,7 @@ make the worst a same-user process can do harmless, and to stop impersonation of
 the desktop's own tools. niri and Hyprland both treat their socket as fully
 trusted and leave sandboxing to the user.
 
-Two tiers of connection:
+Two tiers of connection (the first is built):
 
 1. **The socket**, `$XDG_RUNTIME_DIR/compositor-$WAYLAND_DISPLAY.sock` (named
    after the Wayland socket so the nested `--winit` instance never replaces the
@@ -79,12 +106,10 @@ for `target/`.
 
 ## Next steps
 
-1. `compositor/src/ipc/`: the listener as a calloop source, enforcing the limits
-   above and translating requests to the existing `Api` methods and `Event`s. It
-   is the only code that touches socket input.
-2. `compositorctl`, a small client crate.
-3. Spawning tools with an inherited descriptor and the path checks.
-4. The launcher as the first real client; then split the lock screen into its
+1. `compositorctl`, a small client crate.
+2. Spawning tools with an inherited descriptor and the path checks, and the
+   full command set that tier gets.
+3. The launcher as the first real client; then split the lock screen into its
    own client over `ext-session-lock-v1` (the compositor already speaks it), and
    a shared `ui` crate once two clients need the same egui and fastframe
    glue. Do not delete the built in lock before the separate one has locked and

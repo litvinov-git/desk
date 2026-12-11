@@ -389,6 +389,7 @@ dependencies = [
  "fastframe-fonts",
  "fastframe-text",
  "libc",
+ "protocol",
  "smithay",
  "smithay-drm-extras",
  "tracing",

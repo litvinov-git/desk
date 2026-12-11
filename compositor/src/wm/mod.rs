@@ -9,4 +9,4 @@ mod focus;
 mod spawn;
 mod windows;
 
-pub use windows::is_mapped;
+pub use windows::{app_id, is_mapped};

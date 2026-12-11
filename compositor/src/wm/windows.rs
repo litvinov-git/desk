@@ -24,7 +24,7 @@ pub fn is_mapped(surface: &WlSurface) -> bool {
     with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
 }
 
-fn app_id(toplevel: &ToplevelSurface) -> Option<String> {
+pub fn app_id(toplevel: &ToplevelSurface) -> Option<String> {
     with_states(toplevel.wl_surface(), |states| {
         states
             .data_map

@@ -54,7 +54,8 @@ pub enum Command {
         name: String,
         rotation: u8,
     },
-    /// Turns this connection into an event stream, for these kinds of event.
+    /// Turns this connection into an event stream, for these kinds of event. A
+    /// later `subscribe` replaces the earlier one; an empty list ends it.
     Subscribe {
         events: Vec<EventKind>,
     },

@@ -29,6 +29,7 @@ impl State {
     pub fn dispatch_events(&mut self) {
         while !self.events.is_empty() {
             for event in std::mem::take(&mut self.events) {
+                self.ipc_event(&event);
                 (self.config.on_event)(self, &event);
             }
         }

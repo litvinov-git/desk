@@ -41,6 +41,18 @@ something changes: `xdg-desktop-portal-wlr` then gets disconnected ("create_fram
 sent before the previous frame was destroyed") when a viewer pauses and resumes
 the stream.
 
+## IPC
+
+`ipc/` is a socket on the compositor (`docs/ipc.md` has the design and the
+security reasoning). Clients are calloop sources, edge triggered, and every wake
+up reads until it would block (at most 256 KiB, then the rest is scheduled).
+`Ipc` and `Client` live in `State`; a client's stream is held twice: the event
+loop owns one end for readiness, the client entry a `try_clone` for reading and
+writing. A client leaves the books through `ipc_forget`, which gives back the
+event loop's token: from inside its own callback return `PostAction::Remove`,
+from anywhere else `loop_handle.remove(token)` (`ipc_drop`). Subscribers are told
+of changes in `State::refresh` and when events are dispatched.
+
 ## Lock screen
 
 | File | Role | Knows the compositor? |

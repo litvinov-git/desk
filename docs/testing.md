@@ -96,6 +96,22 @@ Release builds must never contain this.
 For other battery states, temporarily make `battery::read` return a fixed
 `Battery`.
 
+## IPC
+
+`cargo test` covers the socket's creation and checks, the output queue and the
+event diffing. The rest needs a compositor: start a fresh nested one and run the
+script, which locks it (so use a new one each time):
+
+    target/debug/compositor --winit
+    python3 -I compositor/tests/ipc_live.py
+
+It finds the socket in `$XDG_RUNTIME_DIR` (`compositor-wayland-N.sock`), so
+there must be only one instance running. It checks the queries, commands,
+events and error replies, a line that is too long, half a line, a client that
+never reads, the limit of 32 clients, and the lock. It only selects workspaces
+A, S and D, which have no apps. Stop the nested compositor by its process id;
+a killed instance leaves its socket file, which the next one replaces.
+
 ## Screen sharing
 
 Done before with throwaway tools that are gone: inside the nested compositor,

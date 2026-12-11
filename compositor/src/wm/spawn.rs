@@ -31,6 +31,11 @@ impl State {
         command.env("WAYLAND_DISPLAY", &self.socket_name);
         command.env("XDG_SESSION_TYPE", "wayland");
         command.env("XDG_CURRENT_DESKTOP", "compositor");
+        // Never the socket of a session this one runs inside of.
+        match self.ipc.path() {
+            Some(path) => command.env("COMPOSITOR_SOCKET", path),
+            None => command.env_remove("COMPOSITOR_SOCKET"),
+        };
         match &self.x_display {
             Some(display) => command.env("DISPLAY", display),
             None => command.env_remove("DISPLAY"),

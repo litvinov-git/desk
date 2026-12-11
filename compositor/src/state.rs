@@ -29,6 +29,7 @@ use crate::{
     backend::Backend,
     handlers::{Protocols, lock::Lock},
     input::{InputState, devices::xkb_config},
+    ipc::Ipc,
     lockscreen::Lockscreen,
     model::workspaces::Workspaces,
     render::{capture::Captures, cursor::Cursor, lock::LockRenderer},
@@ -75,6 +76,7 @@ pub struct State {
     pub layer_focus: Option<WlSurface>,
 
     pub lock: Lock,
+    pub ipc: Ipc,
     pub lockscreen: Lockscreen,
     pub lock_renderer: LockRenderer,
     pub cursor: Cursor,
@@ -162,6 +164,7 @@ impl State {
             popup_grab: None,
             layer_focus: None,
             lock: Lock::default(),
+            ipc: Ipc::default(),
             lockscreen,
             lock_renderer: LockRenderer::new(),
             captures: Captures::default(),
@@ -180,6 +183,7 @@ impl State {
     /// Brings everything derived up to date; run after each batch of events.
     pub fn refresh(&mut self) {
         self.dispatch_events();
+        self.ipc_publish();
         self.popups.cleanup();
         self.refresh_focus();
         self.refresh_pointer();
