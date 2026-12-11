@@ -217,6 +217,7 @@ impl State {
         Content {
             time: local_time(c"%H:%M"),
             date: local_time(c"%A, %-d %B"),
+            battery: self.lockscreen.battery,
             layout,
             caps_lock: keyboard.modifier_state().caps_lock,
             typed: self.lockscreen.prompt.typed(),

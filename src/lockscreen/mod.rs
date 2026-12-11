@@ -3,12 +3,13 @@
 //! `render::lock` draws them.
 
 pub mod auth;
+pub mod battery;
 mod prompt;
 pub mod ui;
 
 use std::time::Duration;
 
-use self::{prompt::Prompt, ui::local_time};
+use self::{battery::Battery, prompt::Prompt, ui::local_time};
 use crate::state::State;
 use smithay::{
     input::keyboard::{Keysym, ModifiersState},
@@ -21,6 +22,8 @@ use smithay::{
 
 pub struct Lockscreen {
     pub prompt: Prompt,
+    /// Looked at every second while locked.
+    pub battery: Option<Battery>,
     results: Sender<Result<(), String>>,
     clock: Option<RegistrationToken>,
 }
@@ -35,6 +38,7 @@ impl Lockscreen {
         })?;
         Ok(Self {
             prompt: Prompt::default(),
+            battery: None,
             results,
             clock: None,
         })
@@ -52,12 +56,15 @@ impl State {
         self.release_for_lock();
         self.lockscreen.prompt.clear();
 
+        self.lockscreen.battery = battery::read();
         let mut minute = local_time(c"%H:%M");
         let timer = Timer::from_duration(Duration::from_secs(1));
         let inserted = self.loop_handle.insert_source(timer, move |_, _, state| {
             let now = local_time(c"%H:%M");
-            if now != minute {
+            let battery = battery::read();
+            if now != minute || battery != state.lockscreen.battery {
                 minute = now;
+                state.lockscreen.battery = battery;
                 state.needs_redraw = true;
             }
             TimeoutAction::ToDuration(Duration::from_secs(1))
