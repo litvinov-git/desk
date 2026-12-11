@@ -1,0 +1,31 @@
+# `player/egui/src/app.rs`
+
+The application: it owns the player connection, the two pages and everything the keys and the layout depend on.
+It implements `eframe::App`. What the keyboard and the pointer do is in
+`input.rs` (`input.md`).
+
+## State (`App`)
+| Field | Meaning |
+| --- | --- |
+| `view` | `View::Split` (both pages) or `View::Single` (one page). Saved in `state.toml`. |
+| `focus` | The page the keys act on, always one of the two; in the single view also the page shown. Whether it has a highlighted item is the page's own (`Prompt::item`). |
+| `albums`, `np` | The two pages' state (`albums::State`, `now_playing::State`). |
+| `options`, `help` | The pane open in Now playing's place, if any: the options, or the keybinds. |
+| `keys`, `mouse_focus`, `sides`, `now_playing_scale` | From the config. |
+| `spaced`, `wide` | Facts of the last frame that `input.rs` needs: a space was typed; the window is wider than tall. |
+| `backend`, `covers`, `playbar`, `scrolling` | The player connection, the cover loader, the seek drag, scroll tuning. |
+| `state`, `remember_zoom`, `zoom` | What is saved between runs. |
+
+## One frame (`ui`)
+1. `scrolling.apply` (FastFrame's wheel/touchpad tuning) and `remember_zoom` (saves Ctrl +/- unless the config sets a scale).
+2. Snapshot of the player (`Backend::shared`): albums, queue, status, error, stored playlists. Build the `Env`.
+3. Without a song there is only the album grid, so the focus is Albums.
+4. `input` (`input.md`): routes this frame's key events, before anything is drawn.
+5. The playbar (bottom panel, no margin, no separator: its progress line is its top edge).
+6. `pages`: lays out the page(s) or the pane and returns what a click on an option chose.
+7. Carry out a chosen option (`run_option`); if a page answered an options request, open the options pane.
+
+## Layout (`pages`)
+- Split view with a song: Now playing (or a pane) in a panel sized and placed by `deskkit::layout::side_panel` (`docs/deskkit/layout.md`), the
+  albums in the central panel. `App::regions` records where the two pages were drawn; `focus_under_pointer` focuses the page the pointer moves over (config `mouse_focus`).
+- Otherwise one thing fills the window: the pane, Now playing (single view) or the albums.

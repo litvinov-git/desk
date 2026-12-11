@@ -1,0 +1,81 @@
+# Status, as of 2026-12-11
+
+## History
+
+On `main`:
+
+1. Initial compositor from the brief in `CLAUDE.md`.
+2. Config separated from core; edge cases checked against anvil and niri.
+3. Behaviour and keys brought closer to the user's Hyprland setup; event hooks
+   and monitor controls in `api.rs`; lid lock.
+4. Super+O split toggle; per-device settings (Caps/Escape swap on the built-in
+   keyboard only).
+5. Screen sharing: portal configuration and the capture pacing.
+
+The lock screen:
+
+6. Built in lock screen.
+7. Its typing logic split into `lockscreen/prompt.rs`.
+8. Battery, larger layout: layout name and battery face each other under the
+   field, Caps Lock between them, a bolt across the battery when plugged in.
+9. Lock screen background clipped on a larger monitor: fixed (egui scale per
+   pass). The user had not confirmed it on their screen at the time.
+10. `lock` merged into `main`; `origin` is `git@github.com:litvinov-git/compositor.git`.
+11. Cargo workspace (`compositor/`, `compositor/protocol/`); the wire format for IPC.
+12. The `ipc/` module: the socket and its safe tier of commands and events.
+    Tested live in a nested compositor (`compositor/compositor/tests/ipc_live.py`), not on
+    the user's session yet.
+
+## Decisions from the start
+
+- Workspaces are global; picking one shown on another monitor swaps them.
+- A monitor always shows a workspace.
+- Monocle handles fullscreen. Only dialogs and fixed size windows float.
+- Resize and borders yes; gaps and animations no.
+- X11 through `xwayland-satellite`.
+
+## Installed on the user's machine
+
+- Install is a local pacman package: `pkg/PKGBUILD` builds the checkout (no
+  download; version `0.1.0.r<commits>.g<hash>`). `just install` builds it as the
+  user and runs `sudo pacman -U`; do not prefix it with `sudo`, or `target/`
+  becomes root-owned. A new build is used at the next login.
+- The package installs `/usr/bin/compositor`, `/usr/bin/compositor-session`
+  (the SDDM session's wrapper: sets `TERMINAL`, `WINDOW_MANAGER` and
+  `DESKTOP_LOCK="pkill -USR1 -x compositor"`, logs to
+  `~/.local/state/compositor.log`), `/usr/share/wayland-sessions/compositor.desktop`
+  and `/usr/share/xdg-desktop-portal/compositor-portals.conf`. The wrapper and
+  desktop file live in `resources/`.
+- Until the user switches over, the older hand-placed copies are still in
+  `/usr/local/bin/{compositor,compositor-session}` and
+  `/usr/share/wayland-sessions/compositor.desktop`. They must be removed once
+  (pacman will not overwrite them, and `/usr/local/bin` shadows `/usr/bin`).
+  Check whether that happened (`pacman -Qo /usr/bin/compositor`) before
+  assuming the package is what runs. A login through the packaged wrapper has
+  not been tested.
+- The screen sharing portal file is also in `~/.config/xdg-desktop-portal/`
+  (command in `README.md`); the packaged system copy makes that redundant.
+- The user's daily compositor so far is Hyprland (`~/.config/hypr/`, read it,
+  don't change it).
+
+## Not verified
+
+- On a TTY (the user may have since; ask): VT switching, touchpad, keyboard
+  LEDs, monitor hotplug and turning the panel off, rotation direction, lid
+  switch, media keys, color picker, device name matching, mouse drag resize.
+- Unlocking with the real password had not been reported back.
+- The lock screen with several monitors.
+- Screen sharing from a real browser or call; battery cost of 30 fps repeats.
+
+## Open items
+
+- The direction, agreed with the user: a desktop of separate binaries (launcher,
+  audio, Bluetooth, network, file picker, lock client) over IPC. Build order and
+  security design in `docs/ipc.md`. Open: the grant table and `cctl`
+  (`docs/control.md`, designed with the user, not built), tool spawning with
+  startup grants, the launcher. Screenshots (grim/slurp or a built in tool) and
+  the keys for them are undecided; the control design gives the compositor
+  `screenshot` behind the `capture` scope.
+- No keybind locks the screen (the `Lock` action exists); offered, not asked.
+- Possible: lock before suspend.
+- Missing features are listed under "Not implemented" in `README.md`.

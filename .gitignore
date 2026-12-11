@@ -1,6 +1,6 @@
 /target
 
 # makepkg
-/apps/compositor/pkg/src/
-/apps/compositor/pkg/pkg/
-/apps/compositor/pkg/*.pkg.tar.*
+/compositor/pkg/src/
+/compositor/pkg/pkg/
+/compositor/pkg/*.pkg.tar.*
