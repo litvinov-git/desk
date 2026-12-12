@@ -1,0 +1,138 @@
+---
+name: deskkit
+description: The desk desktop's design and UX rules, and how to build UI with deskkit. Use whenever UI, keys or keybinds, a widget, a list or grid, search or sort, focus, a colour, font, spacing or look, a screen, or an app of this desktop (player, hub, lock, grant prompt, screenshot, gallery, any new tool or panel) is being designed, built, changed or reviewed, even if deskkit is not mentioned.
+---
+
+# Building UI for the desk desktop
+
+deskkit (`deskkit/ui`, one doc per module in `deskkit/ui/docs/`) owns how things **look and behave**. An app owns what
+they **mean**: its data, actions, which components go where, its own commands. Paths below are from the repository root.
+
+Read before changing anything: the module's doc; `player/UI.md` (the fullest statement of the design; for the player it
+is binding) and the app's `CLAUDE.md`. Behaviour that changed goes into the doc of the module, and into `UI.md` if it
+is the player's.
+
+## Principles (from `player/UI.md` section 1)
+- Keyboard first, mouse equal: everything common has a key, everything shown can be clicked, a click does what the key does.
+- Nothing floats: no pop-ups or dialogs. Search, sort, options and help appear in place.
+- Same thing, same look, same code. Reuse before inventing.
+- No filler: no headings over guides, no search placeholder, no on/off hints, no menus, toolbars or tab labels.
+- Instant and idle: repaint only when something changed; no frame loops.
+- Add no feature or text that was not asked for.
+
+## Where new UI goes
+1. A deskkit component fits: use it.
+2. Almost fits: split it into pieces the app composes, before adding a per-app flag or config.
+3. Nothing fits: a FastFrame component if one does, else draw it, **in deskkit** (themed, with a gallery specimen), even
+   if only one app uses it. Make it generic only when a second app needs it.
+4. Stays in the app: data, actions, the app's own keys, arrangement of components, thin adapters
+   (`player/egui/src/playbar.rs` is the model: data in, clicks out to commands).
+5. Wayland-to-egui plumbing is not UI: in the app until a second one needs it (keys are shared: `input::key_event`).
+
+An app should not need `painter()`, `Color32` literals, `FontId` sizes, `Frame` styling or reading Esc, arrows or motion
+keys for list behaviour. If it does, that belongs in deskkit.
+
+## Component by need
+| Need | Use (`deskkit::`) |
+| --- | --- |
+| App startup look | `file::install_watched(ctx)` (live `~/.config/desk/theme.toml`); `theme::install` only for a screen that must not read it |
+| A page that is one list: all the keys | `routing::single_list(ui, &keys, &mut prompt, &mut help)` before drawing; `routing::single_list_help` for `?` |
+| Several regions | `routing::command` + `routing::closes_help`; follow `Gallery::on_event` (`deskkit/gallery/src/main.rs`) and `player/egui/src/input.rs` |
+| Highlight, search, sort state | `prompt::Prompt<T>` (`Prompt::lit()`); `controls` draws the field or sort guide, `matches` filters; `bring_back`, `go`, `handle`, `close_after_play`, `done_sorting` |
+| Scrolling list / grid of items | `items::list` / `items::grid` (highlight, Enter, click, pointer, scroll built in) |
+| Tile (picture, name, muted line) | `grid::cell`, sized by `grid::Opts`; an app `hub::app_tile` (`hub::TILES`) |
+| Rows | `widgets::row`, `widgets::numbered_row` |
+| Name/value details, keybinds list | `widgets::list(ui, pairs, size, keys)` |
+| Choices or actions picked by a letter | `widgets::guide` with `widgets::entry` |
+| Text input | `widgets::field` with FastFrame `Input` (no box, underline only) |
+| Picture / cover / picture with details | `image::show` (`image::Picture`), `page::cover`, `page::cover_page`, `page::heading`, `page::text_size` |
+| Side panel, page margins | `layout::side_panel`, `layout::page`, `layout::grid` |
+| Focus between regions | `focus::Regions`, `focus::under_pointer`, `focus::moved` |
+| Fuzzy search, text | `search::fuzzy`; `text::fmt_time`, `text::capitalized`, `widgets::paint_text` (one line, cut with "…") |
+| Media bar | `playbar::show` |
+| Clock, stats, hub layout | `hub::clock`, `hub::stats`, `hub::slots`, `hub::place`, `hub::column` |
+| Machine readings, battery | `system::Sampler`, `system::battery`, `battery::draw` |
+| Password field, grant screen, no-GPU drawing | `password::draw`, `grant::draw`, `raster::Raster` |
+| Overlay over a frozen screen (dim, frame, key guide bar) | `capture::draw`, `capture::entries`, `raster::shade` |
+| Keys of a client that reads Wayland itself | `input::key_event` |
+
+## Keyboard model
+- Binds are `keys::Bind` in a `keys::Keymap`: search `f`, sort `s`, help `?`, view `v`, options `;`, motion `i j k l`
+  (up, left, down, right). Never hard-code these letters: take the `Keymap`. An app with config embeds it with
+  `#[serde(flatten)]`, adds its own binds and checks them with `Keymap::check` (see `player/core/src/config.rs`).
+- Fixed: Enter (act on the highlight), Esc, arrows, Space (play/pause; in the player only if it also typed a space).
+  Tab does nothing: call `input::drop_tab`.
+- Up/Down and the motion keys move. Left/Right arrows move **only while typing a search**; otherwise they are the app's
+  (the player seeks), and sideways movement in a grid is `j`/`l`. A page that is one list or grid
+  (`routing::single_list`: the hub) has no other use for them, so they always move there.
+- **Binds match egui key events, never typed text** (`deskkit/ui/src/input.rs`): the layout's Latin character, else the
+  US position, so they work on Russian or Greek layouts. Modifiers must match exactly. Use `Bind::pressed`,
+  `input::plain`, `input::typed`; do not compare `Event::Text` or a letter keysym. Super cannot be bound.
+- While a text field has the keyboard no bind acts; letters and Space type.
+- Search: fuzzy, best match first and highlighted, the list is filtered, typing scrolls to the top. Sort: a key guide in
+  the same place, letters only; `i` (`prompt::INVERT`) inverts; picking a sort turns invert off. A choice underlines the
+  current entry; actions dim nothing.
+- A screen whose keys are all on a visible key guide (the screenshot overlay) has no `?` list. There the motions move
+  what is lit, Shift resizes and Ctrl is finer; Enter and Space take it.
+- **Esc unwinds one step at a time**: leave the text field (if something is typed), close the search / sort / pane, then
+  drop the highlight. A move key or search brings the highlight back; an Enter that only brought it back does not act.
+- Help (`?`): the configured keys, action left, key right; closes on `?` or Esc. A new key goes into it.
+- Focus: exactly one region always has it; each keeps its own highlight. Shift + motion moves it; a moving pointer takes
+  it (not while typing; a resting pointer never steals). One highlight for keys and pointer, drawn as hover; pass
+  `focused && prompt.item` to `items::*` so Esc visibly drops it.
+- The compositor uses the same directions (`Super` + `i j k l`, `compositor/compositor/src/config.rs`): do not take `Super`.
+
+## Look
+- Colours only from `theme::Palette` or `ui.visuals()`; sizes from `theme::Metrics` (`theme::metrics(ctx)`) and the body
+  text style. A new token goes into `theme.rs` and the mockup (`kit.js` `DEFAULTS`, `kit.css`).
+- Dark only, **square corners** (radius 0), flat: no shadows, gradients, rounded boxes, separator lines, or boxes around
+  inline inputs.
+- The desktop's UI font (set by `theme::install`); monospace for times, durations and counts. Body size 13, item
+  spacing 8x3. Matching sizes within an element.
+- Text: names strong, secondary info weak, list rows `widgets::soft`; long text cut with "…", one line.
+- Page margin 15 pt (`layout.rs`); covers and tiles stretch to fill the row; facing gaps match.
+- No icon font: icons are shapes or images.
+- Every layout must hold in small, wide and tall windows and at fractional scales.
+
+## New or changed look: draft, then port
+1. `just deskkit::mockup`. One file per element in `deskkit/mockup/drafts/` (copy `_template.js`, add the `<script>`
+   line to `deskkit/mockup/index.html`); only rectangles, 1px strokes and text; `data-el` on parts; the draft `id` is the
+   specimen name with dashes.
+2. Tune with the sliders; "Export theme.toml" for the look, "Copy layout spec" for x, y, w, h, font and colour tokens.
+3. Port into `deskkit/ui/src/` from the spec. Do not tune numbers by prose in egui: change the draft and re-port.
+4. Specimen in `deskkit/gallery/src/specimens.rs` (`ALL`), on fake data, using the same code as the app, in the states
+   that break layout (short, long, empty). With a list or grid give it `Keys` so the window's keys work on it.
+5. Doc in `deskkit/ui/docs/`, and `lib.rs` / `lib.md` for a new module.
+
+## Verify
+- Names: `cargo run --release -p gallery -- --list`.
+- `just deskkit::shot "item grid" /abs/out.png [scale] [WxH]`, then Read the PNG. Try narrow, wide, tall and scale 1.25.
+  A specimen shot has no focus, so no highlight or open search; `window` shows the gallery with a highlight. Test key
+  behaviour with egui events, as the tests in `routing.rs`, `prompt.rs` and `hub/hub/src/ui.rs` do.
+- `just deskkit::compare "item list" /abs/out.png` (real vs draft vs difference; needs Chrome). Run after a port.
+- A whole app or a Wayland surface: a nested compositor, per `compositor/docs/testing.md` (its window appears on the
+  user's screen; signal only your own pids, never `pkill -x`). Never drive the user's session without being asked (the
+  `desktop` skill). The player talks to the user's real MPD: see `player/CLAUDE.md` before pressing Enter.
+- `just deskkit::check` plus the app's `check`; `just check` if deskkit's API or look changed. A deskkit change reaches
+  every app: look at the player, hub, lock and grant prompt.
+
+## Before calling UI work done
+- [ ] No widget, colour, size or list-key handling defined in an app that deskkit has or should have.
+- [ ] All keys from `Keymap`; work on a non-Latin layout; modifiers exact; nothing fires while typing.
+- [ ] Everything has a key and is clickable; Esc unwinds step by step; help lists new keys.
+- [ ] Square, palette colours, no boxes, lines, pop-ups or filler text; long and empty content handled.
+- [ ] Draft and specimen updated; shot looked at; compare run for a port.
+- [ ] Checks pass; docs updated; no test hooks left; nothing installed (give the user the command).
+- [ ] Say what could not be verified.
+
+## Known gaps (do not copy; fix only if asked, and update this list)
+- `lock/lock/src/ui.rs` lays out its own clock, date, layout name and Caps Lock (the last two also in
+  `deskkit/ui/src/grant.rs`); no draft or specimen.
+- `hub/hub/src/apps.rs` has its own weighted fuzzy search beside `search::fuzzy`.
+- Closing an empty search moves the highlight back to the first item (`Prompt::close_search`), though the list did not
+  change.
+- Multi-region behaviour is written twice (player `input.rs`/`app.rs`, `deskkit/gallery/src/main.rs`): pointer focus, event
+  swallowing, bringing the highlight back.
+- Three keybinds lists: `routing::single_list_help`, `Keys::guide` (`player/core/src/config.rs`), the gallery's `page`.
+- No component for empty, status or error lines (player: "No playlists yet", the connection error).
+- Compositor border and background colours are its own (`config.rs`), not the palette.
