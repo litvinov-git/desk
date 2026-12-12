@@ -241,7 +241,7 @@ fn there_is_no_way_to_spawn_or_quit() {
         let line = json!({"id": 1, "cmd": "run", "action": action}).to_string();
         assert!(parse(&line).is_err(), "{line}");
     }
-    for cmd in ["unlock", "spawn", "exec", "screenshot"] {
+    for cmd in ["unlock", "exec", "quit", "screenshot", "type"] {
         let line = json!({"id": 1, "cmd": cmd}).to_string();
         let reply = parse(&line).unwrap_err();
         assert_eq!(error_code(&reply), ErrorCode::UnknownCommand, "{cmd}");
@@ -330,4 +330,43 @@ fn replies_to_bad_lines_can_be_sent_as_they_are() {
     let value: Value = serde_json::from_slice(&line).unwrap();
     assert_eq!(value["err"]["code"], "bad-json");
     assert_eq!(value["id"], 0);
+}
+
+#[test]
+fn grant_commands_parse() {
+    for line in [
+        json!({"id": 1, "cmd": "grants"}),
+        json!({"id": 1, "cmd": "grant", "scopes": ["inspect", "capture"], "pid": 5}),
+        json!({"id": 1, "cmd": "grant", "scopes": ["input"], "pid": 5, "ttl": 60, "descendants": true}),
+        json!({"id": 1, "cmd": "delegate", "pid": 5, "scopes": ["inspect"]}),
+        json!({"id": 1, "cmd": "revoke"}),
+        json!({"id": 1, "cmd": "revoke", "grant": 3}),
+        json!({"id": 1, "cmd": "can", "scope": "capture"}),
+        json!({"id": 1, "cmd": "windows"}),
+        json!({"id": 1, "cmd": "focus-window", "window": 7}),
+        json!({"id": 1, "cmd": "spawn", "argv": ["true"]}),
+        json!({"id": 1, "cmd": "key", "keys": [29, 30]}),
+    ] {
+        assert!(parse(&line.to_string()).is_ok(), "{line}");
+    }
+    for line in [
+        json!({"id": 1, "cmd": "grant", "scopes": ["root"], "pid": 5}),
+        json!({"id": 1, "cmd": "grant", "scopes": ["input"]}),
+        json!({"id": 1, "cmd": "spawn", "argv": "true"}),
+    ] {
+        let reply = parse(&line.to_string()).unwrap_err();
+        assert_eq!(error_code(&reply), ErrorCode::BadArguments, "{line}");
+    }
+}
+
+#[test]
+fn rings_are_subsets_of_each_other() {
+    use protocol::Ring;
+    for scope in Ring::Observe.scopes() {
+        assert!(Ring::Interact.scopes().contains(scope));
+    }
+    for scope in Ring::Interact.scopes() {
+        assert!(Ring::Control.scopes().contains(scope));
+    }
+    assert_eq!(Ring::parse("control"), Some(Ring::Control));
 }

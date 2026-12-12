@@ -8,12 +8,14 @@
 
 mod command;
 mod event;
+mod grant;
 mod line;
 mod reply;
 mod types;
 
 pub use command::{Action, Command, Direction, Request};
 pub use event::{Event, EventKind, Switch};
+pub use grant::{Geometry, GrantInfo, Ring, Scope, WindowInfo};
 pub use line::{Line, Lines, MAX_LINE};
 pub use reply::{Error, ErrorCode, Outcome, Reply, parse_request};
 pub use types::{Focused, Hello, Mode, Monitor, Workspace};

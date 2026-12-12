@@ -3,9 +3,12 @@
 //! connections and their limits; `commands` is what requests do.
 
 mod commands;
+mod control;
+mod grants;
 mod outbox;
 mod snapshot;
 mod socket;
+mod tools;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -22,7 +25,11 @@ use smithay::reexports::calloop::{
     timer::{TimeoutAction, Timer},
 };
 
-use self::{outbox::Outbox, snapshot::Snapshot};
+use self::{
+    grants::{Grants, Pidfd},
+    outbox::Outbox,
+    snapshot::Snapshot,
+};
 use crate::{api, state::State};
 
 /// Connections beyond this are closed at once.
@@ -43,6 +50,10 @@ pub struct Ipc {
     next_id: u64,
     /// The last picture sent to subscribers, kept while there are any.
     snapshot: Option<Snapshot>,
+    /// Who may do more than the safe commands.
+    grants: Grants,
+    /// The tools started from the configuration.
+    tools: Vec<std::process::Child>,
 }
 
 impl Ipc {
@@ -70,6 +81,8 @@ struct Client {
     token: RegistrationToken,
     lines: Lines,
     out: Outbox,
+    /// The process that connected; `None` if the kernel would not say.
+    peer: Option<Pidfd>,
     events: HashSet<EventKind>,
     /// Since when half a line has been waiting.
     partial_since: Option<Instant>,
@@ -134,6 +147,8 @@ impl State {
         }
         tracing::info!(path = %bound.path.display(), "ipc listening");
         self.ipc.path = Some(bound.path);
+        self.ipc.grants = Grants::new();
+        self.start_tools();
     }
 
     fn ipc_accept(&mut self, listener: &UnixListener) {
@@ -166,6 +181,7 @@ impl State {
             tracing::warn!("refused an ipc client: too many");
             return;
         }
+        let peer = Pidfd::peer(&stream).ok();
         let write = stream
             .set_nonblocking(true)
             .and_then(|()| stream.try_clone());
@@ -198,6 +214,7 @@ impl State {
                         token,
                         lines: Lines::default(),
                         out: Outbox::new(MAX_PENDING_OUTPUT),
+                        peer,
                         events: HashSet::new(),
                         partial_since: None,
                     },
@@ -302,6 +319,8 @@ impl State {
 
     /// Drops clients that left a line unfinished for too long.
     fn ipc_expire(&mut self) {
+        self.ipc.grants.prune();
+        self.reap_tools();
         let stale: Vec<u64> = self
             .ipc
             .clients

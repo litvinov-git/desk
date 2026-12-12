@@ -15,6 +15,8 @@ pub enum ErrorCode {
     UnsupportedVersion,
     /// A monitor or workspace of that name does not exist.
     NotFound,
+    /// The connection has no grant, or not the scope the command needs.
+    Denied,
     /// The compositor could not do it.
     Failed,
 }

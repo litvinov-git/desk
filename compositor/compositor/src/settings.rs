@@ -22,6 +22,8 @@ pub struct Config {
     pub super_tap: Option<Action>,
     /// Shell commands run once the compositor is up.
     pub autostart: &'static [&'static str],
+    /// Desktop tools the compositor starts itself, each with a grant.
+    pub tools: &'static [Tool],
     /// A second launch of a workspace app is suppressed for this long.
     pub launch_cooldown: Duration,
     pub border: Border,
@@ -53,6 +55,14 @@ pub struct App {
     /// `app_id` (X11: class) of the application's windows.
     pub app_id: &'static str,
     pub command: &'static str,
+}
+
+/// A tool of the desktop, started by absolute path with its grant.
+pub struct Tool {
+    /// Root owned, in directories only root can change (see `ipc/tools.rs`).
+    pub path: &'static str,
+    pub args: &'static [&'static str],
+    pub ring: protocol::Ring,
 }
 
 #[derive(Clone, Copy)]

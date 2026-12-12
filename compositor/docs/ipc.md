@@ -9,9 +9,10 @@ each other.
 
 - `protocol/` is the wire format, with tests (`protocol/tests/wire.rs`). It has
   no sockets and does not know the compositor.
-- `compositor/src/ipc/` is the socket side of it: the safe tier below. Not
-  built yet: the grant tier (`docs/control.md`), tool spawning with the path checks,
-  and `cctl`.
+- `compositor/src/ipc/` is the socket side of it: the safe tier below, the
+  grant tier (`grants.rs`, `control.rs`), startup tools (`tools.rs`). The
+  client is `ctl/` (`cctl`). `docs/control.md` says what was built and decided.
+  Not built: the password prompt, indicator and revoke key.
 
 ### The protocol
 
@@ -26,7 +27,8 @@ each other.
 - `hello` is optional; `VERSION` is bumped when an older client cannot ignore a
   change.
 - Commands: `hello monitors workspaces focused locked run lock monitor-enable
-  monitor-rotate subscribe`. Events: `monitor-added monitor-removed switch
+  monitor-rotate subscribe grants`, and those that need a grant: `grant delegate
+  revoke can windows focus-window close-window move-window spawn key`. Events: `monitor-added monitor-removed switch
   workspace layout focus lock`. These mirror `compositor/src/api.rs`.
 
 ### In the compositor
@@ -55,7 +57,8 @@ each other.
 ## What must never be in the protocol
 
 Anything on the socket is reachable by every process of the user's, so none of
-these exist, and `there_is_no_way_to_spawn_or_quit` tests it: unlock or anything
+these exist in the safe tier (spawning and keys exist only behind a grant, see
+`docs/control.md`), and `there_is_no_way_to_spawn_or_quit` tests the rest: unlock or anything
 touching passwords, spawning arbitrary commands, quitting, capturing the
 screen, injecting keys or pointer input, changing the configuration. `run` takes
 named actions only (workspaces by name), never `Spawn` or `Custom`. Tools start
@@ -107,12 +110,9 @@ for `target/`.
 
 ## Next steps
 
-1. The grant table, then `cctl`, the small client crate (named `cctl`, not
-   `compositorctl`; `compctl` is a zsh builtin). Build order in
-   `docs/control.md`.
-2. Spawning tools with a startup grant and the path checks (below), and the
-   full command set that tier gets.
-3. The launcher as the first real client; then split the lock screen into its
+1. The password prompt, indicator and revoke key (`docs/control.md`), then a
+   real `screenshot` command.
+2. The launcher as the first real client; then split the lock screen into its
    own client over `ext-session-lock-v1` (the compositor already speaks it), and
    a shared `ui` crate once two clients need the same egui and fastframe
    glue. Do not delete the built in lock before the separate one has locked and

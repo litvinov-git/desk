@@ -16,5 +16,5 @@ nested:
 # Format check, clippy without warnings, tests (compositor, protocol).
 check:
     cargo fmt --all --check
-    {{cargo}} clippy -p compositor -p protocol --all-targets --release -j 3 -- -D warnings
-    {{cargo}} test -p compositor -p protocol --release -j 3
+    {{cargo}} clippy -p compositor -p protocol -p cctl --all-targets --release -j 3 -- -D warnings
+    {{cargo}} test -p compositor -p protocol -p cctl --release -j 3

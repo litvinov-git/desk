@@ -88,6 +88,23 @@ impl State {
                 Api::set_monitor_rotation(self, &name, rotation);
                 Reply::done(id)
             }
+            Command::Grants
+            | Command::Grant { .. }
+            | Command::Delegate { .. }
+            | Command::Revoke { .. }
+            | Command::Can { .. }
+            | Command::Windows
+            | Command::FocusWindow { .. }
+            | Command::CloseWindow { .. }
+            | Command::MoveWindow { .. }
+            | Command::Spawn { .. }
+            | Command::Key { .. } => self.ipc_control(
+                client,
+                Request {
+                    id,
+                    command: request.command,
+                },
+            ),
             Command::Subscribe { events } => {
                 let Some(subscriber) = self.ipc.clients.get_mut(&client) else {
                     return Reply::err(id, ErrorCode::Failed, "gone");

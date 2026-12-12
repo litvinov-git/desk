@@ -105,6 +105,7 @@ pub const CONFIG: Config = Config {
     super_tap: Some(Spawn(MENU)),
     on_event,
     autostart: &[],
+    tools: &[],
     launch_cooldown: Duration::from_secs(5),
     border: Border {
         width: 2,

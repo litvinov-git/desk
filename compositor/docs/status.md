@@ -29,6 +29,12 @@ The lock screen:
     `litvinov-git/compositor` repo is no longer developed. Packaging recipes are
     `just compositor::pkg` and `just compositor::install`.
 
+14. Grants and control (overnight, unreviewed, not committed): the grant table,
+    `grant`/`delegate`/`revoke`/`can`/`windows`/window control/`spawn`/`key`,
+    startup tools, and `cctl` (`ctl/`). Tested in a nested compositor
+    (`ipc_grants.py`); not on the user's real session. The password prompt is
+    not built, so there runtime grants are refused. Details: `docs/control.md`.
+
 ## Decisions from the start
 
 - Workspaces are global; picking one shown on another monitor swaps them.
@@ -74,9 +80,11 @@ The lock screen:
 
 - The direction, agreed with the user: a desktop of separate binaries (launcher,
   audio, Bluetooth, network, file picker, lock client) over IPC. Build order and
-  security design in `docs/ipc.md`. Open: the grant table and `cctl`
-  (`docs/control.md`, designed with the user, not built), tool spawning with
-  startup grants, the launcher. Screenshots (grim/slurp or a built in tool) and
+  security design in `docs/ipc.md`. Open: the password prompt, the grant
+  indicator and revoke key, a real `screenshot` command, pointer input
+  (`docs/control.md`), the launcher (startup grants for it exist, with an empty
+  `Config::tools`). Install `cctl` in the package once wanted (not yet in
+  `pkg/PKGBUILD`). Screenshots (grim/slurp or a built in tool) and
   the keys for them are undecided; the control design gives the compositor
   `screenshot` behind the `capture` scope.
 - No keybind locks the screen (the `Lock` action exists); offered, not asked.

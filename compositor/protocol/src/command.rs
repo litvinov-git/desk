@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::event::EventKind;
+use crate::{event::EventKind, grant::Scope};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -59,11 +59,71 @@ pub enum Command {
     Subscribe {
         events: Vec<EventKind>,
     },
+    /// The live grants, as a list of [`crate::GrantInfo`].
+    Grants,
+    /// Asks for a grant for a process: the requester itself, one it started or
+    /// one it was started by. Needs the user's approval; see `docs/control.md`.
+    Grant {
+        scopes: Vec<Scope>,
+        /// Seconds; none is until the process exits.
+        #[serde(default)]
+        ttl: Option<u64>,
+        pid: u32,
+        /// The grant covers what the process starts later too.
+        #[serde(default)]
+        descendants: bool,
+    },
+    /// Passes some of the requester's own grant to one of its descendants.
+    Delegate {
+        pid: u32,
+        scopes: Vec<Scope>,
+        #[serde(default)]
+        ttl: Option<u64>,
+        #[serde(default)]
+        descendants: bool,
+    },
+    /// Ends a grant and every grant made from it. Without `grant`, the
+    /// requester's own. Ending grants is open to every connection: it can only
+    /// take power away.
+    Revoke {
+        #[serde(default)]
+        grant: Option<u64>,
+    },
+    /// Whether the requester holds this scope; an error if not.
+    Can {
+        scope: Scope,
+    },
+    /// Needs `inspect`.
+    Windows,
+    /// Needs `windows`. Shows the window's workspace and focuses the window.
+    FocusWindow {
+        window: u64,
+    },
+    /// Needs `windows`. Asks the window to close.
+    CloseWindow {
+        window: u64,
+    },
+    /// Needs `windows`. Shows the window's workspace, focuses the window and
+    /// sends it to the workspace of that name.
+    MoveWindow {
+        window: u64,
+        workspace: String,
+    },
+    /// Needs `spawn`. A program and its arguments, never a shell line.
+    Spawn {
+        argv: Vec<String>,
+    },
+    /// Needs `input`. Presses the keys (Linux evdev codes) in order and
+    /// releases them in reverse, to the focused window only: the compositor's
+    /// own key bindings never see them.
+    Key {
+        keys: Vec<u32>,
+    },
 }
 
 impl Command {
     /// Every `cmd` value, to tell an unknown command from bad arguments.
-    pub(crate) const NAMES: [&str; 10] = [
+    pub(crate) const NAMES: [&str; 21] = [
         "hello",
         "monitors",
         "workspaces",
@@ -74,6 +134,17 @@ impl Command {
         "monitor-enable",
         "monitor-rotate",
         "subscribe",
+        "grants",
+        "grant",
+        "delegate",
+        "revoke",
+        "can",
+        "windows",
+        "focus-window",
+        "close-window",
+        "move-window",
+        "spawn",
+        "key",
     ];
 }
 

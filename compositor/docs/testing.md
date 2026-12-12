@@ -105,7 +105,20 @@ script, which locks it (so use a new one each time):
     target/debug/compositor --winit
     python3 -I compositor/compositor/tests/ipc_live.py
 
-It finds the socket in `$XDG_RUNTIME_DIR` (`compositor-wayland-N.sock`), so
+The grant tier has its own script, which does not lock the session. Start the
+nested compositor with the debug-only approval switch (no prompt exists yet),
+build `cctl` and run it from the repository root; `wev` must be installed:
+
+    COMPOSITOR_DEV_GRANTS=1 target/debug/compositor --winit
+    cargo build -p cctl
+    python3 -I compositor/compositor/tests/ipc_grants.py
+
+It checks denial without a grant, scopes, `grant`, `delegate`, `revoke`,
+expiry, `descendants`, `cctl allow`, `windows`, keys reaching a `wev` window and
+closing it. `cctl` finds the nested socket through `COMPOSITOR_SOCKET`; never
+point it at the real session in tests.
+
+`ipc_live.py` finds the socket in `$XDG_RUNTIME_DIR` (`compositor-wayland-N.sock`), so
 there must be only one instance running. It checks the queries, commands,
 events and error replies, a line that is too long, half a line, a client that
 never reads, the limit of 32 clients, and the lock. It only selects workspaces

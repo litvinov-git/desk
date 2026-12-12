@@ -1,7 +1,9 @@
 # Grants and desktop control
 
-Status: agreed design, **not built**. Written at the end of a long design
-discussion so that a new session can pick it up. `docs/ipc.md` has the socket
+Status: built except the password prompt, the indicator and the revoke key (see
+"What was built" at the end); where the text below says "not built" read that
+section. Written at the end of a long design discussion so that a new session
+can pick it up. `docs/ipc.md` has the socket
 and protocol this builds on (that part exists); this file is about letting some
 processes do more than the safe commands, in particular letting Claude drive and
 test the desktop, with the user's authorization.
@@ -234,3 +236,70 @@ builds; see "Care" in `CLAUDE.md`).
 - `fexecve` of a script whose descriptor is close-on-exec can fail because the
   interpreter cannot open it; fall back to running the checked absolute path.
 - How Claude Code behaves when started through the wrapper was not tried.
+
+## What was built, and the choices made where this file was open
+
+Code: `protocol/src/grant.rs` (scopes, rings, shapes), `compositor/src/ipc/`
+`grants.rs` (table, pidfd identity, ancestry walk), `control.rs` (the commands),
+`tools.rs` (startup tools); the client is `ctl/` (package and binary `cctl`).
+Tests: unit tests in those files, `protocol/tests/wire.rs`, and
+`compositor/tests/ipc_grants.py` against a nested compositor (`docs/testing.md`).
+
+- **Rings** are as in the table; `control` is every scope. Default duration is
+  indefinite (a constant, not yet in `config.rs`).
+- **No password prompt yet, so runtime grants are refused.** `grant` is refused
+  with "the password prompt is not built yet", except in a *debug* build of a
+  *nested* (`--winit`) compositor started with `COMPOSITOR_DEV_GRANTS=1`, which
+  approves without asking (logged as a warning). Release builds have no such
+  path. On the real session the only grants today are startup grants.
+  `Approve` is one function, `ipc_approve` in `control.rs`; the prompt goes there.
+- **`grant {scopes, ttl, pid, descendants}`** is what `allow` and `grant` send.
+  The target is the requester, a process it started, or one that started it
+  (checked with the pidfd ancestry walk, fail closed); never pid 1, the
+  compositor, or another user's process. `allow` makes `cctl` fork the command
+  stopped on a pipe, ask for the grant for the child's pid (valid because the
+  child is not yet reaped), and release the child only on success.
+- **`delegate` takes a pid, not a pidfd over `SCM_RIGHTS`.** Simpler, and safe
+  because the target must be a strict descendant of the requesting process
+  (walk from the target up, double read of the parent), so a reused pid can
+  only be another descendant of the requester's own, whose authority it was
+  delegating anyway. Scopes must be a subset, expiry no later than the parent's.
+- **`revoke` is open to every connection** (a deviation: the spec lists it as
+  needing a grant). It can only remove power, and the user, whose terminal
+  holds no grant, must be able to do it. Without a `grant` it ends the
+  caller's own grant; `revoke all` over the socket does not exist. The
+  physical revoke key and the indicator are not built.
+- **Grants end** at their time, when the process exits (checked each second and
+  on each lookup), or on revoke, with everything made from them. A second
+  grant for a process replaces the first.
+- **Identity is looked up on every command**, from the connection's
+  `SO_PEERPIDFD`, taken at accept. A grant with `descendants` covers a process
+  whose ancestry reaches the grant's process; the nearest grant wins. A
+  connected socket handed to another process is the holder giving away its key.
+- **Kernel floor:** at start `kernel_floor` checks `pidfd_open`, `PIDFD_GET_INFO`
+  (the parent number must match `getppid`) and `SO_PEERPIDFD`; if one fails
+  grants are off and everything privileged is denied.
+- **Commands built:** `grants` (safe tier), `grant`, `delegate`, `revoke`, `can`,
+  `windows` (inspect), `focus-window`, `close-window`, `move-window` (windows),
+  `spawn` (spawn; argv, never a shell line), `key` (input). All are refused
+  while the session is locked, except `grants` and `revoke`.
+- **`key` goes to the focused window only**, with evdev codes, and never
+  through the compositor's bindings, so injected keys cannot quit or lock.
+  Pointer input, rate limiting and "refused while the prompt is up" are not
+  built. `cctl type` assumes a US layout.
+- **`screenshot` is not a compositor command.** `cctl screenshot` asks `can
+  capture` and then runs `grim` (the compositor's existing screen copy
+  protocol). The scope is therefore checked, not enforced: any process can run
+  `grim`. A real capture command (memfd over `SCM_RIGHTS`) is still to do.
+- **Startup grants:** `Config::tools` (`settings::Tool`: absolute path, args,
+  ring) is started from `start_ipc`. The path is canonicalized, every directory
+  above it and the file must be owned by root and not group or world writable
+  (a debug build also accepts the user's own, for `target/`), and the opened
+  file is what runs (`/proc/self/fd/N`; binaries only). Each tool's pidfd holds
+  its grant, without descendants. Tools are not restarted. The list is empty.
+- **`cctl allow`** runs scripts by their checked path (the interpreter must
+  open them), other programs from the file it opened. It ignores SIGINT while
+  waiting so that the child's exit code is passed on.
+- The window id is a counter kept on the window, stable for its life.
+  `focus-window` and `move-window` show the window's workspace first, which
+  moves what the user sees.

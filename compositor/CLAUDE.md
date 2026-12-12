@@ -4,9 +4,9 @@ The goal is to create a smithay compositor based on the dwl structure, replacing
 ## Working on this project
 
 This is the `compositor/` project of the desk monorepo (see the root `CLAUDE.md`). It was the repo
-`litvinov-git/compositor`; its history is kept. Two crates, in one Cargo workspace with the rest of the desktop:
-`compositor/` (the binary, package `compositor`) and `protocol/` (the IPC wire format, package `protocol`, which tools such
-as a future `ctl` will depend on). Paths in this file and in `docs/` are relative to this directory; shell commands run
+`litvinov-git/compositor`; its history is kept. Three crates, in one Cargo workspace with the rest of the desktop:
+`compositor/` (the binary, package `compositor`), `protocol/` (the IPC wire format, package `protocol`) and `ctl/`
+(package and binary `cctl`, the command line client). Paths in this file and in `docs/` are relative to this directory; shell commands run
 from the repository root (`~/desk`).
 
 The paragraph above is the original brief. Read these before changing things:
@@ -15,8 +15,9 @@ The paragraph above is the original brief. Read these before changing things:
 - `docs/architecture.md`: how the code fits together and what to watch out for.
 - `docs/testing.md`: how to test without a TTY and without risking the session.
 - `docs/ipc.md`: the IPC and tool architecture, and its security design.
-- `docs/control.md`: the agreed design for grants, the password prompt and
-  desktop control (screenshots, input) for tools and Claude. Not built yet.
+- `docs/control.md`: the design for grants, the password prompt and desktop
+  control (screenshots, input) for tools and Claude; built except the prompt
+  (see its last section). `ctl/` is `cctl`, the client.
 - `docs/status.md`: history, decisions, the installed state and open items.
 
 ### How the user likes to work
