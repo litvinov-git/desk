@@ -79,3 +79,20 @@ pub fn cover(ctx: &Context, cache: &mut HashMap<u64, TextureHandle>, seed: u64) 
         })
         .clone()
 }
+
+/// An app's icon made of `seed`: a disc on nothing, so that a specimen shows what is behind it. Kept in `cache`.
+pub fn icon(ctx: &Context, cache: &mut HashMap<u64, TextureHandle>, seed: u64) -> TextureHandle {
+    cache
+        .entry(seed)
+        .or_insert_with(|| {
+            let color: Color32 = egui::ecolor::Hsva::new((seed % 9) as f32 / 9.0, 0.6, 0.8, 1.0).into();
+            const N: usize = 64;
+            let inside = |p: usize| {
+                let (x, y) = ((p % N) as f32 - 31.5, (p / N) as f32 - 31.5);
+                x * x + y * y <= 32.0 * 32.0
+            };
+            let pixels = (0..N * N).map(|p| if inside(p) { color } else { Color32::TRANSPARENT }).collect();
+            ctx.load_texture(format!("icon-{seed}"), ColorImage::new([N, N], pixels), TextureOptions::LINEAR)
+        })
+        .clone()
+}

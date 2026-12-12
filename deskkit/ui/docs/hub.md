@@ -9,7 +9,8 @@ The hub's pieces, ported from the drafts `hub`, `clock` and `system-stats` (`des
   `column(rect)` is the 480 pt column of a rectangle (for the keybinds).
 - `clock(ui, time, date, size)`: centred; the time at `size` in full brightness, the date under it (0.14 of the size, 15
   to 26 pt) soft.
-- `app_tile(ui, fit, lit, name, description, icon)`: `grid::cell` with `image::Picture::Icon` (`ICON`, 64 pt). The grid
+- `app_tile(ui, fit, lit, name, description, icon)`: `grid::cell` with `image::Picture::Icon` (`ICON`, 64 pt), no plate, the name and description centred under it; without
+  an icon, the name's first letter, weak. The grid
   is `items::grid` with `TILES` (at least 140 pt wide, 0.75 as high).
 - `stats(ui, &[Stat { label, value, fraction }], battery)`: label (small), value (body), both weak, and a `BAR_W` x 2 pt
   bar, 20 pt high, 28 pt between stats, centred; the battery, if any, follows as `battery.md`'s indicator.

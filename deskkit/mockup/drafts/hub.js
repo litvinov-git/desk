@@ -24,7 +24,11 @@ const gridH = h - 20 - 8 - (top + 44);
 const count = Math.min(apps.length * 5, cols * Math.ceil(gridH / (pic + 51)));
 const tiles = Array.from({ length: count }, (_, i) => {
   const [name, desc] = apps[i % apps.length];
-  return `<div data-el="tile" style="min-width:0;height:${pic + 43}px"><div data-el="tile-picture" style="width:${side}px;height:${pic}px;display:flex;align-items:center;justify-content:center;background:var(--surface)"><div data-el="app-icon" style="width:64px;height:64px;background:var(--surface_active)"></div></div><div style="height:6px"></div>
+  // The icons stand as discs; the last app has none and shows its initial.
+  const icon = i % apps.length < apps.length - 1
+    ? `<div data-el="app-icon" style="width:64px;height:64px;border-radius:50%;background:var(--secondary)"></div>`
+    : `<div data-el="initial" class="weak" style="font-size:47px">${name[0]}</div>`;
+  return `<div data-el="tile" style="text-align:center;min-width:0;height:${pic + 43}px"><div data-el="tile-picture" style="width:${side}px;height:${pic}px;display:flex;align-items:center;justify-content:center">${icon}</div><div style="height:6px"></div>
 <div data-el="name" style="${cut};width:${side}px">${name}</div><div class="weak" data-el="sub" style="${cut};width:${side}px">${desc}</div></div>`;
 }).join('');
 const mag = `<svg data-el="icon" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--secondary)" stroke-width="1"><circle cx="6" cy="6" r="4.5"/><line x1="9.3" y1="9.3" x2="12.5" y2="12.5"/></svg>`;

@@ -476,7 +476,10 @@ fn hub_page(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     let picked = hub::place(ui, slots.grid, |ui| {
         items::grid(ui, &mut st.apps, cx.focused, cx.pointed, order.len(), &hub::TILES, |ui, i, fit, lit| {
             let (name, description) = apps[order[i]];
-            hub::app_tile(ui, fit, lit, name, description, None)
+            // The last app has no icon; the seeds are kept apart from the covers'.
+            let index = order[i] % APPS.len();
+            let icon = (index + 1 < APPS.len()).then(|| fake::icon(ui.ctx(), &mut st.covers, u64::MAX - index as u64));
+            hub::app_tile(ui, fit, lit, name, description, icon.as_ref())
         })
     });
     if picked.is_some() {

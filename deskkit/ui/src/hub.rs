@@ -20,8 +20,8 @@ const STATS_H: f32 = 20.0;
 pub const BAR_W: f32 = 48.0;
 const STAT_GAP: f32 = 28.0;
 
-/// One app as a tile: its icon (a stand-in square without one), its name and what it is. `lit` is the highlighted
-/// tile. Clicking the picture is the response's click.
+/// One app as a tile: its icon (the name's first letter without one), its name and what it is, with no plate behind.
+/// `lit` is the highlighted tile. Clicking the picture is the response's click.
 pub fn app_tile(
     ui: &mut Ui,
     fit: &grid::Fit,
@@ -30,7 +30,13 @@ pub fn app_tile(
     description: &str,
     icon: Option<&TextureHandle>,
 ) -> Response {
-    grid::cell(ui, fit, lit, Picture::Icon(icon, ICON), name, description)
+    let response = grid::cell(ui, fit, lit, Picture::Icon(icon, ICON), name, description);
+    if icon.is_none() {
+        let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
+        let font = FontId::proportional(ICON * 0.75);
+        ui.painter().text(response.rect.center(), Align2::CENTER_CENTER, initial, font, ui.visuals().weak_text_color());
+    }
+    response
 }
 
 /// The width a line of text takes.

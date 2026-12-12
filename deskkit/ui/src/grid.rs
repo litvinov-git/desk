@@ -4,7 +4,7 @@
 //! `fit` and `cell` are the pieces; `items::grid` is the whole thing with the highlight, Enter and clicks.
 
 use crate::image::{self, Picture};
-use egui::{Response, RichText, Sense, Ui, vec2};
+use egui::{Align, Layout, Response, RichText, Sense, Ui, vec2};
 use fastframe_ui::VirtualList;
 
 /// Width left unused when sizing the tiles (see `fit`): the list measures its width again inside its scroll area, where
@@ -63,15 +63,20 @@ pub fn list(len: usize, fit: &Fit) -> VirtualList<'static> {
 /// A tile: the picture, marked when `highlighted`, then the `name` and a muted `sub` line, cut to fit. Returns the
 /// picture's response, which is what is clicked and hovered.
 pub fn cell(ui: &mut Ui, fit: &Fit, highlighted: bool, picture: Picture, name: &str, sub: &str) -> Response {
+    let centred = matches!(picture, Picture::Icon(..));
     let resp = image::show(ui, picture, vec2(fit.side, fit.height), Sense::click());
     if highlighted {
         ui.painter().rect_stroke(resp.rect, 0.0, ui.visuals().widgets.hovered.fg_stroke, egui::StrokeKind::Inside);
     }
     ui.add_space(6.0); // air between the picture and the name
-    ui.add(egui::Label::new(RichText::new(name).strong()).truncate());
-    if !sub.is_empty() {
-        ui.add(egui::Label::new(RichText::new(sub).weak()).truncate());
-    }
+    // An icon has no edges to line the text up with, so its name is centred under it.
+    let align = if centred { Align::Center } else { Align::Min };
+    ui.with_layout(Layout::top_down(align), |ui| {
+        ui.add(egui::Label::new(RichText::new(name).strong()).truncate());
+        if !sub.is_empty() {
+            ui.add(egui::Label::new(RichText::new(sub).weak()).truncate());
+        }
+    });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

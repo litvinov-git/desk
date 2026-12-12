@@ -10,7 +10,7 @@ pub enum Picture<'a> {
     Texture(&'a TextureHandle),
     /// An image egui loads itself (`include_image!`, a `file://` URI).
     Source(ImageSource<'a>),
-    /// An icon of that side in the middle of a flat box; a stand-in square where there is none.
+    /// An icon of that side in the middle of the box, straight on the background; nothing where there is none.
     Icon(Option<&'a TextureHandle>, f32),
     /// Not there (yet): an empty placeholder.
     Blank,
@@ -40,19 +40,11 @@ pub fn show(ui: &mut Ui, picture: Picture, size: Vec2, sense: Sense) -> Response
             ui.put(rect, Image::new(source).fit_to_exact_size(size));
         }
         Picture::Icon(texture, side) => {
-            ui.painter().rect_filled(rect, 0.0, ui.visuals().widgets.inactive.weak_bg_fill);
-            let side = side.min(size.x).min(size.y);
-            match texture {
-                Some(texture) => {
-                    let has = texture.resolution_vec2();
-                    let at = Rect::from_center_size(rect.center(), has * (side / has.max_elem()));
-                    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                    ui.painter().image(texture.id(), at, uv, Color32::WHITE);
-                }
-                None => {
-                    let at = Rect::from_center_size(rect.center(), Vec2::splat(side));
-                    ui.painter().rect_filled(at, 0.0, ui.visuals().widgets.active.bg_fill);
-                }
+            if let Some(texture) = texture {
+                let has = texture.resolution_vec2();
+                let at = Rect::from_center_size(rect.center(), has * (side.min(size.x).min(size.y) / has.max_elem()));
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                ui.painter().image(texture.id(), at, uv, Color32::WHITE);
             }
         }
         Picture::Blank => {
