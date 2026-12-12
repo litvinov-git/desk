@@ -16,8 +16,9 @@ use crate::image::Rect;
 /// How far a motion key moves or resizes a region, and with Ctrl.
 const STEP: i32 = 20;
 const FINE: i32 = 1;
-/// A press that moves less than this is a click, not a drag.
-const DRAG: f64 = 3.0;
+/// A press that moves less than this is a click, not a drag. A drag takes its region at once, so a shaky click must not
+/// count as one.
+const DRAG: f64 = 8.0;
 
 /// A monitor: its place among the others and its size.
 #[derive(Clone, Copy)]
@@ -47,6 +48,8 @@ struct Drag {
     monitor: usize,
     from: (f64, f64),
     moved: bool,
+    /// It has drawn a region.
+    made: bool,
 }
 
 pub struct Select {
@@ -56,6 +59,10 @@ pub struct Select {
     /// The monitor lit when choosing a whole one.
     monitor: usize,
     window: usize,
+    /// The focused window (or the first one of the active monitor): what `w` means with no window lit.
+    focused: usize,
+    /// What is lit was lit by the pointer resting on it, so Esc cancels rather than stepping back.
+    pointed: bool,
     /// The last region, kept when stepping back so that it can be returned to.
     region: Option<(usize, Rect)>,
     drag: Option<Drag>,
@@ -74,7 +81,17 @@ impl Select {
             .position(|w| w.focused)
             .or_else(|| windows.iter().position(|w| w.monitor == monitor))
             .unwrap_or(0);
-        Self { monitors, windows, target: Target::Screen, monitor, window, region: None, drag: None }
+        Self {
+            monitors,
+            windows,
+            target: Target::Screen,
+            monitor,
+            window,
+            focused: window,
+            pointed: false,
+            region: None,
+            drag: None,
+        }
     }
 
     pub fn target(&self) -> Target {
@@ -83,6 +100,20 @@ impl Select {
 
     pub fn has_windows(&self) -> bool {
         !self.windows.is_empty()
+    }
+
+    /// Whether Esc would step back to the screen rather than cancel.
+    pub fn stepped(&self) -> bool {
+        match self.target {
+            Target::Screen => false,
+            Target::Window => !self.pointed,
+            Target::Region => true,
+        }
+    }
+
+    /// Whether a button that went down outside the guide is still held.
+    pub fn dragging(&self) -> bool {
+        self.drag.is_some()
     }
 
     /// The monitor with what is lit (and the guide).
@@ -120,8 +151,20 @@ impl Select {
     pub fn act(&mut self, action: Action) -> Outcome {
         match action {
             Action::Take => return self.take(),
-            Action::Window if self.has_windows() => self.target = Target::Window,
+            // The lit window, else the focused one, at once.
+            Action::Window if self.has_windows() => {
+                if self.target != Target::Window {
+                    self.window = self.focused;
+                    self.target = Target::Window;
+                }
+                return self.take();
+            }
             Action::Window => {}
+            Action::Monitor => {
+                self.monitor = self.lit_monitor();
+                self.target = Target::Screen;
+                return self.take();
+            }
             Action::Region => {
                 if self.region.is_none() {
                     let monitor = self.lit_monitor();
@@ -129,15 +172,17 @@ impl Select {
                     self.region = Some((monitor, Rect::new(w / 4, h / 4, (w / 2).max(1), (h / 2).max(1))));
                 }
                 self.target = Target::Region;
+                self.pointed = false;
             }
             Action::Back => {
                 self.drag = None;
-                if self.target == Target::Screen {
+                if !self.stepped() {
                     return Outcome::Cancel;
                 }
                 // The monitor last worked on stays the lit one.
                 self.monitor = self.lit_monitor();
                 self.target = Target::Screen;
+                self.pointed = false;
             }
         }
         Outcome::Choosing
@@ -161,40 +206,60 @@ impl Select {
             self.act(Action::Window)
         } else if binds.region.pressed(event) {
             self.act(Action::Region)
+        } else if binds.monitor.pressed(event) {
+            self.act(Action::Monitor)
         } else {
             Outcome::Choosing
         }
     }
 
+    /// Moves or resizes the region; otherwise walks the windows of all monitors, and where no window lies that way, the
+    /// monitors.
     fn motion(&mut self, way: Direction, resize: bool, step: i32) {
-        match self.target {
-            Target::Screen if !resize => {
-                let centres: Vec<_> =
-                    self.monitors.iter().map(|m| centre(m.position, Rect::new(0, 0, m.size.0, m.size.1))).collect();
-                self.monitor = toward(&centres, self.monitor, way).unwrap_or(self.monitor);
-            }
-            Target::Window if !resize => {
-                let centres: Vec<_> =
-                    self.windows.iter().map(|w| centre(self.monitors[w.monitor].position, w.rect)).collect();
-                self.window = toward(&centres, self.window, way).unwrap_or(self.window);
-            }
-            Target::Region => {
-                let Some((monitor, rect)) = &mut self.region else { return };
-                let bounds = self.monitors[*monitor].size;
-                let (dx, dy) = way.step();
-                if resize {
-                    // Right and down grow, left and up shrink; a region at the edge grows the other way.
-                    rect.w = (rect.w + dx * step).clamp(1, bounds.0);
-                    rect.h = (rect.h + dy * step).clamp(1, bounds.1);
-                } else {
-                    rect.x += dx * step;
-                    rect.y += dy * step;
-                }
-                rect.x = rect.x.clamp(0, bounds.0 - rect.w);
-                rect.y = rect.y.clamp(0, bounds.1 - rect.h);
-            }
-            _ => {}
+        if self.target == Target::Region {
+            self.move_region(way, resize, step);
+            return;
         }
+        if resize {
+            return;
+        }
+        self.pointed = false;
+        let centres: Vec<_> = self.windows.iter().map(|w| centre(self.monitors[w.monitor].position, w.rect)).collect();
+        if self.target == Target::Screen {
+            // Start at a window of the lit monitor, and go from it at once if one lies that way.
+            let on = |i: &usize| self.windows.get(*i).is_some_and(|w| w.monitor == self.monitor);
+            let start = Some(self.focused).filter(on).or_else(|| (0..self.windows.len()).find(on));
+            if let Some(start) = start {
+                self.window = toward(&centres, start, way).unwrap_or(start);
+                self.target = Target::Window;
+                return;
+            }
+        } else if let Some(window) = toward(&centres, self.window, way) {
+            self.window = window;
+            return;
+        }
+        let monitors: Vec<_> =
+            self.monitors.iter().map(|m| centre(m.position, Rect::new(0, 0, m.size.0, m.size.1))).collect();
+        if let Some(monitor) = toward(&monitors, self.lit_monitor(), way) {
+            self.monitor = monitor;
+            self.target = Target::Screen;
+        }
+    }
+
+    fn move_region(&mut self, way: Direction, resize: bool, step: i32) {
+        let Some((monitor, rect)) = &mut self.region else { return };
+        let bounds = self.monitors[*monitor].size;
+        let (dx, dy) = way.step();
+        if resize {
+            // Right and down grow, left and up shrink; a region at the edge grows the other way.
+            rect.w = (rect.w + dx * step).clamp(1, bounds.0);
+            rect.h = (rect.h + dy * step).clamp(1, bounds.1);
+        } else {
+            rect.x += dx * step;
+            rect.y += dy * step;
+        }
+        rect.x = rect.x.clamp(0, bounds.0 - rect.w);
+        rect.y = rect.y.clamp(0, bounds.1 - rect.h);
     }
 
     /// The topmost window at a point.
@@ -202,7 +267,8 @@ impl Select {
         self.windows.iter().rposition(|w| w.monitor == monitor && contains(w.rect, (x, y)))
     }
 
-    /// The pointer moved, on the monitor a held button started on.
+    /// The pointer moved, on the monitor a held button started on. It lights the window under it, or the whole monitor
+    /// where there is none; a region stays.
     pub fn pointer_moved(&mut self, monitor: usize, at: (f64, f64)) {
         if let Some(drag) = &mut self.drag {
             if drag.monitor != monitor {
@@ -214,36 +280,43 @@ impl Select {
             }
             let (w, h) = self.monitors[monitor].size;
             if let Some(rect) = between(drag.from, at, w, h) {
+                drag.made = true;
                 self.region = Some((monitor, rect));
                 self.target = Target::Region;
             }
             return;
         }
-        match self.target {
-            Target::Screen => self.monitor = monitor,
-            Target::Window => self.window = self.window_at(monitor, at).unwrap_or(self.window),
-            Target::Region => {}
+        self.point(monitor, at);
+    }
+
+    fn point(&mut self, monitor: usize, at: (f64, f64)) {
+        if self.target == Target::Region {
+            return;
+        }
+        self.monitor = monitor;
+        self.pointed = true;
+        match self.window_at(monitor, at) {
+            Some(window) => {
+                self.window = window;
+                self.target = Target::Window;
+            }
+            None => self.target = Target::Screen,
         }
     }
 
     /// The left button went down.
     pub fn press(&mut self, monitor: usize, at: (f64, f64)) {
-        if self.target == Target::Screen {
-            self.monitor = monitor;
-        }
-        self.drag = Some(Drag { monitor, from: at, moved: false });
+        // A click without a motion before it takes what is under it too.
+        self.point(monitor, at);
+        self.drag = Some(Drag { monitor, from: at, moved: false, made: false });
     }
 
-    /// The left button came up: the end of a drag, which leaves the region to adjust or confirm, or a click, which
-    /// takes what is lit under the pointer.
-    pub fn release(&mut self, at: (f64, f64)) -> Outcome {
+    /// The left button came up: the end of a drag, which takes its region (`keep`: leaves it to be adjusted), or a
+    /// click, which takes what is lit under the pointer.
+    pub fn release(&mut self, at: (f64, f64), keep: bool) -> Outcome {
         let Some(drag) = self.drag.take() else { return Outcome::Choosing };
         if drag.moved {
-            return Outcome::Choosing;
-        }
-        if self.target == Target::Window {
-            let Some(window) = self.window_at(drag.monitor, at) else { return Outcome::Choosing };
-            self.window = window;
+            return if drag.made && !keep { self.take() } else { Outcome::Choosing };
         }
         match self.lit(drag.monitor) {
             Some(rect) if contains(rect, at) => self.take(),
@@ -329,32 +402,51 @@ mod tests {
     #[test]
     fn the_overlay_keys_clash_with_none_of_the_desktops() {
         let binds = Binds::default();
-        Keymap::default().check(&[("window", &binds.window), ("region", &binds.region)]).unwrap();
+        Keymap::default()
+            .check(&[("window", &binds.window), ("region", &binds.region), ("monitor", &binds.monitor)])
+            .unwrap();
     }
 
     #[test]
     fn enter_and_space_take_the_screen_at_first() {
-        for take in [Key::Enter, Key::Space] {
+        for take in [Key::Enter, Key::Space, Key::M] {
             assert_eq!(press(&mut select(), take), Outcome::Take(0, None));
         }
-        // The motions choose the monitor.
+    }
+
+    #[test]
+    fn w_takes_the_focused_window_at_once() {
+        assert_eq!(press(&mut select(), Key::W), Outcome::Take(0, Some(Rect::new(400, 0, 400, 600))));
+        // Also after the pointer had lit another and was followed by the region and back.
         let mut select = select();
+        select.pointer_moved(0, (10.0, 10.0));
+        press(&mut select, Key::R);
+        press(&mut select, Key::Escape);
+        assert_eq!(press(&mut select, Key::W), Outcome::Take(0, Some(Rect::new(400, 0, 400, 600))));
+    }
+
+    #[test]
+    fn the_motions_walk_the_windows_across_monitors_without_a_mode_key() {
+        // Nothing lies right of the focused window on its monitor but the other monitor's window.
+        let mut select = select();
+        press(&mut select, Key::L);
+        assert_eq!(press(&mut select, Key::Space), Outcome::Take(1, Some(Rect::new(0, 0, 400, 600))));
+        press(&mut select, Key::J);
+        press(&mut select, Key::ArrowLeft);
+        assert_eq!(press(&mut select, Key::Enter), Outcome::Take(0, Some(Rect::new(0, 0, 400, 600))));
+        press(&mut select, Key::L);
+        press(&mut select, Key::L);
+        assert_eq!(press(&mut select, Key::M), Outcome::Take(1, None));
+    }
+
+    #[test]
+    fn without_windows_the_motions_choose_the_monitor() {
+        let monitor = |x| Monitor { position: (x, 0), size: (800, 600) };
+        let mut select = Select::new(vec![monitor(0), monitor(800)], Vec::new(), 0);
         press(&mut select, Key::L);
         assert_eq!(press(&mut select, Key::Enter), Outcome::Take(1, None));
         press(&mut select, Key::ArrowLeft);
         assert_eq!(press(&mut select, Key::Enter), Outcome::Take(0, None));
-    }
-
-    #[test]
-    fn windows_start_at_the_focused_one_and_are_walked_across_monitors() {
-        let mut select = select();
-        press(&mut select, Key::W);
-        assert_eq!(select.lit(0), Some(Rect::new(400, 0, 400, 600)));
-        press(&mut select, Key::L);
-        assert_eq!(press(&mut select, Key::Space), Outcome::Take(1, Some(Rect::new(0, 0, 400, 600))));
-        press(&mut select, Key::J);
-        press(&mut select, Key::J);
-        assert_eq!(press(&mut select, Key::Enter), Outcome::Take(0, Some(Rect::new(0, 0, 400, 600))));
     }
 
     #[test]
@@ -380,7 +472,7 @@ mod tests {
     }
 
     #[test]
-    fn escape_steps_back_then_cancels() {
+    fn escape_steps_back_from_what_keys_chose_then_cancels() {
         let mut select = select();
         press(&mut select, Key::R);
         press(&mut select, Key::L);
@@ -391,6 +483,11 @@ mod tests {
         assert_eq!(select.lit(0), Some(Rect::new(220, 150, 400, 300)));
         press(&mut select, Key::Escape);
         assert_eq!(press(&mut select, Key::Escape), Outcome::Cancel);
+        // A window lit by keys is a step; one the pointer rests on is not.
+        press(&mut select, Key::J);
+        assert_eq!(press(&mut select, Key::Escape), Outcome::Choosing);
+        select.pointer_moved(0, (10.0, 10.0));
+        assert_eq!(press(&mut select, Key::Escape), Outcome::Cancel);
     }
 
     #[test]
@@ -398,8 +495,8 @@ mod tests {
         let mut select = select();
         // W typed Cyrillic: named by its position, as `deskkit::input::key_event` does.
         let w = input::key_event((0x6c3, Some('ц'), 17), true, false, Modifiers::NONE).unwrap();
-        select.key(&w, &Keymap::default(), &Binds::default());
-        assert_eq!(select.target(), Target::Window);
+        let taken = select.key(&w, &Keymap::default(), &Binds::default());
+        assert_eq!(taken, Outcome::Take(0, Some(Rect::new(400, 0, 400, 600))));
         let repeated =
             |k| Event::Key { key: k, physical_key: Some(k), pressed: true, repeat: true, modifiers: Modifiers::NONE };
         assert_eq!(select.key(&repeated(Key::Enter), &Keymap::default(), &Binds::default()), Outcome::Choosing);
@@ -408,36 +505,46 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_makes_a_region_and_a_click_takes_what_is_lit() {
-        let mut select = select();
-        select.press(0, (10.0, 20.0));
-        select.pointer_moved(0, (110.0, 70.0));
-        assert_eq!(select.release((110.0, 70.0)), Outcome::Choosing);
-        assert_eq!(select.lit(0), Some(Rect::new(10, 20, 100, 50)));
+    fn a_drag_takes_its_region_unless_it_is_kept() {
+        let mut taken = select();
+        taken.press(0, (10.0, 20.0));
+        taken.pointer_moved(0, (110.0, 70.0));
+        assert_eq!(taken.release((110.0, 70.0), false), Outcome::Take(0, Some(Rect::new(10, 20, 100, 50))));
+
+        let mut kept = select();
+        kept.press(0, (10.0, 20.0));
+        kept.pointer_moved(0, (110.0, 70.0));
+        assert_eq!(kept.release((110.0, 70.0), true), Outcome::Choosing);
+        assert_eq!(kept.lit(0), Some(Rect::new(10, 20, 100, 50)));
         // A click outside it does nothing, inside takes it.
-        select.press(0, (500.0, 500.0));
-        assert_eq!(select.release((500.0, 500.0)), Outcome::Choosing);
-        select.press(0, (50.0, 40.0));
-        assert_eq!(select.release((50.0, 40.0)), Outcome::Take(0, Some(Rect::new(10, 20, 100, 50))));
+        kept.press(0, (500.0, 500.0));
+        assert_eq!(kept.release((500.0, 500.0), false), Outcome::Choosing);
+        // A flat drag draws nothing and does not take the old region.
+        kept.press(0, (500.0, 500.0));
+        kept.pointer_moved(0, (600.0, 500.0));
+        assert_eq!(kept.release((600.0, 500.0), false), Outcome::Choosing);
+        kept.press(0, (50.0, 40.0));
+        assert_eq!(kept.release((50.0, 40.0), false), Outcome::Take(0, Some(Rect::new(10, 20, 100, 50))));
     }
 
     #[test]
-    fn the_pointer_lights_the_screen_or_window_under_it() {
-        let mut select = select();
-        select.pointer_moved(1, (10.0, 10.0));
-        select.press(1, (10.0, 10.0));
-        assert_eq!(select.release((10.0, 10.0)), Outcome::Take(1, None));
-        press(&mut select, Key::W);
-        select.pointer_moved(0, (10.0, 10.0));
-        assert_eq!(select.lit(0), Some(Rect::new(0, 0, 400, 600)));
-        select.press(0, (500.0, 10.0));
-        assert_eq!(select.release((500.0, 10.0)), Outcome::Take(0, Some(Rect::new(400, 0, 400, 600))));
+    fn the_pointer_lights_the_window_under_it_else_the_screen() {
+        let mut windows = select();
+        windows.pointer_moved(0, (10.0, 10.0));
+        assert_eq!(windows.lit(0), Some(Rect::new(0, 0, 400, 600)));
+        // A click, also without a motion first.
+        windows.press(0, (500.0, 10.0));
+        assert_eq!(windows.release((500.0, 10.0), false), Outcome::Take(0, Some(Rect::new(400, 0, 400, 600))));
+        // Beside the windows: the monitor.
+        windows.pointer_moved(1, (600.0, 10.0));
+        windows.press(1, (600.0, 10.0));
+        assert_eq!(windows.release((600.0, 10.0), false), Outcome::Take(1, None));
     }
 
     #[test]
-    fn without_windows_there_is_no_window_mode() {
+    fn without_windows_there_is_no_window_to_take() {
         let mut select = Select::new(vec![Monitor { position: (0, 0), size: (800, 600) }], Vec::new(), 0);
-        press(&mut select, Key::W);
+        assert_eq!(press(&mut select, Key::W), Outcome::Choosing);
         assert_eq!(select.target(), Target::Screen);
         assert_eq!(press(&mut select, Key::Enter), Outcome::Take(0, None));
     }

@@ -1,7 +1,7 @@
 //! The screenshot overlay's look: the frozen picture dimmed except what would be taken, a one point frame around that,
-//! and a bar with the key guide. Used by `desk-screenshot` (drawn on the CPU) and the gallery.
+//! and a bar with the key guide, at the top. Used by `desk-screenshot` (drawn on the CPU) and the gallery.
 
-use egui::{Color32, Painter, Rect, Ui, UiBuilder, pos2, vec2};
+use egui::{Color32, FontId, Painter, Rect, TextStyle, Ui, UiBuilder, pos2, vec2};
 
 use crate::{
     keys::{Bind, Keymap},
@@ -12,7 +12,13 @@ use crate::{
 /// How much of the picture outside the selection is covered by the window colour, out of 255.
 const DIM: u8 = 153;
 /// The bar's room above and below the guide.
-const BAR_PAD: f32 = 8.0;
+const BAR_PAD: f32 = 10.0;
+/// The guide's text size, larger than the body's: it is read once, over a picture.
+const TEXT: f32 = 17.0;
+/// How long the light crossing the bar as it appears takes, in seconds.
+pub const SHIMMER: f32 = 0.7;
+/// The light's width, its strips, and the alpha of the middle one.
+const LIGHT: (f32, usize, u8) = (240.0, 30, 40);
 
 /// What the overlay is choosing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,8 +37,10 @@ pub enum Target {
 pub enum Action {
     /// Take what is lit.
     Take,
-    /// Choose a window.
+    /// Take a window: the lit one, else the focused one.
     Window,
+    /// Take the whole monitor.
+    Monitor,
     /// Choose a region.
     Region,
     /// One step back; from the screens, cancel.
@@ -42,54 +50,66 @@ pub enum Action {
 /// The overlay's own keys, next to the desktop's `Keymap`.
 #[derive(Clone, Debug)]
 pub struct Binds {
-    /// Choose a window.
+    /// Take a window.
     pub window: Bind,
     /// Choose a region.
     pub region: Bind,
+    /// Take the whole monitor.
+    pub monitor: Bind,
 }
 
 impl Default for Binds {
     fn default() -> Self {
         let key = |k: &str| k.parse().expect("a default key");
-        Self { window: key("w"), region: key("r") }
+        Self { window: key("w"), region: key("r"), monitor: key("m") }
     }
 }
 
-/// The guide's entries for a target, each with what a click on it does (the motions do nothing on a click). `windows`:
-/// there is one to choose; `monitors`: there is more than one.
-pub fn entries(
-    keys: &Keymap,
-    binds: &Binds,
-    target: Target,
-    windows: bool,
-    monitors: bool,
-) -> Vec<(Entry, Option<Action>)> {
+/// What there is around the lit target, for the guide.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Around {
+    /// There is a window to choose.
+    pub windows: bool,
+    /// There is more than one monitor.
+    pub monitors: bool,
+    /// Esc steps back rather than cancels.
+    pub stepped: bool,
+}
+
+/// The guide's entries for a target, each with what a click on it does (the motions and the drag do nothing on a click).
+pub fn entries(keys: &Keymap, binds: &Binds, target: Target, around: Around) -> Vec<(Entry, Option<Action>)> {
     let entry = |key: &str, name: &str, action| (widgets::entry(key, name, false), action);
     let motion = keys.motion_label();
-    match target {
+    let back = entry("Esc", if around.stepped { "back" } else { "cancel" }, Some(Action::Back));
+    let choose = (around.windows || around.monitors).then(|| entry(&motion, "choose", None));
+    let region = entry(&binds.region.label(), "region", Some(Action::Region));
+    let entries = match target {
         Target::Screen => [
             Some(entry("Enter", "screen", Some(Action::Take))),
-            windows.then(|| entry(&binds.window.label(), "window", Some(Action::Window))),
-            Some(entry(&binds.region.label(), "region", Some(Action::Region))),
-            monitors.then(|| entry(&motion, "monitor", None)),
-            Some(entry("Esc", "cancel", Some(Action::Back))),
-        ]
-        .into_iter()
-        .flatten()
-        .collect(),
-        Target::Window => vec![
-            entry("Space", "take", Some(Action::Take)),
-            entry(&motion, "move", None),
-            entry("Esc", "back", Some(Action::Back)),
+            around.windows.then(|| entry(&binds.window.label(), "window", Some(Action::Window))),
+            Some(region),
+            choose,
+            Some(entry("Shift + drag", "adjust", None)),
+            Some(back),
         ],
-        Target::Region => vec![
-            entry("Space", "take", Some(Action::Take)),
-            entry(&motion, "move", None),
-            entry(&format!("Shift + {motion}"), "resize", None),
-            entry("Ctrl", "fine", None),
-            entry("Esc", "back", Some(Action::Back)),
+        Target::Window => [
+            Some(entry("Space", "take", Some(Action::Take))),
+            Some(entry(&binds.monitor.label(), "monitor", Some(Action::Monitor))),
+            Some(region),
+            choose,
+            Some(back),
+            None,
         ],
-    }
+        Target::Region => [
+            Some(entry("Space", "take", Some(Action::Take))),
+            Some(entry(&motion, "move", None)),
+            Some(entry(&format!("Shift + {motion}"), "resize", None)),
+            Some(entry("Ctrl", "fine", None)),
+            Some(back),
+            None,
+        ],
+    };
+    entries.into_iter().flatten().collect()
 }
 
 /// The colour laid over everything that would not be taken.
@@ -131,9 +151,18 @@ pub struct Drawn {
     pub clicked: Option<usize>,
 }
 
-/// The frame around `lit` (just outside it, or along the edge of the screen) and the guide's bar. The bar is at the
-/// bottom, unless that hides an edge of what is lit and the top does not.
-pub fn draw(ui: &mut Ui, screen: Rect, lit: Option<Rect>, entries: &[Entry], palette: &Palette) -> Drawn {
+/// How the bar is shown.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Bar {
+    /// Move to the bottom if `lit` reaches under the bar at the top and not under one at the bottom: for a region being
+    /// adjusted, whose edges must be seen. Otherwise the bar stays at the top, however what is lit changes.
+    pub avoid: bool,
+    /// How far the light has crossed the bar, 0 to 1; `None` once it has.
+    pub shimmer: Option<f32>,
+}
+
+/// The frame around `lit` (just outside it, or along the edge of the screen) and the guide's bar, at the top.
+pub fn draw(ui: &mut Ui, screen: Rect, lit: Option<Rect>, entries: &[Entry], palette: &Palette, bar: Bar) -> Drawn {
     if let Some(lit) = lit {
         let outer = lit.expand(1.0).intersect(screen);
         for side in around(outer, outer.shrink(1.0)) {
@@ -141,15 +170,40 @@ pub fn draw(ui: &mut Ui, screen: Rect, lit: Option<Rect>, entries: &[Entry], pal
         }
     }
     let inner = screen.shrink2(vec2(f32::from(crate::layout::MARGIN), 0.0));
-    let room = ui.new_child(UiBuilder::new().max_rect(inner));
+    let large = |ui: &mut Ui| {
+        ui.style_mut().text_styles.insert(TextStyle::Body, FontId::proportional(TEXT));
+    };
+    let mut room = ui.new_child(UiBuilder::new().max_rect(inner));
+    large(&mut room);
     let height = widgets::guide_height(&room, entries) + 2.0 * BAR_PAD;
-    let bottom = screen.with_min_y(screen.bottom() - height);
     let top = screen.with_max_y(screen.top() + height);
-    let covered = |bar: Rect| lit.is_some_and(|lit| lit.intersects(bar));
-    let bar = if covered(bottom) && !covered(top) { top } else { bottom };
-    ui.painter().rect_filled(bar, 0.0, palette.panel);
-    let place = bar.shrink2(vec2(f32::from(crate::layout::MARGIN), BAR_PAD));
+    let bottom = screen.with_min_y(screen.bottom() - height);
+    let covered = |at: Rect| lit.is_some_and(|lit| lit.intersects(at));
+    let at = if bar.avoid && covered(top) && !covered(bottom) { bottom } else { top };
+    ui.painter().rect_filled(at, 0.0, palette.panel);
+    if let Some(progress) = bar.shimmer {
+        light(ui.painter(), at, progress, palette);
+    }
+    let place = at.shrink2(vec2(f32::from(crate::layout::MARGIN), BAR_PAD));
     let mut child = ui.new_child(UiBuilder::new().max_rect(place));
+    large(&mut child);
     let clicked = widgets::guide(&mut child, entries, false);
-    Drawn { bar, clicked }
+    Drawn { bar: at, clicked }
+}
+
+/// A soft upright band of light on its way from the left of `bar` to the right, made of flat strips.
+fn light(painter: &Painter, bar: Rect, progress: f32, palette: &Palette) {
+    let (width, strips, peak) = LIGHT;
+    let left = bar.left() - width + (bar.width() + width) * progress.clamp(0.0, 1.0);
+    let strip = width / strips as f32;
+    let [r, g, b, _] = palette.text.to_array();
+    for i in 0..strips {
+        let from_middle = ((i as f32 + 0.5) / strips as f32 - 0.5).abs() * 2.0;
+        let alpha = (f32::from(peak) * (1.0 - from_middle)).round() as u8;
+        let x = (left + strip * i as f32).round();
+        let part = Rect::from_min_max(pos2(x, bar.top()), pos2((x + strip).round(), bar.bottom())).intersect(bar);
+        if part.is_positive() {
+            painter.rect_filled(part, 0.0, Color32::from_rgba_unmultiplied(r, g, b, alpha));
+        }
+    }
 }

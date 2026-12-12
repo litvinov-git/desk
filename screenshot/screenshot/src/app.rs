@@ -1,7 +1,7 @@
 //! The Wayland side: the connection, taking a picture of every monitor with ext-image-copy-capture, and the overlay on
 //! which what to take is chosen (`select.rs` decides, `deskkit::capture` draws).
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use deskkit::{
     capture::{self, Binds},
@@ -128,6 +128,9 @@ struct Overlay {
     /// The left button went down on the bar.
     on_bar: bool,
     started: Instant,
+    /// The light is still crossing the guide's bar, which began at `lit_up` (the first draw).
+    shimmering: bool,
+    lit_up: Option<Instant>,
     outcome: Outcome,
     dirty: bool,
 }
@@ -344,12 +347,19 @@ impl App {
             bar: egui::Rect::NOTHING,
             on_bar: false,
             started: Instant::now(),
+            shimmering: true,
+            lit_up: None,
             outcome: Outcome::Choosing,
             dirty: true,
         });
         WaylandSource::new(conn.clone(), queue).insert(event_loop.handle())?;
         while self.overlay.as_ref().is_some_and(|o| o.outcome == Outcome::Choosing) {
-            event_loop.dispatch(None, self)?;
+            // Frames are made only while the light crosses the bar; then only on input.
+            let shimmering = self.overlay.as_ref().is_some_and(|o| o.shimmering);
+            event_loop.dispatch(shimmering.then_some(Duration::from_millis(16)), self)?;
+            if let Some(overlay) = &mut self.overlay {
+                overlay.dirty |= overlay.shimmering;
+            }
             self.draw();
         }
         // Dropping the layer surfaces takes the overlay away.
@@ -376,7 +386,8 @@ impl App {
             let screen = &mut overlay.screens[index];
             let Some((width, height)) = screen.size else { continue };
             let wanted = (lit, guide, overlay.select.target());
-            if screen.drawn == Some(wanted) && !(guide && !overlay.events.is_empty()) {
+            let unchanged = screen.drawn == Some(wanted);
+            if unchanged && !(guide && (!overlay.events.is_empty() || overlay.shimmering)) {
                 continue;
             }
             let s = screen.scale as i32;
@@ -398,8 +409,12 @@ impl App {
                 egui::Rect::from_min_size(egui::pos2(r.x as f32, r.y as f32), egui::vec2(r.w as f32, r.h as f32))
             });
             let entries = if guide {
-                let windows = overlay.select.has_windows();
-                capture::entries(&overlay.keys, &overlay.binds, overlay.select.target(), windows, many)
+                let around = capture::Around {
+                    windows: overlay.select.has_windows(),
+                    monitors: many,
+                    stepped: overlay.select.stepped(),
+                };
+                capture::entries(&overlay.keys, &overlay.binds, overlay.select.target(), around)
             } else {
                 Vec::new()
             };
@@ -412,12 +427,24 @@ impl App {
                 events: if guide { std::mem::take(&mut overlay.events) } else { Vec::new() },
                 ..Default::default()
             };
+            // A light-only frame changes nothing but the bar.
+            let only_light = unchanged && input.events.is_empty();
+            let shimmer = (guide && overlay.shimmering).then(|| {
+                let since = overlay.lit_up.get_or_insert_with(Instant::now).elapsed();
+                since.as_secs_f32() / capture::SHIMMER
+            });
+            // The last frame is one without the light.
+            overlay.shimmering &= shimmer.is_none_or(|progress| progress < 1.0);
+            let bar = capture::Bar {
+                avoid: overlay.select.target() == capture::Target::Region,
+                shimmer: shimmer.filter(|_| overlay.shimmering),
+            };
             let palette = &overlay.palette;
             let mut drawn = None;
             let mut output = overlay.egui.run_ui(input, |ui| {
                 // Only the lit monitor has anything to draw over its picture.
                 if guide {
-                    drawn = Some(capture::draw(ui, area, lit, &shown, palette));
+                    drawn = Some(capture::draw(ui, area, lit, &shown, palette, bar));
                 }
             });
             overlay.raster.update(&mut output.textures_delta);
@@ -431,7 +458,13 @@ impl App {
             let surface = screen.layer.wl_surface();
             surface.set_buffer_scale(s);
             if buffer.attach_to(surface).is_ok() {
-                surface.damage_buffer(0, 0, w, h);
+                let bar = overlay.bar;
+                if only_light && bar.is_positive() {
+                    let px = |v: f32| (v * s as f32).ceil() as i32;
+                    surface.damage_buffer(0, px(bar.top()) - s, w, px(bar.height()) + 2 * s);
+                } else {
+                    surface.damage_buffer(0, 0, w, h);
+                }
                 surface.commit();
                 screen.buffer = Some(buffer);
                 screen.drawn = Some(wanted);
@@ -481,7 +514,8 @@ impl App {
                 overlay.decide(outcome);
             }
             PointerEventKind::Motion { .. } => {
-                if !overlay.on_bar {
+                // Over the guide the pointer lights nothing, so its entries act on what was lit; a drag goes on.
+                if !overlay.on_bar && (!over_bar || overlay.select.dragging()) {
                     overlay.select.pointer_moved(index, at);
                     overlay.dirty = true;
                 }
@@ -491,7 +525,8 @@ impl App {
                     overlay.events.push(button(false));
                     overlay.dirty = true;
                 } else {
-                    let outcome = overlay.select.release(at);
+                    // Shift keeps a dragged region, to adjust it.
+                    let outcome = overlay.select.release(at, overlay.modifiers.shift);
                     overlay.decide(outcome);
                 }
             }

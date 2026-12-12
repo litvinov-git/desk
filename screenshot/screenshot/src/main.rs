@@ -33,8 +33,9 @@ type Error = Box<dyn std::error::Error>;
 const USAGE: &str = "usage: desk-screenshot [region|screen|window] [--all] [--dir DIR] [--file PATH] [--no-save] \
                      [--no-copy] [--no-notify]
 
-  (none)   an overlay on a frozen picture of the screen, with a key guide: Enter takes the screen, w chooses a
-           window, r (or dragging) a region; Space or Enter takes it, Escape or the right button steps back
+  (none)   an overlay on a frozen picture of the screen, with a key guide: Enter takes the screen, w the focused
+           window, a click the window under the pointer, a drag its region (with Shift: kept to adjust); the motion
+           keys choose a window, r a region to adjust, Space or Enter takes it; Escape or the right button goes back
   region   the same overlay, starting with a region
   screen   the monitor that has the focus; with --all, every monitor side by side
   window   the focused window

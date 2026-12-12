@@ -14,21 +14,38 @@
 
 ## The overlay
 
-It has three targets. It starts on the whole screen: the focused monitor.
+There are no modes to enter for the common pictures: what is lit is the whole screen, a window or a region, and the
+pointer or a key goes to it directly. It starts on the whole screen of the focused monitor. The key guide is at the top,
+in larger text, with a light crossing it once as it opens (0.7 s; after that nothing is redrawn without input).
 
-| Key | Screen | Window | Region |
+| Key | Screen lit | Window lit | Region lit |
 |---|---|---|---|
 | Enter, Space | take the screen | take the window | take the region |
-| `w` | choose a window | | choose a window |
+| `w` | take the focused window | take the window | take the focused window |
+| `m` | take the screen | take its monitor | take its monitor |
 | `r` | choose a region | choose a region | |
-| `i j k l`, arrows | the monitor that way | the window that way | move by 20 |
+| `i j k l`, arrows | light a window that way | the window that way | move by 20 |
 | Shift + those | | | resize by 20: right and down grow, left and up shrink |
 | Ctrl, with or without Shift | | | by 1 instead of 20 |
-| Esc | cancel | back to the screen | back to the screen |
+| Esc | cancel | back to the screen; cancel if the pointer lit it | back to the screen |
 
-- Pointer: moving lights the monitor or window under it; a click takes what is lit under the pointer; dragging with the
-  left button makes a region from any target, which stays to be adjusted and confirmed; the right button is Esc; the
-  guide's entries can be clicked.
+Key presses after `Print`:
+
+| Picture | Keys |
+|---|---|
+| the screen | Enter |
+| the focused window | `w` |
+| another window | motions, Space; or a click on it |
+| a region | a drag |
+| a region, adjusted | `r` (or a drag with Shift held), motions, Space |
+
+- Pointer: moving lights the window under it, or the monitor where there is none; a click takes what is lit under the
+  pointer; dragging with the left button takes the region when the button comes up, or with Shift held then keeps it to
+  be adjusted; the right button is Esc; the guide's entries can be clicked, and over the guide the pointer lights
+  nothing. A resting pointer lights nothing, so Enter takes the screen until the pointer moves.
+- The motions start from the focused window, and walk the windows of all monitors. Where no window lies that way they go
+  to the monitor that way, so a monitor without windows can be chosen.
+- A press that moves less than 8 pixels is a click: a drag takes the picture at once, so a shaky click must not be one.
 - A region lives on one monitor and is kept inside it; it starts centred, half the monitor's size. Growing against an
   edge extends the other side. It is remembered while stepping back.
 - A window is taken from the frozen picture: its rectangle, border included. Covered windows show what covers them. The
@@ -36,8 +53,8 @@ It has three targets. It starts on the whole screen: the focused monitor.
   only the focused window, and without the socket there is no window choice.
 - Binds are matched by `deskkit::input`, so they work on any keyboard layout, with exact modifiers. Only the motions
   repeat while held. The guide is the list of keys, so there is no `?`.
-- The motion keys come from `deskkit::keys::Keymap` (the defaults), `w` and `r` from `capture::Binds`; there is no
-  config file.
+- The motion keys come from `deskkit::keys::Keymap` (the defaults), `w`, `r` and `m` from `capture::Binds`; there is
+  no config file.
 - Cancelling exits with status 1 and saves nothing.
 - Drawing is on the CPU (`deskkit::raster`): a bright and a dimmed copy of each monitor's picture, the lit rows copied
   from the bright one, then egui's frame and guide on the lit monitor. Only monitors whose content changed are redrawn.
