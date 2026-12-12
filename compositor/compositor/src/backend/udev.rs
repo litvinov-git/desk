@@ -33,11 +33,11 @@ use smithay::{
             timer::{TimeoutAction, Timer},
         },
         drm::control::{ModeTypeFlags, connector, crtc},
-        input::{Device as InputDevice, DeviceCapability, Libinput},
+        input::{Device as InputDevice, DeviceCapability, Libinput, event::switch::Switch},
         rustix::fs::OFlags,
         wayland_server::backend::GlobalId,
     },
-    utils::{DeviceFd, Transform},
+    utils::{Clock, DeviceFd, Monotonic, Transform},
     wayland::drm_syncobj::{DrmSyncobjState, supports_syncobj_eventfd},
 };
 use smithay_drm_extras::drm_scanner::{DrmScanEvent, DrmScanner};
@@ -201,9 +201,19 @@ pub fn start(
     libinput
         .udev_assign_seat(&seat)
         .map_err(|()| "failed to assign the libinput seat")?;
+    // By now libinput has queued a report for a lid that is already closed.
+    let started = Duration::from(Clock::<Monotonic>::new().now()).as_micros();
     handle.insert_source(
         LibinputInputBackend::new(libinput.clone()),
-        |mut event, _, state| {
+        move |mut event, _, state| {
+            // A lid found closed at startup was not just closed: the hooks, which lock on that, don't hear of it.
+            if let InputEvent::SwitchToggle { event } = &event
+                && event.switch() == Some(Switch::Lid)
+                && u128::from(BackendEvent::time(event).micros()) <= started
+            {
+                tracing::info!("the lid was closed at startup");
+                return;
+            }
             if let Some(Backend::Udev(udev)) = &mut state.backend {
                 match &mut event {
                     InputEvent::DeviceAdded { device } => udev.device_added(device, state.config),
