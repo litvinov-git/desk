@@ -288,9 +288,9 @@ Tests: unit tests in those files, `protocol/tests/wire.rs`, and
   Pointer input, rate limiting and "refused while the prompt is up" are not
   built. `cctl type` assumes a US layout.
 - **`screenshot` is not a compositor command.** `cctl screenshot` asks `can
-  capture` and then runs `grim` (the compositor's existing screen copy
-  protocol). The scope is therefore checked, not enforced: any process can run
-  `grim`. A real capture command (memfd over `SCM_RIGHTS`) is still to do.
+  capture` and then runs `desk-screenshot screen` (no clipboard, no
+  notification). The scope is therefore checked, not enforced: any process can
+  run `desk-screenshot`. A real capture command (memfd over `SCM_RIGHTS`) is still to do.
 - **Startup grants:** `Config::tools` (`settings::Tool`: absolute path, args,
   ring) is started from `start_ipc`. The path is canonicalized, every directory
   above it and the file must be owned by root and not group or world writable

@@ -30,7 +30,7 @@ safe commands still work: `workspaces`, `monitors`, `focused`, `locked`,
     cctl key ctrl+l return             # chords, pressed in order; to the focused window only
     cctl type "text"                   # US layout assumed
     cctl spawn PROGRAM ARGS...         # no shell: use `sh -c` yourself if you need one
-    cctl screenshot [FILE]             # prints the PNG path; read it with the Read tool
+    cctl screenshot [FILE]             # whole screen via desk-screenshot; prints the PNG path; read it with the Read tool
     cctl lock                          # locks the screen (nothing can unlock it from here)
 
 Window ids come from `cctl windows` and stay valid while the window lives. Look

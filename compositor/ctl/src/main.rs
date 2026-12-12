@@ -191,8 +191,8 @@ fn run(conn: &mut Conn, args: &[String], json_out: bool) -> Result<i32, String> 
     Ok(0)
 }
 
-/// Needs the `capture` scope; the picture is made by `grim` through the
-/// compositor's own screen copy protocol. The compositor has no screenshot
+/// Needs the `capture` scope; the picture is made by `desk-screenshot` (the whole
+/// screen, no clipboard, no notification). The compositor has no screenshot
 /// command of its own yet, so the scope is checked here and not enforced.
 fn screenshot(conn: &mut Conn, file: Option<&str>, json_out: bool) -> Result<i32, String> {
     conn.call("can", json!({"scope": "capture"}))
@@ -207,12 +207,13 @@ fn screenshot(conn: &mut Conn, file: Option<&str>, json_out: bool) -> Result<i32
             std::path::PathBuf::from(dir).join(format!("cctl-screenshot-{stamp}.png"))
         }
     };
-    let status = Command::new("grim")
+    let status = Command::new("desk-screenshot")
+        .args(["screen", "--no-copy", "--no-notify", "--file"])
         .arg(&path)
         .status()
-        .map_err(|e| format!("cannot run grim: {e}"))?;
+        .map_err(|e| format!("cannot run desk-screenshot: {e}"))?;
     if !status.success() {
-        return Err("grim failed".into());
+        return Err("desk-screenshot failed".into());
     }
     if json_out {
         println!("{}", json!({"path": path}));

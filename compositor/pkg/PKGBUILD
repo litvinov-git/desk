@@ -1,7 +1,7 @@
 # Local package: builds the checkout this file lives in (no download), so
 # `makepkg -fsi` in this directory is the whole update.
 pkgname=compositor
-pkgver=0.1.0.r14.gb7a338f
+pkgver=0.1.0.r97.geff25db
 pkgrel=1
 pkgdesc='Minimal dwl-like Smithay compositor with named workspaces'
 arch=(x86_64)
@@ -9,7 +9,7 @@ url='https://github.com/litvinov-git/desk'
 license=(unknown)
 depends=(libdrm libinput libxkbcommon lua mesa seatd systemd-libs)
 optdepends=('desk-lock: the lock screen (without it the screen cannot be locked)'
-            'desk-screenshot: screenshots')
+            'desk-screenshot: screenshots (also what `cctl screenshot` runs)')
 makedepends=(cargo git)
 options=(!lto !debug)
 
@@ -22,12 +22,13 @@ pkgver() {
 
 build() {
     cd "$startdir/../.."
-    cargo build --release --locked -p compositor
+    cargo build --release --locked -p compositor -p cctl
 }
 
 package() {
     local root="$startdir/../.."
     install -Dm755 "$root/target/release/compositor" "$pkgdir/usr/bin/compositor"
+    install -Dm755 "$root/target/release/cctl" "$pkgdir/usr/bin/cctl"
     install -Dm755 "$root/compositor/resources/compositor-session" "$pkgdir/usr/bin/compositor-session"
     install -Dm644 "$root/compositor/resources/compositor.desktop" \
         "$pkgdir/usr/share/wayland-sessions/compositor.desktop"
