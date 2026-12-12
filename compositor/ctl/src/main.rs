@@ -5,6 +5,7 @@ mod allow;
 mod conn;
 mod grammar;
 mod keys;
+mod pointer;
 
 use std::process::{Command, ExitCode};
 
@@ -18,6 +19,8 @@ const USAGE: &str = "usage: cctl [--json] <command>
  workspaces  show NAME | move-to NAME | layout (toggle monocle) | split
  windows     focus ID | close ID | move ID WORKSPACE
  input       key CHORD... (e.g. ctrl+shift+t) | type TEXT
+ pointer     pointer [in ID] X Y | click [in ID] X Y [right|middle] [double|triple]
+             scroll [in ID] X Y DOWN [RIGHT] | drag [in ID] X Y X Y... [right|middle]
  other       spawn PROGRAM [ARGS...] | screenshot [FILE] | lock | can SCOPE
  grants      allow RING [KEYWORDS]: COMMAND... | grant RING [KEYWORDS] NAME|pid N | revoke [ID]
  raw         raw CMD [JSON-OBJECT]";
@@ -164,6 +167,10 @@ fn run(conn: &mut Conn, args: &[String], json_out: bool) -> Result<i32, String> 
                 let chord = if shift { vec![42, key] } else { vec![key] };
                 call(conn, "key", json!({"keys": chord}))?;
             }
+        }
+        "pointer" | "click" | "scroll" | "drag" => {
+            let (cmd, fields) = pointer::request(&args[0], rest)?;
+            call(conn, cmd, fields)?;
         }
         "screenshot" => return screenshot(conn, rest.first().map(String::as_str), json_out),
         "allow" => return allow::allow(conn, rest),

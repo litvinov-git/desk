@@ -32,7 +32,7 @@ const MAX_COMMAND: usize = 16 * 1024;
 struct WindowId(u64);
 static NEXT_WINDOW: AtomicU64 = AtomicU64::new(1);
 
-fn window_id(window: &Window) -> u64 {
+pub(super) fn window_id(window: &Window) -> u64 {
     window
         .user_data()
         .get_or_insert_threadsafe(|| WindowId(NEXT_WINDOW.fetch_add(1, Ordering::Relaxed)))
@@ -40,7 +40,7 @@ fn window_id(window: &Window) -> u64 {
 }
 
 /// Who is asking, as far as the grants are concerned.
-struct Caller {
+pub(super) struct Caller {
     grant: u64,
     scopes: Vec<Scope>,
     expires: Option<Instant>,
@@ -68,7 +68,12 @@ impl State {
     }
 
     /// The caller, if it may use `scope` now.
-    fn ipc_need(&mut self, client: u64, id: u64, scope: Option<Scope>) -> Result<Caller, Reply> {
+    pub(super) fn ipc_need(
+        &mut self,
+        client: u64,
+        id: u64,
+        scope: Option<Scope>,
+    ) -> Result<Caller, Reply> {
         if !self.ipc.grants.enabled {
             return Err(denied(id, "grants are off on this machine"));
         }
@@ -130,6 +135,26 @@ impl State {
             }
             C::Spawn { argv } => self.ipc_spawn(client, id, argv),
             C::Key { keys } => self.ipc_key(client, id, keys),
+            C::PointerMove { x, y, window } => self.ipc_pointer_move(client, id, (x, y), window),
+            C::Click {
+                x,
+                y,
+                button,
+                count,
+                window,
+            } => self.ipc_click(client, id, (x, y), button, count, window),
+            C::Scroll {
+                x,
+                y,
+                dx,
+                dy,
+                window,
+            } => self.ipc_scroll(client, id, (x, y), (dx, dy), window),
+            C::Drag {
+                points,
+                button,
+                window,
+            } => return self.ipc_drag(client, id, points, button, window),
             // The rest are answered by `commands`.
             _ => Reply::err(id, ErrorCode::Failed, "not a control command"),
         };
@@ -442,6 +467,9 @@ impl State {
                 ErrorCode::BadArguments,
                 "1 to 16 evdev key codes, 1 to 247",
             );
+        }
+        if let Err(reply) = self.ipc_spend(id, 1) {
+            return reply;
         }
         let keyboard = self.keyboard.clone();
         let order = keys

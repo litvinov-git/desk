@@ -120,8 +120,9 @@ build `cctl` and run it from the repository root; `wev` must be installed:
     python3 -I compositor/compositor/tests/ipc_grants.py
 
 It checks denial without a grant, scopes, `grant`, `delegate`, `revoke`,
-expiry, `descendants`, `cctl allow`, `windows`, keys reaching a `wev` window and
-closing it. `cctl` finds the nested socket through `COMPOSITOR_SOCKET`; never
+expiry, `descendants`, `cctl allow`, `windows`, keys and pointer events (clicks,
+scrolls, drags and what stops them) reaching a `wev` window and closing it.
+Keep the host pointer off the nested window meanwhile: moving it stops a drag. `cctl` finds the nested socket through `COMPOSITOR_SOCKET`; never
 point it at the real session in tests.
 
 `ipc_live.py` finds the socket in `$XDG_RUNTIME_DIR` (`compositor-wayland-N.sock`), so

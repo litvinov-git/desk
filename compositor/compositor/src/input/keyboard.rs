@@ -29,6 +29,9 @@ impl State {
     pub fn on_key(&mut self, code: Keycode, key_state: KeyState, time: InputTime) {
         let keyboard = self.keyboard.clone();
         let pressed = key_state == KeyState::Pressed;
+        if pressed {
+            self.cancel_drag("the user pressed a key");
+        }
         // A client such as a VM or remote desktop may ask to get our shortcuts.
         let inhibited = keyboard.current_focus().is_some_and(|surface| {
             self.seat
@@ -193,6 +196,7 @@ impl State {
 
     /// Ends whatever was going on, so none of it carries on behind a lock.
     pub fn release_for_lock(&mut self) {
+        self.cancel_drag("the session is locking or a prompt is opening");
         self.stop_repeat();
         self.input.super_tap = None;
         self.input.drag = None;
@@ -221,7 +225,7 @@ impl State {
     }
 
     /// A click or scroll while Super is down is not a tap.
-    pub(super) fn cancel_super_tap(&mut self) {
+    pub(crate) fn cancel_super_tap(&mut self) {
         self.input.super_tap = None;
     }
 }

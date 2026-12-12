@@ -38,6 +38,8 @@ pub struct InputState {
     super_tap: Option<Keycode>,
     /// Split resize with Super + right button: window and last position.
     pub drag: Option<(Window, Point<f64, Logical>)>,
+    /// Mouse buttons the user is holding down.
+    pub buttons: HashSet<u32>,
     /// Where a client that locked the pointer wants it to reappear.
     pub cursor_hint: Option<Point<f64, Logical>>,
 }
@@ -64,6 +66,7 @@ impl InputState {
             repeat: None,
             super_tap: None,
             drag: None,
+            buttons: HashSet::new(),
             cursor_hint: None,
         }
     }

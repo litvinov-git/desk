@@ -5,6 +5,7 @@ use smithay::{
         AbsolutePositionEvent, Axis as ScrollAxis, AxisSource, ButtonState, Event, InputBackend,
         PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
     },
+    desktop::Window,
     input::pointer::{AxisFrame, ButtonEvent, RelativeMotionEvent},
     utils::{Logical, Point, SERIAL_COUNTER},
     wayland::{
@@ -20,6 +21,7 @@ const BTN_RIGHT: u32 = 0x111;
 
 impl State {
     pub(super) fn on_relative_motion<B: InputBackend>(&mut self, event: B::PointerMotionEvent) {
+        self.cancel_drag("the user moved the mouse");
         self.pointer_used();
         let pointer = self.pointer.clone();
         let from = pointer.current_location();
@@ -80,6 +82,7 @@ impl State {
         &mut self,
         event: B::PointerMotionAbsoluteEvent,
     ) {
+        self.cancel_drag("the user moved the mouse");
         self.pointer_used();
         let Some(bounds) = self
             .outputs
@@ -113,7 +116,7 @@ impl State {
             .into()
     }
 
-    fn on_motion(&mut self, location: Point<f64, Logical>) {
+    pub(crate) fn on_motion(&mut self, location: Point<f64, Logical>) {
         if let Some((window, last)) = self.input.drag.clone() {
             let delta = (location - last).to_i32_round::<i32>();
             if delta.x != 0 || delta.y != 0 {
@@ -159,37 +162,30 @@ impl State {
     }
 
     pub(super) fn on_button<B: InputBackend>(&mut self, event: B::PointerButtonEvent) {
+        self.cancel_drag("the user clicked");
         self.pointer_used();
         let pointer = self.pointer.clone();
         let button = event.button_code();
         let pressed = event.state() == ButtonState::Pressed;
         let location = pointer.current_location();
         self.cancel_super_tap();
+        if pressed {
+            self.input.buttons.insert(button);
+        } else {
+            self.input.buttons.remove(&button);
+        }
 
         if !pressed && button == BTN_RIGHT && self.input.drag.take().is_some() {
             return;
         }
         if pressed
             && !pointer.is_grabbed()
-            && let Some(hit) = self.hit(location)
+            && let Some(window) = self.click_focus(location)
+            && button == BTN_RIGHT
+            && self.keyboard.modifier_state().logo
         {
-            match hit.target {
-                Target::Window(window) => {
-                    self.focus_window(&window);
-                    if button == BTN_RIGHT && self.keyboard.modifier_state().logo {
-                        self.input.drag = Some((window, location));
-                        return;
-                    }
-                }
-                Target::Layer(layer) => {
-                    let interactivity = layer.cached_state().keyboard_interactivity;
-                    if interactivity != KeyboardInteractivity::None {
-                        self.layer_focus = Some(layer.wl_surface().clone());
-                        self.refresh_focus();
-                    }
-                }
-                Target::Modal => {}
-            }
+            self.input.drag = Some((window, location));
+            return;
         }
 
         pointer.button(
@@ -204,7 +200,27 @@ impl State {
         pointer.frame(self);
     }
 
+    /// What a press gives the keyboard to; the window it landed on.
+    pub(crate) fn click_focus(&mut self, location: Point<f64, Logical>) -> Option<Window> {
+        match self.hit(location)?.target {
+            Target::Window(window) => {
+                self.focus_window(&window);
+                Some(window)
+            }
+            Target::Layer(layer) => {
+                let interactivity = layer.cached_state().keyboard_interactivity;
+                if interactivity != KeyboardInteractivity::None {
+                    self.layer_focus = Some(layer.wl_surface().clone());
+                    self.refresh_focus();
+                }
+                None
+            }
+            Target::Modal => None,
+        }
+    }
+
     pub(super) fn on_axis<B: InputBackend>(&mut self, event: B::PointerAxisEvent) {
+        self.cancel_drag("the user scrolled");
         self.pointer_used();
         let pointer = self.pointer.clone();
         self.cancel_super_tap();

@@ -104,7 +104,11 @@ impl State {
             | Command::CloseWindow { .. }
             | Command::MoveWindow { .. }
             | Command::Spawn { .. }
-            | Command::Key { .. } => {
+            | Command::Key { .. }
+            | Command::PointerMove { .. }
+            | Command::Click { .. }
+            | Command::Scroll { .. }
+            | Command::Drag { .. } => {
                 return self.ipc_control(
                     client,
                     Request {

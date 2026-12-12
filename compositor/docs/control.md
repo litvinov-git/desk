@@ -314,12 +314,26 @@ Tests: unit tests in those files, `protocol/tests/wire.rs`, and
   grants are off and everything privileged is denied.
 - **Commands built:** `grants` (safe tier), `grant`, `delegate`, `revoke`, `can`,
   `windows` (inspect), `focus-window`, `close-window`, `move-window` (windows),
-  `spawn` (spawn; argv, never a shell line), `key` (input). All are refused
+  `spawn` (spawn; argv, never a shell line), `key`, `pointer-move`, `click`,
+  `scroll`, `drag` (input). All are refused
   while the session is locked, except `grants` and `revoke`.
 - **`key` goes to the focused window only**, with evdev codes, and never
   through the compositor's bindings, so injected keys cannot quit or lock.
-  It is refused while the prompt is up. Pointer input and rate limiting are
-  not built. `cctl type` assumes a US layout.
+  It is refused while the prompt is up. `cctl type` assumes a US layout.
+- **Pointer** (`compositor/src/ipc/pointer.rs`): events go to clients the way a
+  mouse's do (focus follows, a press focuses, popup menus work) but skip the
+  compositor's button bindings, so Super + right button does nothing special.
+  Coordinates are global, or relative to a window's content (`window`), where
+  the point must be on that window and uncovered.
+  All are refused while locked, while the prompt is up, while the user holds a
+  mouse button, while a program has locked or confined the pointer, and while a
+  drag runs. `drag` is paced (8 px every 8 ms, at most 4000 steps) because
+  toolkits merge motion that arrives at once, and its reply comes when the
+  button is up. Any physical key press, motion, button or wheel, a lock, a
+  prompt, the grant ending, the window leaving the screen or the requester
+  disconnecting stops it and releases the button.
+- **Rate limit:** one token bucket over all injected input, 2000 requests at
+  once and 200 more each second; a click costs its count, a drag one.
 - **`screenshot` is not a compositor command.** `cctl screenshot` asks `can
   capture` and then runs `desk-screenshot screen` (no clipboard, no
   notification). The scope is therefore checked, not enforced: any process can

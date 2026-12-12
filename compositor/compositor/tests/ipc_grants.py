@@ -47,7 +47,9 @@ def cctl(*args, env=None):
 c = C()
 check("grants is open and empty", c.call("grants")["ok"] == [])
 for cmd, kw in [("windows", {}), ("can", {"scope": "inspect"}), ("spawn", {"argv": ["true"]}), ("key", {"keys": [30]}),
-                ("focus-window", {"window": 1})]:
+                ("focus-window", {"window": 1}),
+                ("pointer-move", {"x": 1, "y": 1}), ("click", {"x": 1, "y": 1}), ("scroll", {"x": 1, "y": 1, "dy": 1}),
+                ("drag", {"points": [[1, 1], [2, 2]]})]:
     check("denied without a grant: " + cmd, code(c.call(cmd, **kw)) == "denied")
 
 # A grant for this process.
@@ -111,6 +113,47 @@ r = subprocess.run([CCTL, "allow", "control:", "sh", "-c", script], capture_outp
 print(r.stdout, r.stderr)
 check("allow control ran the script", r.returncode == 0, r)
 check("the window is listed", "wev" in r.stdout)
+# The pointer: what a window receives, the checks, and drags.
+r = c.call("grant", scopes=["inspect", "input"], pid=os.getpid()); check("grant for the pointer", "ok" in r, r)
+win = [w for w in c.call("windows")["ok"] if w["app_id"] == "wev"][0]
+wid, g = win["id"], win["geometry"]
+check("click in the window", "ok" in c.call("click", x=100, y=100, window=wid))
+check("double right click", "ok" in c.call("click", x=110, y=110, window=wid, button="right", count=2))
+check("click by global point", "ok" in c.call("click", x=g["x"] + 120, y=g["y"] + 120, button="middle"))
+check("scroll", "ok" in c.call("scroll", x=100, y=100, dy=2, window=wid))
+check("pointer-move", "ok" in c.call("pointer-move", x=130, y=140, window=wid))
+check("outside the window", code(c.call("click", x=g["w"], y=0, window=wid)) == "bad-arguments")
+check("off every monitor", code(c.call("pointer-move", x=-5, y=-5)) == "bad-arguments")
+check("no such window", code(c.call("click", x=1, y=1, window=999)) == "not-found")
+check("too many clicks", code(c.call("click", x=1, y=1, count=9)) == "bad-arguments")
+check("a one point drag", code(c.call("drag", points=[[1, 1]])) == "bad-arguments")
+check("an endless drag", code(c.call("drag", points=[[0, 0], [300, 0]] * 200, window=wid)) == "bad-arguments")
+square = [[200, 200], [300, 200], [300, 300], [200, 300], [200, 200]]
+start = time.time()
+r = c.call("drag", points=square, window=wid); took = time.time() - start
+check("drag a square", "ok" in r, r)
+check("the drag is paced", took > 0.3, took)
+
+def send(conn, cmd, **kw):
+    conn.n += 1
+    conn.s.sendall((json.dumps({"id": conn.n, "cmd": cmd, **kw}) + "\n").encode())
+
+long = [[10, 10], [400, 10]] * 10
+other, third = C(), C()
+third.call("grants")
+send(other, "drag", points=long, window=wid)
+time.sleep(0.2)
+check("one drag at a time", code(c.call("click", x=5, y=5, window=wid)) == "failed")
+other.s.close()  # the button must come up although nobody waits
+time.sleep(0.2)
+check("free again when the requester left", "ok" in c.call("click", x=5, y=5, window=wid))
+other = C()
+send(other, "drag", points=long, window=wid)
+time.sleep(0.2)
+c.call("revoke")
+reply = other.s.recv(65536)
+check("revoking stops a drag", b"the grant ended" in reply, reply)
+
 # Close it through the grant, then check nothing is left of the grant.
 r = subprocess.run([CCTL, "allow", "interact", "30m:", "sh", "-c",
                     f'id=$({CCTL} --json windows | python3 -c "import json,sys; print([w for w in json.load(sys.stdin) if w[\'app_id\']==\'wev\'][0][\'id\'])"); {CCTL} close $id'],
@@ -118,6 +161,11 @@ r = subprocess.run([CCTL, "allow", "interact", "30m:", "sh", "-c",
 check("close the window", r.returncode == 0, r)
 time.sleep(1.5)  # wev writes its log when it exits
 text = open(log).read() if os.path.exists(log) else ""
+buttons = re.findall(r"button: (\d+).*?state: (\d)", text)
+check("every press was released", buttons.count(("272", "1")) == buttons.count(("272", "0")) == 5, buttons)
+check("the other buttons", buttons.count(("273", "1")) == 2 and buttons.count(("274", "1")) == 1, buttons)
+check("the wheel", "vertical" in text and re.search(r"value: 30\.0", text))
+check("the drag went the whole way", len(re.findall(r"motion: ", text)) > 60 and "x, y: 300.000000, 300.000000" in text)
 check("keys reached the focused window", "key: " in text and (re.search(r"sym: a\s", text) and re.search(r"sym: H\s", text)), text[-300:])
 
 time.sleep(1)

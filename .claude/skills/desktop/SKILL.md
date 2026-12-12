@@ -29,9 +29,21 @@ safe commands still work: `workspaces`, `monitors`, `focused`, `locked`,
     cctl focus ID | close ID | move ID WORKSPACE
     cctl key ctrl+l return             # chords, pressed in order; to the focused window only
     cctl type "text"                   # US layout assumed
+    cctl pointer X Y                   # move the pointer (input scope, as the next three)
+    cctl click X Y [right|middle] [double|triple]
+    cctl scroll X Y DOWN [RIGHT]       # wheel notches; negative is up or left
+    cctl drag X Y X Y ... [right|middle]   # press at the first point, release at the last: draws
     cctl spawn PROGRAM ARGS...         # no shell: use `sh -c` yourself if you need one
     cctl screenshot [FILE]             # whole screen via desk-screenshot; prints the PNG path; read it with the Read tool
     cctl lock                          # locks the screen (nothing can unlock it from here)
+
+The pointer commands exist only once a compositor (and `cctl`) that has them is
+installed and the session restarted; an older one answers `unknown-command`. If so,
+say that; there is no other way to point. Coordinates are a screenshot's pixels
+(one monitor), or with `in ID` after the verb (`cctl click in 7 100 200`) relative
+to that window, which is safer: it is refused if the window is not on screen or
+something covers the point. A drag stops, with an error, as soon as the user
+touches the keyboard or mouse; take a screenshot before trying again.
 
 Window ids come from `cctl windows` and stay valid while the window lives. Look
 before you act: `windows`, then act on an id, then `windows` again or take a
@@ -47,7 +59,8 @@ right window first and check.
   not make).
 - Ask the user to start you under a grant: `cctl allow control: claude` (rings:
   `observe` = inspect, `interact` = inspect, windows, input, `control` = all;
-  a duration such as `30m:` limits it). A runtime grant puts up a password
+  a duration such as `30m:` limits it). That starts a new process; for a session
+  that is already running it is `cctl grant control 30m claude`. A runtime grant puts up a password
   prompt that only the user answers (an installed compositor older than the
   prompt refuses with "not built yet"). Do not try to obtain a grant yourself,
   and do not run `cctl allow` or `cctl grant` to make a prompt appear unless

@@ -6,6 +6,7 @@ mod commands;
 mod control;
 mod grants;
 mod outbox;
+mod pointer;
 mod prompt;
 mod snapshot;
 mod socket;
@@ -59,6 +60,10 @@ pub struct Ipc {
     prompt: Option<prompt::Prompting>,
     /// When a prompt was last refused.
     prompt_refused: Option<Instant>,
+    /// The injected drag under way.
+    drag: Option<pointer::Drag>,
+    /// How much injected input is still allowed.
+    budget: pointer::Budget,
 }
 
 impl Ipc {
@@ -318,6 +323,7 @@ impl State {
             self.ipc.snapshot = None;
         }
         self.ipc_prompt_client_gone(id);
+        self.ipc_drag_client_gone(id);
         Some(client.token)
     }
 

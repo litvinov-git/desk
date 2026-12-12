@@ -11,6 +11,20 @@ pub enum Direction {
     Down,
 }
 
+/// A mouse button, for `click` and `drag`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Button {
+    #[default]
+    Left,
+    Right,
+    Middle,
+}
+
+fn once() -> u8 {
+    1
+}
+
 /// What `run` does: the key actions that act on the session and cannot end it.
 /// There is no spawning of arbitrary commands here, on purpose.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,11 +141,54 @@ pub enum Command {
     Key {
         keys: Vec<u32>,
     },
+    /// Needs `input`, as the other pointer commands. Moves the pointer. `x` and
+    /// `y` are global coordinates (a screenshot's pixels on a single monitor),
+    /// or, with `window`, relative to that window's content; then the point must
+    /// be on that window and nothing may cover it. The compositor's own pointer
+    /// bindings never see any of these.
+    PointerMove {
+        x: i32,
+        y: i32,
+        #[serde(default)]
+        window: Option<u64>,
+    },
+    /// Moves there and clicks, `count` times (1 to 3).
+    Click {
+        x: i32,
+        y: i32,
+        #[serde(default)]
+        button: Button,
+        #[serde(default = "once")]
+        count: u8,
+        #[serde(default)]
+        window: Option<u64>,
+    },
+    /// Moves there and turns the wheel by whole notches; positive `dy` is down.
+    Scroll {
+        x: i32,
+        y: i32,
+        #[serde(default)]
+        dx: i32,
+        #[serde(default)]
+        dy: i32,
+        #[serde(default)]
+        window: Option<u64>,
+    },
+    /// Presses at the first point, goes through the others in straight lines and
+    /// releases at the last. Takes time; the reply comes when the button is up.
+    /// The user touching the keyboard or mouse stops it.
+    Drag {
+        points: Vec<[i32; 2]>,
+        #[serde(default)]
+        button: Button,
+        #[serde(default)]
+        window: Option<u64>,
+    },
 }
 
 impl Command {
     /// Every `cmd` value, to tell an unknown command from bad arguments.
-    pub(crate) const NAMES: [&str; 22] = [
+    pub(crate) const NAMES: [&str; 26] = [
         "hello",
         "monitors",
         "workspaces",
@@ -154,6 +211,10 @@ impl Command {
         "move-window",
         "spawn",
         "key",
+        "pointer-move",
+        "click",
+        "scroll",
+        "drag",
     ];
 }
 

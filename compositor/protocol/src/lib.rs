@@ -14,7 +14,7 @@ mod prompt;
 mod reply;
 mod types;
 
-pub use command::{Action, Command, Direction, Request};
+pub use command::{Action, Button, Command, Direction, Request};
 pub use event::{Event, EventKind, Switch};
 pub use grant::{Geometry, GrantInfo, Ring, Scope, WindowInfo};
 pub use line::{Line, Lines, MAX_LINE};
