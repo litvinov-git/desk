@@ -2,7 +2,7 @@
 
 A list or a grid of items with the highlight model built in. The page gives the item count and draws one item; it gets back
 the position of the item that was picked (Enter on the highlight, or a click). The highlight, the moves, the scrolling to the
-highlight and the pointer taking it are `Prompt`'s (`docs/deskkit/prompt.md`), so every list and grid of every app behaves
+highlight and the pointer taking it are `Prompt`'s (`deskkit/ui/docs/prompt.md`), so every list and grid of every app behaves
 the same. A pick asks for another frame (the page usually closes a search after it: `Prompt::close_after_play`).
 
 - `list(ui, prompt, focused, pointed, len, size, row) -> Option<usize>`: rows of text `size`; `row(ui, i, lit)` draws row

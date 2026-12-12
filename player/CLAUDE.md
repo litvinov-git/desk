@@ -13,7 +13,7 @@ crate that uses the core. Shared with the other desktop apps, in `deskkit/ui` (p
 model `prompt`, `routing` (what a key event asks for), widgets, `items` (a list or a grid with the highlight built in), the
 grid tiles, `image`, the cover page, the playbar, layout); `deskkit/gallery` shows them on fake data (navigated with the
 player's keys, a theme tweak panel, headless screenshots). A change to a `deskkit` module is a change to every app, so check
-the compositor's lock screen too when it affects the look. Paths in this file and in the docs are relative to the repository
+the lock screen (`lock/`) and the hub (`hub/`) too when it affects the look. Paths in this file and in the docs are relative to the repository
 root unless they start with a crate directory name; `<crate>/docs/` is that crate's docs, `docs/architecture.html` and the
 other `*.md` files here are the player's.
 

@@ -11,7 +11,7 @@ cargo run --release -p gallery -- --list       # the specimens
 
 ## The window and its keys (`main.rs`)
 Two regions, the **sidebar** (the specimens as a list) and the **page** (the specimen shown). The keys are the desktop's
-`Keymap` (`deskkit/ui/docs/keys.md`), the same as in the player, and so is the routing of a key (`deskkit::routing`, `docs/deskkit/routing.md`; `Gallery::on_event` applies it):
+`Keymap` (`deskkit/ui/docs/keys.md`), the same as in the player, and so is the routing of a key (`deskkit::routing`, `deskkit/ui/docs/routing.md`; `Gallery::on_event` applies it):
 - motion keys (`i j k l`) and the arrows move the highlight of the focused region; Enter picks (the sidebar) or plays;
 - Shift + a motion key moves the focus to the neighbour region; the pointer moving over a region takes it;
 - `f` searches the focused list or grid, `s` opens its sort list (sidebar: alphabetical / original / invert; album grid:

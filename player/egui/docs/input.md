@@ -1,7 +1,7 @@
 # `player/egui/src/input.rs`
 
 What the keyboard and the pointer do. The methods are `impl App` blocks, working on the fields `App` shares with the crate.
-`deskkit::input` (`docs/deskkit/input.md`) says which key was pressed; this says what it means given what is open and
+`deskkit::input` (`deskkit/ui/docs/input.md`) says which key was pressed; this says what it means given what is open and
 focused.
 
 - Tab is dropped by `deskkit::input::drop_tab` before egui turns it into keyboard-focus navigation between widgets; `movement` and `arrow` are `deskkit::input`'s too.
@@ -14,7 +14,7 @@ focused.
 - `playback` (next, previous, seek, Space), `movement` (what counts as a move).
 
 ## Key routing (`on_event`)
-`deskkit::routing::command` (`docs/deskkit/routing.md`) says what a key asks for; the list below is what the player does with it. In this order, first match wins:
+`deskkit::routing::command` (`deskkit/ui/docs/routing.md`) says what a key asks for; the list below is what the player does with it. In this order, first match wins:
 1. The keybinds pane is open: the help key and Esc close it; otherwise only `playback`.
 2. Options are open: a playback key they have no use for (`Options::takes`) plays; anything else goes to
    `Options::handle`, and a chosen action runs. While a playlist is being named, everything goes to the options.

@@ -26,6 +26,6 @@ It implements `eframe::App`. What the keyboard and the pointer do is in
 7. Carry out a chosen option (`run_option`); if a page answered an options request, open the options pane.
 
 ## Layout (`pages`)
-- Split view with a song: Now playing (or a pane) in a panel sized and placed by `deskkit::layout::side_panel` (`docs/deskkit/layout.md`), the
+- Split view with a song: Now playing (or a pane) in a panel sized and placed by `deskkit::layout::side_panel` (`deskkit/ui/docs/layout.md`), the
   albums in the central panel. `App::regions` records where the two pages were drawn; `focus_under_pointer` focuses the page the pointer moves over (config `mouse_focus`).
 - Otherwise one thing fills the window: the pane, Now playing (single view) or the albums.

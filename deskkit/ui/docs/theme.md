@@ -16,4 +16,4 @@ restyle live).
   `metrics(ctx)` reads them.
 - `install(ctx, theme)` sets the fonts and calls `apply`; `apply(ctx, theme)` alone restyles a running app (colours,
   shape, metrics; not the fonts).
-- A theme file (`file.rs`, `docs/deskkit/file.md`) and the gallery's tweak panel feed `apply`.
+- A theme file (`file.rs`, `deskkit/ui/docs/file.md`) and the gallery's tweak panel feed `apply`.

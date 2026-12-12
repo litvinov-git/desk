@@ -11,7 +11,7 @@ The guide underlines the last sort used (and Invert, if inverted since); before 
 - The album name and artist as a centred heading (`heading`), then the search field or the sort list (only while open), then the rows.
 - The artist and the rows use `text_size`: the same size as the text under the albums' covers (times `now_playing_scale`).
   The album title is bigger (`heading`).
-- The rows are `items::list` (`docs/deskkit/items.md`; FastFrame `VirtualList`, fixed row height, only the rows in view are drawn), which gives back the song that was picked (Enter or a click: play it, close a search). `numbered_row` draws one: number, title,
+- The rows are `items::list` (`deskkit/ui/docs/items.md`; FastFrame `VirtualList`, fixed row height, only the rows in view are drawn), which gives back the song that was picked (Enter or a click: play it, close a search). `numbered_row` draws one: number, title,
   monospace duration, its own fill for the playing song and the hover fill for the highlight.
 - A search shows the fuzzy matches (title, artist, album), best first, with their queue numbers. Enter plays the highlighted
   one (`Cmd::PlayPos`) and closes the search.

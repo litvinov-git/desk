@@ -20,4 +20,4 @@ The pieces that look and behave alike wherever they appear. Use these rather tha
 - `capitalized(label)`: a capital first letter. `paint_text(ui, rect, text, size, color)`: one line, centred vertically,
   cut with "…".
 - Sizes that were constants (the guide's line height and gap, a row's height as a multiple of its text) are the theme's
-  `Metrics` (`docs/deskkit/theme.md`), so they can be tuned live.
+  `Metrics` (`deskkit/ui/docs/theme.md`), so they can be tuned live.

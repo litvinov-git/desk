@@ -25,9 +25,9 @@ The look is mostly settled; what is left is making it consistent and fixing smal
   closed an external bridge (`mpd-mpris`) would be needed, and would clash with this one.
 - [ ] A config option (`mpris = false`) to turn it off.
 
-## Alongside: deskkit (shared library for the desktop's apps; the hub is the next app)
+## Alongside: deskkit (shared library for the desktop's apps; the hub has a first draft in `hub/`, built on `deskkit/ui/src/hub.rs`)
 `deskkit/ui` (keybinds, theme, theme file with live reload, key matching, widgets);
-`deskkit/gallery` drafts widgets on fake data (`docs/gallery/overview.md`).
+`deskkit/gallery` drafts widgets on fake data (`deskkit/gallery/docs/overview.md`).
 - [x] Theme with `Metrics`, a TOML theme file reloaded live, the gallery with a tweak panel and headless screenshots.
 - [x] Key matching and the key guide, list rows and inline field moved out of mpdgrid.
 - [ ] **Type-scale roles** (the "one type scale" item above, done in deskkit): replace the sizes computed by hand in

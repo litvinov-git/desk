@@ -10,7 +10,7 @@ letter, typed or clicked (`a`, `t`, `y`, `n`, `r`; `i` inverts), and closes the 
 ## `show(ui, state, focused, env, covers, backend)`
 1. The search field and the sort list, drawn above the grid only while open (`Prompt::controls`).
 2. The list: every album in the sort order, or, with a search, the fuzzy matches best first.
-3. `items::grid` (`docs/deskkit/items.md`) with `grid::Opts::default()` (`docs/deskkit/grid.md`: columns from 180 pt, the covers
+3. `items::grid` (`deskkit/ui/docs/items.md`) with `grid::Opts::default()` (`deskkit/ui/docs/grid.md`: columns from 180 pt, the covers
    stretched to fill the row less `SPARE`) draws the tiles and gives back the album that was picked, by Enter on the highlight or
    a click. A pick plays it (`Cmd::PlayAlbum`) and closes a search.
 4. The options request, if any, is answered here (after the grid): the highlighted album when the grid has the keyboard, else
