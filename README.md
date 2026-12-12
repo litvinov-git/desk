@@ -5,12 +5,14 @@ not depend on a particular system. One repository and one Cargo workspace; each 
 
 | Directory | What it is |
 |---|---|
-| `compositor/` | A minimal Smithay compositor in the spirit of dwl: named workspaces, dwindle and monocle layouts, a built-in lock screen, an IPC socket. Crates `compositor` and `protocol` (the IPC wire format). |
+| `compositor/` | A minimal Smithay compositor in the spirit of dwl: named workspaces, dwindle and monocle layouts, the hub toggle on Super, an IPC socket with grants. Crates `compositor`, `protocol` (the IPC wire format) and `ctl` (`cctl`, the command line client). |
 | `player/` | `mpdgrid`, an album-focused MPD frontend (egui). Crates `core` (no toolkit) and `egui`. |
+| `hub/` | `hub`: the launcher daemon on a background layer surface (app search with icons, clock, CPU, RAM and battery). First draft. |
+| `lock/` | `desk-lock`: the lock screen, an ext-session-lock client with PAM unlocking. |
+| `screenshot/` | `desk-screenshot`: region, screen and window screenshots to a file and the clipboard. |
 | `deskkit/` | The shared UI kit (theme, keybinds, focus, lists, grids, widgets) in `ui/`, a widget `gallery/` with headless screenshots, and `mockup/`, the browser drafting kit that mirrors the gallery. |
 
-Planned: a hub (launcher and portal), `compositorctl`, a screenshot tool with region selection, sound and network panels, a
-file manager. Each becomes a new top-level directory, or goes beside the project it belongs to.
+Planned: the hub grown out of its first draft, the grants' password prompt, sound and network panels, a file manager. Each becomes a new top-level directory, or goes beside the project it belongs to.
 
 ## Working on it
 
@@ -19,7 +21,7 @@ just check                  # fmt, clippy -D warnings, tests, rustdoc for the wh
 just compositor::nested     # the compositor in a window inside the running session
 just player::build          # target/release/mpdgrid
 just deskkit::gallery       # the widgets on fake data; just deskkit::mockup drafts new ones in the browser
-just install                # build the compositor and player packages and install them with pacman (asks for sudo)
+just install                # build all the packages (compositor with `cctl`, player, lock, screenshot, hub) and install them with pacman (asks for sudo)
 ```
 
 Needs a recent Rust toolchain, `just`, and for the packages `makepkg`/`pacman` (Arch). Builds are capped and niced so the
