@@ -94,6 +94,7 @@ impl SessionLockHandler for State {
             // Dropping the locker tells the newcomer that it failed.
             return;
         }
+        self.cancel_prompt("the screen was locked");
         self.end_popup_grab();
         self.release_for_lock();
         self.lock.owner = Some(locker.ext_session_lock().clone());
@@ -126,6 +127,7 @@ impl State {
     /// Locks the screen: starts the lock client, which asks for the lock itself. Nothing happens if a living client
     /// holds the lock or one is starting. A dead client's lock is taken over by the new one.
     pub fn lock_screen(&mut self) {
+        self.cancel_prompt("the screen was locked");
         if self.lock.has_live_owner() || self.lock_client_running() {
             return;
         }

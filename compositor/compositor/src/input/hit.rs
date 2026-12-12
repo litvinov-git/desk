@@ -12,7 +12,8 @@ use crate::{state::State, wm::arrange::Placed};
 pub enum Target {
     Window(Window),
     Layer(LayerSurface),
-    Lock,
+    /// The lock screen or the password prompt: nothing else can be reached.
+    Modal,
 }
 
 pub struct Hit {
@@ -31,8 +32,16 @@ impl State {
         if self.lock.is_locked() {
             let surface = self.lock.surface(output)?.wl_surface().clone();
             return Some(Hit {
-                target: Target::Lock,
+                target: Target::Modal,
                 surface: Some((surface, screen)),
+            });
+        }
+        if self.prompting() {
+            let (on, prompt) = self.prompt_surface()?;
+            let at = layer_map_for_output(output).layer_geometry(&prompt)?.loc;
+            return (on == monitor).then(|| Hit {
+                target: Target::Modal,
+                surface: Some((prompt.wl_surface().clone(), screen + at.to_f64())),
             });
         }
 

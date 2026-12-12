@@ -11,7 +11,7 @@ in `config.rs`, found in `PATH`) with the compositor's environment. The client t
 1. binds `ext_session_lock_manager_v1`, sends `lock`, and waits for `locked` or `finished`;
 2. creates a lock surface for every monitor (also for monitors that appear later) and paints them with shared memory
    buffers (no GPU, no EGL);
-3. takes the keyboard (key repeat included), feeds the keys to `Prompt`, and on Return checks the password with PAM on a
+3. takes the keyboard (key repeat included), feeds the keys to `authkit::Entry`, and on Return checks the password with PAM on a
    thread;
 4. only when PAM says yes, sends `unlock_and_destroy`, does a roundtrip so the compositor has it, and exits 0.
 
@@ -40,19 +40,20 @@ discharging) under the right edge, `Caps Lock` between them, and the error under
 palette (`Palette::desk()`) plus a red for errors; the font is deskkit's, set up on a thread because FastFrame asks the
 desktop portal, so the first frame uses egui's own font. Sizes grow with the monitor's height over 1080 px.
 
-egui renders on the CPU (`raster.rs`): a few hundred triangles when the content changes (each minute, on a key, when the
+egui renders on the CPU (`deskkit::raster`): a few hundred triangles when the content changes (each minute, on a key, when the
 battery or layout changes). The layout names are read from the keymap the compositor sends.
 
 ## Testing
 
-`cargo test -p desk-lock` covers the prompt, the battery, the layout name parsing and the rasteriser. The rest is tried
+`cargo test -p desk-lock` covers the battery; `-p authkit` the typing logic, `-p deskkit` the layout name parsing and
+the rasteriser. The rest is tried
 in a nested compositor (`compositor/docs/testing.md`):
 
     target/release/compositor --winit &        # note its pid, signal only that one
     WAYLAND_DISPLAY=<the nested socket> target/release/desk-lock
 
 or trigger it from inside with `kill -USR1 <the nested compositor's pid>`. With the real PAM stack only a correct
-password may be typed. To test a wrong one, swap `pam_start` in `auth.rs` for `pam_start_confdir` (an extra argument before the handle pointer:
+password may be typed. To test a wrong one, swap `pam_start` in `authkit/src/pam.rs` for `pam_start_confdir` (an extra argument before the handle pointer:
 a directory with a `system-auth` file `auth required pam_exec.so quiet expose_authtok /abs/check.sh`, whose script reads
 the password from stdin and exits 0 only for `secret`). That change must never be committed or released.
 

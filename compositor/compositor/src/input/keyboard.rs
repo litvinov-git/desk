@@ -76,9 +76,17 @@ impl State {
                         FilterResult::Forward
                     };
                 }
+                // Behind the lock or the password prompt, only the media keys and locking work.
                 let locked = state.lock.is_locked();
+                let prompting = state.prompting();
                 match latin.and_then(|key| state.input.bind(modifiers, key)) {
-                    Some(bind) if !inhibited && (bind.locked || !locked) => {
+                    Some(bind)
+                        if !inhibited
+                            && (bind.locked || !locked)
+                            && (bind.locked
+                                || !prompting
+                                || matches!(bind.action, Action::Lock)) =>
+                    {
                         state.input.swallowed.insert(code);
                         FilterResult::Intercept(Key::Run(bind))
                     }
@@ -106,6 +114,7 @@ impl State {
         if tapped
             && !inhibited
             && !self.lock.is_locked()
+            && !self.prompting()
             && let Some(action) = self.config.super_tap
         {
             self.run(action);

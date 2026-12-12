@@ -82,6 +82,10 @@ impl State {
                 .or_else(|| self.outputs.iter().find_map(|o| self.lock.surface(o)));
             return surface.map(|s| s.wl_surface().clone());
         }
+        // The password prompt, or nothing until it is there: what is typed meanwhile is for no one else.
+        if self.prompting() {
+            return self.prompt_surface().map(|(_, l)| l.wl_surface().clone());
+        }
         // A menu of a panel keeps the keyboard on that panel.
         if let Some((root, _)) = &self.popup_grab
             && self.is_focusable_layer(root)

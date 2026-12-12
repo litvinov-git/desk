@@ -4,9 +4,10 @@ The goal is to create a smithay compositor based on the dwl structure, replacing
 ## Working on this project
 
 This is the `compositor/` project of the desk monorepo (see the root `CLAUDE.md`). It was the repo
-`litvinov-git/compositor`; its history is kept. Three crates, in one Cargo workspace with the rest of the desktop:
-`compositor/` (the binary, package `compositor`), `protocol/` (the IPC wire format, package `protocol`) and `ctl/`
-(package and binary `cctl`, the command line client). Paths in this file and in `docs/` are relative to this directory; shell commands run
+`litvinov-git/compositor`; its history is kept. Four crates, in one Cargo workspace with the rest of the desktop:
+`compositor/` (the binary, package `compositor`), `protocol/` (the IPC wire format, package `protocol`) `ctl/`
+(package and binary `cctl`, the command line client) and `prompt/` (package and binary `desk-prompt`, the password
+prompt the compositor starts for grants). Paths in this file and in `docs/` are relative to this directory; shell commands run
 from the repository root (`~/desk`).
 
 The paragraph above is the original brief. Read these before changing things:
@@ -16,8 +17,8 @@ The paragraph above is the original brief. Read these before changing things:
 - `docs/testing.md`: how to test without a TTY and without risking the session.
 - `docs/ipc.md`: the IPC and tool architecture, and its security design.
 - `docs/control.md`: the design for grants, the password prompt and desktop
-  control (screenshots, input) for tools and Claude; built except the prompt
-  (see its last section). `ctl/` is `cctl`, the client.
+  control (screenshots, input) for tools and Claude; built except the indicator
+  and revoke key (see its last section). `ctl/` is `cctl`, the client.
 - `../lock/CLAUDE.md`: the lock screen is its own program, `desk-lock`; the compositor only speaks ext-session-lock and
   starts it. `../screenshot/CLAUDE.md`: the screenshot tool.
 - `docs/status.md`: history, decisions, the installed state and open items.

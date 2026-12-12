@@ -9,6 +9,7 @@ name = "desk-lock"
 path = "src/main.rs"
 
 [dependencies]
+authkit.workspace = true
 deskkit.workspace = true
 egui = { version = "0.38", default-features = false, features = ["default_fonts"] }
 libc = "0.2"

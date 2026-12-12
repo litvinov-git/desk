@@ -5,14 +5,15 @@ not depend on a particular system. One repository and one Cargo workspace; each 
 
 | Directory | What it is |
 |---|---|
-| `compositor/` | A minimal Smithay compositor in the spirit of dwl: named workspaces, dwindle and monocle layouts, the hub toggle on Super, an IPC socket with grants. Crates `compositor`, `protocol` (the IPC wire format) and `ctl` (`cctl`, the command line client). |
+| `compositor/` | A minimal Smithay compositor in the spirit of dwl: named workspaces, dwindle and monocle layouts, the hub toggle on Super, an IPC socket with grants. Crates `compositor`, `protocol` (the IPC wire format), `ctl` (`cctl`, the command line client) and `prompt` (`desk-prompt`, the password prompt for grants). |
 | `player/` | `mpdgrid`, an album-focused MPD frontend (egui). Crates `core` (no toolkit) and `egui`. |
 | `hub/` | `hub`: the launcher daemon on a background layer surface (app search with icons, clock, CPU, RAM and battery). First draft. |
+| `authkit/` | The typed password and its PAM check, shared by the lock screen and the grant prompt. |
 | `lock/` | `desk-lock`: the lock screen, an ext-session-lock client with PAM unlocking. |
 | `screenshot/` | `desk-screenshot`: region, screen and window screenshots to a file and the clipboard. |
 | `deskkit/` | The shared UI kit (theme, keybinds, focus, lists, grids, widgets) in `ui/`, a widget `gallery/` with headless screenshots, and `mockup/`, the browser drafting kit that mirrors the gallery. |
 
-Planned: the hub grown out of its first draft, the grants' password prompt, sound and network panels, a file manager. Each becomes a new top-level directory, or goes beside the project it belongs to.
+Planned: the hub grown out of its first draft, the grants' indicator and revoke key, a notification daemon with popups and a notification center, sound and network panels, a file manager. Each becomes a new top-level directory, or goes beside the project it belongs to.
 
 ## Working on it
 

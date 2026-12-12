@@ -1,4 +1,4 @@
-//! What happens to the keys typed on the lock screen. It knows nothing of Wayland.
+//! What happens to the keys of a password being typed.
 
 use xkeysym::Keysym;
 use zeroize::{Zeroize, Zeroizing};
@@ -6,20 +6,21 @@ use zeroize::{Zeroize, Zeroizing};
 /// Room is set aside up front, so growing never leaves copies behind.
 const MAX_PASSWORD: usize = 512;
 
-pub struct Prompt {
+/// The password being typed, and whether it is being checked.
+pub struct Entry {
     password: Zeroizing<String>,
     checking: bool,
     /// Why the last attempt failed.
     message: Option<String>,
 }
 
-impl Default for Prompt {
+impl Default for Entry {
     fn default() -> Self {
         Self { password: Zeroizing::new(String::with_capacity(MAX_PASSWORD)), checking: false, message: None }
     }
 }
 
-impl Prompt {
+impl Entry {
     /// Characters typed so far.
     pub fn typed(&self) -> usize {
         self.password.chars().count()
@@ -75,7 +76,7 @@ impl Prompt {
         None
     }
 
-    /// The outcome of checking a password. True if it unlocks.
+    /// The outcome of checking a password. True if it was the right one.
     pub fn checked(&mut self, result: Result<(), String>) -> bool {
         // Only an answer that was asked for counts.
         if !std::mem::take(&mut self.checking) {
@@ -95,70 +96,70 @@ impl Prompt {
 mod tests {
     use super::*;
 
-    fn typed(text: &str) -> Prompt {
-        let mut prompt = Prompt::default();
+    fn typed(text: &str) -> Entry {
+        let mut entry = Entry::default();
         for c in text.chars() {
-            prompt.key(Keysym::from_char(c), false, false);
+            entry.key(Keysym::from_char(c), false, false);
         }
-        prompt
+        entry
     }
 
-    fn enter(prompt: &mut Prompt) -> Option<String> {
-        let password = prompt.key(Keysym::Return, false, false);
+    fn enter(entry: &mut Entry) -> Option<String> {
+        let password = entry.key(Keysym::Return, false, false);
         password.map(|p| p.to_string())
     }
 
     #[test]
     fn enter_hands_over_the_password_once() {
-        let mut prompt = typed("secret");
-        assert_eq!(enter(&mut prompt).as_deref(), Some("secret"));
-        assert!(prompt.checking());
-        assert_eq!(prompt.typed(), 0);
-        assert_eq!(enter(&mut prompt), None);
+        let mut entry = typed("secret");
+        assert_eq!(enter(&mut entry).as_deref(), Some("secret"));
+        assert!(entry.checking());
+        assert_eq!(entry.typed(), 0);
+        assert_eq!(enter(&mut entry), None);
     }
 
     #[test]
     fn an_empty_password_is_not_checked() {
-        let mut prompt = Prompt::default();
-        assert_eq!(enter(&mut prompt), None);
-        assert!(!prompt.checking());
+        let mut entry = Entry::default();
+        assert_eq!(enter(&mut entry), None);
+        assert!(!entry.checking());
     }
 
     #[test]
     fn editing() {
-        let mut prompt = typed("abc");
-        prompt.key(Keysym::BackSpace, false, false);
-        assert_eq!(prompt.typed(), 2);
-        prompt.key(Keysym::u, true, false);
-        assert_eq!(prompt.typed(), 0);
+        let mut entry = typed("abc");
+        entry.key(Keysym::BackSpace, false, false);
+        assert_eq!(entry.typed(), 2);
+        entry.key(Keysym::u, true, false);
+        assert_eq!(entry.typed(), 0);
     }
 
     #[test]
     fn shortcuts_and_special_keys_type_nothing() {
-        let mut prompt = Prompt::default();
-        prompt.key(Keysym::s, false, true);
-        prompt.key(Keysym::c, true, false);
-        prompt.key(Keysym::Tab, false, false);
-        prompt.key(Keysym::Shift_L, false, false);
-        assert_eq!(prompt.typed(), 0);
+        let mut entry = Entry::default();
+        entry.key(Keysym::s, false, true);
+        entry.key(Keysym::c, true, false);
+        entry.key(Keysym::Tab, false, false);
+        entry.key(Keysym::Shift_L, false, false);
+        assert_eq!(entry.typed(), 0);
     }
 
     #[test]
     fn length_is_limited() {
-        let prompt = typed(&"a".repeat(MAX_PASSWORD + 1));
-        assert_eq!(prompt.typed(), MAX_PASSWORD);
+        let entry = typed(&"a".repeat(MAX_PASSWORD + 1));
+        assert_eq!(entry.typed(), MAX_PASSWORD);
     }
 
     #[test]
-    fn only_a_right_answer_that_was_asked_for_unlocks() {
-        let mut prompt = typed("wrong");
-        assert!(!prompt.checked(Ok(())));
-        enter(&mut prompt);
-        assert!(!prompt.checked(Err("wrong password".into())));
-        assert_eq!(prompt.message(), Some("wrong password"));
-        prompt.key(Keysym::a, false, false);
-        assert_eq!(prompt.message(), None);
-        enter(&mut prompt);
-        assert!(prompt.checked(Ok(())));
+    fn only_a_right_answer_that_was_asked_for_counts() {
+        let mut entry = typed("wrong");
+        assert!(!entry.checked(Ok(())));
+        enter(&mut entry);
+        assert!(!entry.checked(Err("wrong password".into())));
+        assert_eq!(entry.message(), Some("wrong password"));
+        entry.key(Keysym::a, false, false);
+        assert_eq!(entry.message(), None);
+        enter(&mut entry);
+        assert!(entry.checked(Ok(())));
     }
 }

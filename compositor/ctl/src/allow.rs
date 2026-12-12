@@ -76,11 +76,22 @@ fn scopes(terms: &Terms) -> String {
         .join(" ")
 }
 
-fn grant_request(conn: &mut Conn, terms: &Terms, pid: u32) -> Result<(), String> {
+fn grant_request(
+    conn: &mut Conn,
+    terms: &Terms,
+    pid: u32,
+    command: &[String],
+) -> Result<(), String> {
     let scopes: Vec<&str> = terms.ring.scopes().iter().map(|s| s.name()).collect();
     conn.call(
         "grant",
-        json!({"scopes": scopes, "ttl": terms.ttl, "pid": pid, "descendants": terms.descendants}),
+        json!({
+            "scopes": scopes,
+            "ttl": terms.ttl,
+            "pid": pid,
+            "descendants": terms.descendants,
+            "command": command,
+        }),
     )
     .map(|_| ())
     .map_err(|f| format!("{}: {}", f.code, f.msg))
@@ -90,6 +101,9 @@ fn grant_request(conn: &mut Conn, terms: &Terms, pid: u32) -> Result<(), String>
 pub fn allow(conn: &mut Conn, args: &[String]) -> Result<i32, String> {
     let allow = grammar::allow(args)?;
     let found = find(&allow.command[0])?;
+    // For the prompt: the resolved program, then the arguments as they are.
+    let mut shown = allow.command.clone();
+    shown[0] = found.path.display().to_string();
     let mut first = [0u8; 2];
     let script = (&found.file).read(&mut first).is_ok_and(|n| n == 2) && &first == b"#!";
     eprintln!(
@@ -150,7 +164,7 @@ pub fn allow(conn: &mut Conn, args: &[String]) -> Result<i32, String> {
     // From here on the child's own interrupts are its business.
     // Safety: ignoring a signal is always allowed.
     unsafe { libc::signal(libc::SIGINT, libc::SIG_IGN) };
-    match grant_request(conn, &allow.terms, pid as u32) {
+    match grant_request(conn, &allow.terms, pid as u32, &shown) {
         Ok(()) => {
             // Safety: one byte from a valid buffer to our own pipe.
             unsafe { libc::write(write_end.as_raw_fd(), [1u8].as_ptr().cast(), 1) };
@@ -225,5 +239,5 @@ pub fn grant(conn: &mut Conn, args: &[String]) -> Result<(), String> {
         "cctl: asking for {} for process {pid} ({exe})",
         show(&grant.terms)
     );
-    grant_request(conn, &grant.terms, pid)
+    grant_request(conn, &grant.terms, pid, &[])
 }

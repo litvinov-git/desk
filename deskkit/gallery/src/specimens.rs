@@ -5,7 +5,7 @@
 use crate::fake::{self, Album, Song};
 use deskkit::text::fmt_time;
 use deskkit::{
-    grid,
+    grant, grid,
     hub::{self, Arrangement, Result as AppResult, Stat},
     items, layout, page,
     playbar::{self, Data},
@@ -177,6 +177,7 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "hub centred", show: |ui, st, _| hub_page(ui, st, Arrangement::Centred), keys: None },
     Specimen { name: "hub split", show: |ui, st, _| hub_page(ui, st, Arrangement::Split), keys: None },
     Specimen { name: "hub corner", show: |ui, st, _| hub_page(ui, st, Arrangement::Corner), keys: None },
+    Specimen { name: "grant prompt", show: grant_prompt, keys: None },
 ];
 
 /// The grid's keys.
@@ -423,6 +424,22 @@ fn app_results(ui: &mut Ui, st: &mut State, _: &Ctx) {
 fn clock(ui: &mut Ui, _: &mut State, _: &Ctx) {
     ui.add_space(90.0);
     hub::clock(ui, "14:07", "Saturday, 12 December", Align::Center);
+}
+
+fn grant_prompt(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let row = |label: &str, value: &str| (label.to_string(), value.to_string());
+    let content = grant::Content {
+        rows: vec![
+            row("Asked by", "/usr/bin/cctl (process 4121)"),
+            row("Says it runs", "/usr/bin/claude"),
+            row("Access", "see the windows, take screenshots, press keys, manage windows, start programs"),
+            row("Lasts", "until it exits or is revoked, and covers everything it starts"),
+        ],
+        typed: 6,
+        layout: "English (US)".into(),
+        ..Default::default()
+    };
+    grant::draw(ui.painter(), ui.max_rect(), &content, &deskkit::theme::Palette::desk());
 }
 
 fn fake_stats() -> [Stat<'static>; 3] {

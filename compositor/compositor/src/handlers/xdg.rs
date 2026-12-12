@@ -125,7 +125,7 @@ impl XdgShellHandler for State {
 impl State {
     /// Only what the user is looking at may open a menu that takes all input.
     fn may_grab(&self, root: &WlSurface) -> bool {
-        if self.lock.is_locked() {
+        if self.lock.is_locked() || self.prompting() {
             return false;
         }
         let exclusive = self.exclusive_layer();

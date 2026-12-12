@@ -1,0 +1,9 @@
+# Cargo is capped and niced so the machine stays usable while it builds.
+cargo := "systemd-run --user --scope -q -p CPUQuota=300% -p CPUWeight=20 nice -n 19 cargo"
+
+# Format check, clippy without warnings, tests, rustdoc without warnings (authkit).
+check:
+    cargo fmt --all --check
+    {{cargo}} clippy -p authkit --all-targets --release -j 3 -- -D warnings
+    {{cargo}} test -p authkit --release -j 3
+    RUSTDOCFLAGS="-D warnings" {{cargo}} doc -p authkit --release --no-deps --document-private-items -j 3

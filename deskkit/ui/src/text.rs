@@ -16,6 +16,23 @@ pub fn fmt_time(secs: f64) -> String {
     if hours > 0 { format!("{hours}:{minutes:02}:{seconds:02}") } else { format!("{minutes}:{seconds:02}") }
 }
 
+/// The layout names of an xkb keymap in text form, in order: `name[1]="English (US)";` (older versions wrote
+/// `name[Group1]=`).
+pub fn layout_names(keymap: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for line in keymap.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("name[")
+            && let Some((index, rest)) = rest.split_once("]=\"")
+            && index.trim_start_matches("Group").trim_start_matches("group").parse::<usize>().is_ok()
+            && let Some((name, _)) = rest.split_once('"')
+        {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -30,5 +47,14 @@ mod tests {
     fn the_first_letter_is_capitalized() {
         assert_eq!(capitalized("add to"), "Add to");
         assert_eq!(capitalized(""), "");
+    }
+
+    #[test]
+    fn layout_names_come_in_order() {
+        let keymap = r#"xkb_symbols "pc+us+ru:2" {
+            name[1]="English (US)";
+            name[Group2]="Russian";
+        };"#;
+        assert_eq!(layout_names(keymap), ["English (US)", "Russian"]);
     }
 }

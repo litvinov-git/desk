@@ -95,7 +95,7 @@ fn user_name() -> Option<CString> {
     }
 }
 
-/// Blocks, for seconds when the password is wrong. The error is for the user.
+/// Checks the current user's password. Blocks, for seconds when the password is wrong. The error is for the user.
 pub fn check(password: &str) -> Result<(), String> {
     let user = user_name().ok_or("unknown user")?;
     // With room for the final zero, so that no unwiped copy is left behind.

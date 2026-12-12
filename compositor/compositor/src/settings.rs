@@ -38,6 +38,9 @@ pub struct Config {
     pub cursor: Cursor,
     /// The program that locks the screen, found in `PATH` (`lock/` in the desk repository).
     pub lock_command: &'static str,
+    /// The password prompt for grants (`compositor/prompt/` in the desk repository): an absolute path, to a file only
+    /// root can change, as its answer gives access.
+    pub prompt_command: &'static str,
     pub hub: Hub,
     /// Monitors whose name starts with this are placed rightmost.
     pub internal_output_prefix: &'static str,

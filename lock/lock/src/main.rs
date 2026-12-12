@@ -5,14 +5,13 @@
 //! kill, a refused lock) the session is never unlocked: the compositor keeps it locked and starts this program again.
 //! See `lock/CLAUDE.md` and `lock/docs/`.
 
-mod auth;
 mod battery;
-mod prompt;
-mod raster;
 mod ui;
 
 use std::{panic::AssertUnwindSafe, time::Duration};
 
+use authkit::Entry;
+use deskkit::{raster::Raster, text::layout_names};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     delegate_compositor, delegate_keyboard, delegate_output, delegate_registry, delegate_seat, delegate_session_lock,
@@ -48,8 +47,6 @@ use wayland_client::{
 
 use self::{
     battery::Battery,
-    prompt::Prompt,
-    raster::Raster,
     ui::{Content, Style, local_time},
 };
 
@@ -85,7 +82,7 @@ struct App {
     screens: Vec<Screen>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
 
-    prompt: Prompt,
+    entry: Entry,
     battery: Option<Battery>,
     modifiers: Modifiers,
     /// The keyboard's layout names and the active one.
@@ -139,7 +136,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         lock: None,
         screens: Vec::new(),
         keyboard: None,
-        prompt: Prompt::default(),
+        entry: Entry::default(),
         battery: battery::read(),
         modifiers: Modifiers::default(),
         layouts: Vec::new(),
@@ -181,7 +178,7 @@ impl App {
     fn on_message(&mut self, message: Message) {
         match message {
             Message::Checked(result) => {
-                if self.prompt.checked(result) {
+                if self.entry.checked(result) {
                     self.unlock();
                 }
                 self.redraw();
@@ -214,9 +211,9 @@ impl App {
             battery: self.battery,
             layout: self.layouts.get(self.layout).cloned().unwrap_or_default(),
             caps_lock: self.modifiers.caps_lock,
-            typed: self.prompt.typed(),
-            checking: self.prompt.checking(),
-            message: self.prompt.message().map(String::from),
+            typed: self.entry.typed(),
+            checking: self.entry.checking(),
+            message: self.entry.message().map(String::from),
         }
     }
 
@@ -251,7 +248,7 @@ impl App {
             ..Default::default()
         };
         let context = self.egui.clone();
-        let style = self.style;
+        let style = self.style.clone();
         let mut output = context.run_ui(input, |_| ui::draw(&context, screen, content, &style));
         self.raster.update(&mut output.textures_delta);
         let primitives = context.tessellate(output.shapes, output.pixels_per_point);
@@ -289,14 +286,14 @@ impl App {
             return;
         }
         let shortcut = self.modifiers.logo || self.modifiers.alt;
-        if let Some(password) = self.prompt.key(event.keysym, self.modifiers.ctrl, shortcut) {
+        if let Some(password) = self.entry.key(event.keysym, self.modifiers.ctrl, shortcut) {
             let results = self.results.clone();
             // Off the event loop, as PAM stalls on a wrong password.
             let spawned = std::thread::Builder::new().name("pam".into()).spawn(move || {
-                let _ = results.send(Message::Checked(auth::check(&password)));
+                let _ = results.send(Message::Checked(authkit::check(&password)));
             });
             if let Err(err) = spawned {
-                self.prompt.checked(Err(format!("cannot check: {err}")));
+                self.entry.checked(Err(format!("cannot check: {err}")));
             }
         }
         self.redraw();
@@ -305,23 +302,6 @@ impl App {
 
 fn wl_shm_format() -> wayland_client::protocol::wl_shm::Format {
     wayland_client::protocol::wl_shm::Format::Xrgb8888
-}
-
-/// The layout names of an xkb keymap in text form, in order: `name[1]="English (US)";` (older versions wrote
-/// `name[Group1]=`).
-fn layout_names(keymap: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    for line in keymap.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("name[")
-            && let Some((index, rest)) = rest.split_once("]=\"")
-            && index.trim_start_matches("Group").trim_start_matches("group").parse::<usize>().is_ok()
-            && let Some((name, _)) = rest.split_once('"')
-        {
-            names.push(name.to_string());
-        }
-    }
-    names
 }
 
 impl SessionLockHandler for App {
@@ -544,17 +524,3 @@ delegate_keyboard!(App);
 delegate_session_lock!(App);
 delegate_shm!(App);
 delegate_registry!(App);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn layout_names_come_in_order() {
-        let keymap = r#"xkb_symbols "pc+us+ru:2" {
-            name[1]="English (US)";
-            name[Group2]="Russian";
-        };"#;
-        assert_eq!(layout_names(keymap), ["English (US)", "Russian"]);
-    }
-}

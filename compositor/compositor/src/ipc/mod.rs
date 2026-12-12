@@ -6,6 +6,7 @@ mod commands;
 mod control;
 mod grants;
 mod outbox;
+mod prompt;
 mod snapshot;
 mod socket;
 mod tools;
@@ -54,6 +55,10 @@ pub struct Ipc {
     grants: Grants,
     /// The tools started from the configuration.
     tools: Vec<std::process::Child>,
+    /// The password prompt, while one is up.
+    prompt: Option<prompt::Prompting>,
+    /// When a prompt was last refused.
+    prompt_refused: Option<Instant>,
 }
 
 impl Ipc {
@@ -284,7 +289,11 @@ impl State {
             let (reply, close) = match line {
                 Line::TooLong => (Reply::err(0, ErrorCode::TooLong, "line too long"), true),
                 Line::Complete(bytes) => match parse_request(&bytes) {
-                    Ok(request) => (self.ipc_command(id, request), false),
+                    Ok(request) => match self.ipc_command(id, request) {
+                        Some(reply) => (reply, false),
+                        // Answered later, by the prompt.
+                        None => continue,
+                    },
                     Err(reply) => (reply, false),
                 },
             };
@@ -308,6 +317,7 @@ impl State {
         if self.ipc.clients.is_empty() {
             self.ipc.snapshot = None;
         }
+        self.ipc_prompt_client_gone(id);
         Some(client.token)
     }
 
@@ -317,10 +327,23 @@ impl State {
         }
     }
 
+    /// Sends a reply that was not ready when its request came.
+    fn ipc_send(&mut self, id: u64, reply: &Reply) {
+        let failed = self
+            .ipc
+            .clients
+            .get_mut(&id)
+            .is_some_and(|client| client.send(&protocol::encode(reply)).is_err());
+        if failed {
+            self.ipc_drop(id);
+        }
+    }
+
     /// Drops clients that left a line unfinished for too long.
     fn ipc_expire(&mut self) {
         self.ipc.grants.prune();
         self.reap_tools();
+        self.ipc_prompt_expire();
         let stale: Vec<u64> = self
             .ipc
             .clients

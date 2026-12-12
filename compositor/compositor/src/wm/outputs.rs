@@ -84,6 +84,9 @@ impl State {
         let Some(i) = self.outputs.iter().position(|o| o == output) else {
             return;
         };
+        if self.prompt_surface().is_some_and(|(on, _)| on == i) {
+            self.cancel_prompt("its monitor went away");
+        }
         for layer in layer_map_for_output(output).layers() {
             layer.layer_surface().send_close();
         }

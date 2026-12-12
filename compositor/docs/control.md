@@ -1,6 +1,6 @@
 # Grants and desktop control
 
-Status: built except the password prompt, the indicator and the revoke key (see
+Status: built except the indicator and the revoke key (see
 "What was built" at the end); where the text below says "not built" read that
 section. Written at the end of a long design discussion so that a new session
 can pick it up. `docs/ipc.md` has the socket
@@ -64,12 +64,43 @@ authorizes the first grant with a password prompt drawn by the compositor.
    long lived shell to hold a grant, and Claude's shells cannot delegate by
    themselves. The hop where control leaves programs we write needs this flag.
    Launchers and terminals never get it.
-7. **The password prompt is drawn by the compositor, not by a client.** It
-   grabs the keyboard exclusively, shows on top of everything, and checks the
-   password with PAM as the lock screen does. A client prompt (polkit style)
-   can be overlaid or imitated. While it is up, synthetic input is refused. It
-   shows: the ring, the exact resolved command line (escaped, so a crafted name
-   cannot spoof the prompt), the resolved absolute path, and the duration (indefinite by default).
+7. **The compositor owns the password prompt; a helper it starts draws it.**
+   The compositor decides when it is up, gives it the keyboard, shows it alone
+   on its monitor and takes the answer. The helper, `desk-prompt` (`prompt/`),
+   draws it and checks the password with PAM (`authkit/`, shared with the lock
+   screen). It is not an ordinary client, which could be overlaid or imitated:
+   - started from a fixed absolute path, to a file only root can change, never
+     looked up in `PATH`, with a cleared environment;
+   - connected over a socket pair of its own (`WAYLAND_SOCKET`), so the
+     compositor knows its surface and no other client can pose as it;
+   - it answers `granted` on a second socket pair (its standard output). A
+     pipe would not do: another process of the user could reopen it through
+     `/proc/<pid>/fd` and write to it. It also turns off dumpability;
+   - anything else (exit, crash, Escape, three wrong passwords, 120 s without
+     an answer, a lock, the requester or the target going away, the monitor
+     going away) is a refusal.
+
+   While it is up, keys go to it or nowhere (from the moment it is asked for, so
+   nothing typed lands in a window), the pointer reaches nothing else, only
+   media keys, locking and VT switching work, `key` requests and popup grabs
+   are refused. One prompt at a time, and 3 s of pause after a refusal. It
+   ignores keys for its first half second.
+
+   It shows: the requester's program path and process number, what the
+   requester says it will run, the target (when it is not just the requester's
+   own child about to run that), the access in words, and the duration. Paths
+   and pids come from the kernel; **the command line is the requester's claim**
+   and is labelled so, because with `allow` the command has not started when the
+   prompt is up. Everything a process says about itself is escaped, and a cut
+   value says how much is left out.
+
+   Drawing it inside the compositor was the earlier decision. The helper keeps
+   egui, fonts and PAM out of the compositor, and its crash refuses a grant
+   instead of ending the session. Not solved by either: a program drawing a
+   convincing fake prompt to collect the password.
+   Also open: the helper draws with the desktop's fonts, which the user's own
+   processes can change, so one of them could make the text mislead. Drawing
+   with a bundled font only would close that.
 8. **Visible and revocable.** An on-screen indicator while any grant is live;
    a keybind that revokes all grants, read from physical devices only; every
    grant and delegation logged; a grant ends at its TTL if one was set, when its process
@@ -220,8 +251,8 @@ builds; see "Care" in `CLAUDE.md`).
 2. `grant`, `delegate`, `grants`, `revoke` in `protocol/` and the compositor;
    the `cctl` crate (rename of the planned `compositorctl`), including `allow`
    and the grammar above with its tests.
-3. The password prompt (reuse the lock screen's PAM and egui code), the
-   indicator and the revoke keybind.
+3. The password prompt (built: `prompt/`, `authkit/`), the indicator and the
+   revoke keybind.
 4. The commands, in this order: `windows`, `screenshot`, input, window control,
    `spawn`.
 5. The skill.
@@ -247,13 +278,15 @@ Tests: unit tests in those files, `protocol/tests/wire.rs`, and
 
 - **Rings** are as in the table; `control` is every scope. Default duration is
   indefinite (a constant, not yet in `config.rs`).
-- **No password prompt yet, so runtime grants are refused.** `grant` is refused
-  with "the password prompt is not built yet", except in a *debug* build of a
-  *nested* (`--winit`) compositor started with `COMPOSITOR_DEV_GRANTS=1`, which
-  approves without asking (logged as a warning). Release builds have no such
-  path. On the real session the only grants today are startup grants.
-  `Approve` is one function, `ipc_approve` in `control.rs`; the prompt goes there.
-- **`grant {scopes, ttl, pid, descendants}`** is what `allow` and `grant` send.
+- **The password prompt** is `prompt/` (`desk-prompt`, installed to
+  `/usr/bin` by the compositor's package; `prompt_command` in `config.rs`) and
+  `compositor/src/ipc/prompt.rs`. The `grant` request stays unanswered until the
+  prompt ends. What it says to the helper is `protocol::PromptRequest`. Its look
+  is `deskkit/ui/src/grant.rs`. Only a *debug* build of a *nested* (`--winit`)
+  compositor has test switches: `COMPOSITOR_DEV_GRANTS=1` approves without
+  asking, `COMPOSITOR_DEV_PROMPT=path` runs a stand-in helper.
+- **`grant {scopes, ttl, pid, descendants, command}`** is what `allow` and `grant` send
+  (`command` is for the prompt only, empty for `grant`).
   The target is the requester, a process it started, or one that started it
   (checked with the pidfd ancestry walk, fail closed); never pid 1, the
   compositor, or another user's process. `allow` makes `cctl` fork the command
@@ -285,8 +318,8 @@ Tests: unit tests in those files, `protocol/tests/wire.rs`, and
   while the session is locked, except `grants` and `revoke`.
 - **`key` goes to the focused window only**, with evdev codes, and never
   through the compositor's bindings, so injected keys cannot quit or lock.
-  Pointer input, rate limiting and "refused while the prompt is up" are not
-  built. `cctl type` assumes a US layout.
+  It is refused while the prompt is up. Pointer input and rate limiting are
+  not built. `cctl type` assumes a US layout.
 - **`screenshot` is not a compositor command.** `cctl screenshot` asks `can
   capture` and then runs `desk-screenshot screen` (no clipboard, no
   notification). The scope is therefore checked, not enforced: any process can

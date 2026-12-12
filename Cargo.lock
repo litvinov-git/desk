@@ -410,6 +410,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "authkit"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "xkeysym",
+ "zeroize",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -835,6 +844,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 name = "desk-lock"
 version = "0.1.0"
 dependencies = [
+ "authkit",
  "deskkit",
  "egui",
  "libc",
@@ -842,6 +852,21 @@ dependencies = [
  "wayland-client",
  "xkeysym",
  "zeroize",
+]
+
+[[package]]
+name = "desk-prompt"
+version = "0.1.0"
+dependencies = [
+ "authkit",
+ "deskkit",
+ "egui",
+ "libc",
+ "protocol",
+ "serde_json",
+ "smithay-client-toolkit 0.20.0",
+ "wayland-client",
+ "xkeysym",
 ]
 
 [[package]]

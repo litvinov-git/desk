@@ -8,6 +8,8 @@ members = [
     "player/egui",
     "deskkit/ui",
     "deskkit/gallery",
+    "authkit",
+    "compositor/prompt",
     "lock/lock",
     "screenshot/screenshot",
     "hub/hub",
@@ -22,3 +24,4 @@ edition = "2024"
 protocol = { path = "compositor/protocol" }
 mpdgrid-core = { path = "player/core" }
 deskkit = { path = "deskkit/ui" }
+authkit = { path = "authkit" }

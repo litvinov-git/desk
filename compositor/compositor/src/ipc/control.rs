@@ -17,12 +17,17 @@ use smithay::{
     wayland::shell::xdg::XdgToplevelSurfaceData,
 };
 
-use super::grants::{self, NewGrant, Pidfd};
+use super::{
+    grants::{self, NewGrant, Pidfd},
+    prompt::Wanted,
+};
 use crate::state::State;
 
 /// Longest key sequence and program line a request may carry.
 const MAX_KEYS: usize = 16;
 const MAX_ARGV: usize = 64;
+/// Longest claimed command of a grant request, in bytes.
+const MAX_COMMAND: usize = 16 * 1024;
 
 struct WindowId(u64);
 static NEXT_WINDOW: AtomicU64 = AtomicU64::new(1);
@@ -46,7 +51,7 @@ fn denied(id: u64, msg: impl Into<String>) -> Reply {
 }
 
 impl State {
-    fn ipc_peer(&self, client: u64) -> Option<&Pidfd> {
+    pub(super) fn ipc_peer(&self, client: u64) -> Option<&Pidfd> {
         self.ipc.clients.get(&client)?.peer.as_ref()
     }
 
@@ -86,20 +91,23 @@ impl State {
     }
 
     /// Handles the commands that are not safe for everyone.
-    pub(super) fn ipc_control(&mut self, client: u64, request: protocol::Request) -> Reply {
+    pub(super) fn ipc_control(&mut self, client: u64, request: protocol::Request) -> Option<Reply> {
         use protocol::Command as C;
         let id = request.id;
-        match request.command {
-            C::Grants => {
-                self.ipc.grants.prune();
-                Reply::ok(id, &self.ipc.grants.infos())
-            }
+        let reply = match request.command {
             C::Grant {
                 scopes,
                 ttl,
                 pid,
                 descendants,
-            } => self.ipc_grant(client, id, scopes, ttl, pid, descendants),
+                command,
+            } => {
+                return self.ipc_grant(client, id, scopes, ttl, pid, descendants, command);
+            }
+            C::Grants => {
+                self.ipc.grants.prune();
+                Reply::ok(id, &self.ipc.grants.infos())
+            }
             C::Delegate {
                 pid,
                 scopes,
@@ -124,23 +132,21 @@ impl State {
             C::Key { keys } => self.ipc_key(client, id, keys),
             // The rest are answered by `commands`.
             _ => Reply::err(id, ErrorCode::Failed, "not a control command"),
-        }
+        };
+        Some(reply)
     }
 
-    /// Whether the user approves a grant to this process. The prompt the compositor
-    /// is to draw does not exist yet, so this is "no" except in a debug build of
-    /// a nested compositor that was told `COMPOSITOR_DEV_GRANTS=1`.
-    fn ipc_approve(&self, _target: u32, _scopes: &[Scope]) -> Result<(), &'static str> {
-        #[cfg(debug_assertions)]
-        if matches!(self.backend, Some(crate::backend::Backend::Winit(_)))
-            && std::env::var_os("COMPOSITOR_DEV_GRANTS").is_some_and(|v| v == "1")
-        {
-            tracing::warn!("a grant was approved without a prompt (debug build, nested)");
-            return Ok(());
-        }
-        Err("the password prompt is not built yet, so runtime grants are refused")
+    /// A variable that steers testing, honoured only by a debug build of a
+    /// nested compositor: it never changes anything on a real session.
+    pub(super) fn dev_env(&self, name: &str) -> Option<std::ffi::OsString> {
+        let nested = matches!(self.backend, Some(crate::backend::Backend::Winit(_)));
+        (cfg!(debug_assertions) && nested)
+            .then(|| std::env::var_os(name))
+            .flatten()
     }
 
+    /// Answers at once, or with `None` when the user is being asked.
+    #[allow(clippy::too_many_arguments)]
     fn ipc_grant(
         &mut self,
         client: u64,
@@ -149,33 +155,72 @@ impl State {
         ttl: Option<u64>,
         pid: u32,
         descendants: bool,
-    ) -> Reply {
+        command: Vec<String>,
+    ) -> Option<Reply> {
+        match self.ipc_wanted(client, id, scopes, ttl, pid, descendants, &command) {
+            Err(reply) => Some(reply),
+            Ok(wanted)
+                if self
+                    .dev_env("COMPOSITOR_DEV_GRANTS")
+                    .is_some_and(|v| v == "1") =>
+            {
+                tracing::warn!("a grant was approved without a prompt (debug build, nested)");
+                Some(self.ipc_add_grant(id, wanted))
+            }
+            Ok(wanted) => self.ipc_prompt(client, id, wanted, command).err(),
+        }
+    }
+
+    /// The grant asked for, if it may be asked for at all.
+    #[allow(clippy::too_many_arguments)]
+    fn ipc_wanted(
+        &mut self,
+        client: u64,
+        id: u64,
+        scopes: Vec<Scope>,
+        ttl: Option<u64>,
+        pid: u32,
+        descendants: bool,
+        command: &[String],
+    ) -> Result<Wanted, Reply> {
+        if command.len() > MAX_ARGV || command.iter().map(String::len).sum::<usize>() > MAX_COMMAND
+        {
+            return Err(Reply::err(
+                id,
+                ErrorCode::BadArguments,
+                "the command is too long",
+            ));
+        }
         if !self.ipc.grants.enabled {
-            return denied(id, "grants are off on this machine");
+            return Err(denied(id, "grants are off on this machine"));
         }
         if self.lock.is_locked() {
-            return Reply::err(id, ErrorCode::Failed, "the session is locked");
+            return Err(Reply::err(id, ErrorCode::Failed, "the session is locked"));
         }
         if scopes.is_empty() {
-            return Reply::err(id, ErrorCode::BadArguments, "no scopes");
+            return Err(Reply::err(id, ErrorCode::BadArguments, "no scopes"));
         }
         let Some(peer) = self.ipc_peer(client) else {
-            return denied(id, "cannot tell which process this is");
+            return Err(denied(id, "cannot tell which process this is"));
         };
         let target = match Pidfd::open(pid) {
             Ok(target) => target,
             Err(err) => {
-                return Reply::err(id, ErrorCode::NotFound, format!("no process {pid}: {err}"));
+                return Err(Reply::err(
+                    id,
+                    ErrorCode::NotFound,
+                    format!("no process {pid}: {err}"),
+                ));
             }
         };
         // Never the compositor, init, or a process of another user.
         let mine = std::fs::metadata(format!("/proc/{pid}"))
             .is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == super::socket::euid());
         if pid <= 1 || pid == std::process::id() || !mine {
-            return denied(
+            return Err(denied(
                 id,
                 "no grant for the compositor, init or another user's process",
-            );
+            ));
         }
         // Only for the requester, what it started, or what started it.
         let related = (|| -> std::io::Result<bool> {
@@ -183,26 +228,17 @@ impl State {
             Ok(peer.lineage()?.contains(&key) || target.lineage()?.contains(&peer.key()?))
         })();
         if !related.unwrap_or(false) {
-            return denied(
+            return Err(denied(
                 id,
                 "a grant is for the requester, its descendants or its ancestors",
-            );
+            ));
         }
-        if let Err(why) = self.ipc_approve(pid, &scopes) {
-            return denied(id, why);
-        }
-        let added = self.ipc.grants.add(NewGrant {
-            parent: None,
-            pidfd: target,
+        Ok(Wanted {
+            target,
             scopes,
+            ttl,
             descendants,
-            expires: grants::expiry(ttl),
-            startup: false,
-        });
-        match added {
-            Ok(grant) => Reply::ok(id, &grant),
-            Err(err) => Reply::err(id, ErrorCode::Failed, err.to_string()),
-        }
+        })
     }
 
     fn ipc_delegate(
@@ -396,6 +432,9 @@ impl State {
     fn ipc_key(&mut self, client: u64, id: u64, keys: Vec<u32>) -> Reply {
         if let Err(reply) = self.ipc_need(client, id, Some(Scope::Input)) {
             return reply;
+        }
+        if self.prompting() {
+            return Reply::err(id, ErrorCode::Failed, "a password prompt is open");
         }
         if keys.is_empty() || keys.len() > MAX_KEYS || keys.iter().any(|&k| k == 0 || k > 247) {
             return Reply::err(

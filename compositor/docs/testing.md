@@ -87,7 +87,7 @@ killing the client by its pid (`kill <pid of desk-lock>`, never `pkill -x`) leav
 a new client up within 2 s; running with an empty `PATH` (no `desk-lock`) locks nothing and logs an error.
 
 Don't test wrong passwords against real PAM: they count toward the account's lockout (three block it for 30 s, `sudo`
-included). Instead, temporarily swap `pam_start` in `lock/lock/src/auth.rs` for `pam_start_confdir`, which takes an
+included). Instead, temporarily swap `pam_start` in `authkit/src/pam.rs` for `pam_start_confdir`, which takes an
 extra argument, a directory, *before* the handle pointer: `(service, user, conv, dir, &mut handle)`. Put in that directory a file `system-auth`:
 
     auth required pam_exec.so quiet expose_authtok /abs/path/check.sh
@@ -112,7 +112,7 @@ script, which locks it (so use a new one each time):
     python3 -I compositor/compositor/tests/ipc_live.py
 
 The grant tier has its own script, which does not lock the session. Start the
-nested compositor with the debug-only approval switch (no prompt exists yet),
+nested compositor with the debug-only approval switch (no prompt then),
 build `cctl` and run it from the repository root; `wev` must be installed:
 
     COMPOSITOR_DEV_GRANTS=1 target/debug/compositor --winit
@@ -130,6 +130,22 @@ events and error replies, a line that is too long, half a line, a client that
 never reads, the limit of 32 clients, and the lock. It only selects workspaces
 A, S and D, which have no apps. Stop the nested compositor by its process id;
 a killed instance leaves its socket file, which the next one replaces.
+
+Both scripts insist on a single compositor socket in `$XDG_RUNTIME_DIR`, which the running session breaks. Give the
+nested compositor and the script a private one, with the host's display as an absolute path:
+
+    mkdir -m 700 /tmp/rt
+    XDG_RUNTIME_DIR=/tmp/rt WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY target/debug/compositor --winit
+    XDG_RUNTIME_DIR=/tmp/rt python3 -I compositor/compositor/tests/ipc_grants.py
+
+### The password prompt
+
+`ipc_prompt.py` checks the compositor's side with a stand-in helper, so no password is involved; its header says how to
+start it (`COMPOSITOR_DEV_PROMPT`, debug and nested only). To try the real helper, build it
+(`cargo build -p desk-prompt`), start with `COMPOSITOR_DEV_PROMPT=$PWD/target/debug/desk-prompt` and ask with
+`cctl allow`. Typing a wrong password into it counts against the account: use the stand-in PAM rule described under
+"Lock screen", in `authkit/src/pam.rs`, and never commit or release that. The script hook's `key` steps reach the
+prompt like real keys.
 
 ## Screen sharing
 

@@ -72,6 +72,10 @@ pub enum Command {
         /// The grant covers what the process starts later too.
         #[serde(default)]
         descendants: bool,
+        /// What the requester says it will run as that process, for the prompt
+        /// (`cctl allow`). It cannot be checked and is shown as a claim.
+        #[serde(default)]
+        command: Vec<String>,
     },
     /// Passes some of the requester's own grant to one of its descendants.
     Delegate {

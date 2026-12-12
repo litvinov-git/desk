@@ -47,9 +47,10 @@ fn direction(direction: WireDirection) -> Direction {
 }
 
 impl State {
-    pub(super) fn ipc_command(&mut self, client: u64, request: Request) -> Reply {
+    /// The reply, unless it has to wait for the user.
+    pub(super) fn ipc_command(&mut self, client: u64, request: Request) -> Option<Reply> {
         let id = request.id;
-        match request.command {
+        let reply = match request.command {
             Command::Hello { v } if v != VERSION => Reply::err(
                 id,
                 ErrorCode::UnsupportedVersion,
@@ -73,17 +74,21 @@ impl State {
             }
             Command::MonitorEnable { name, enabled } => {
                 if !self.ipc_has_monitor(&name) {
-                    return not_found(id, "monitor", &name);
+                    return Some(not_found(id, "monitor", &name));
                 }
                 Api::set_monitor_enabled(self, &name, enabled);
                 Reply::done(id)
             }
             Command::MonitorRotate { name, rotation } => {
                 if rotation > 3 {
-                    return Reply::err(id, ErrorCode::BadArguments, "rotation is 0 to 3");
+                    return Some(Reply::err(
+                        id,
+                        ErrorCode::BadArguments,
+                        "rotation is 0 to 3",
+                    ));
                 }
                 if !self.ipc_has_monitor(&name) {
-                    return not_found(id, "monitor", &name);
+                    return Some(not_found(id, "monitor", &name));
                 }
                 Api::set_monitor_rotation(self, &name, rotation);
                 Reply::done(id)
@@ -98,16 +103,18 @@ impl State {
             | Command::CloseWindow { .. }
             | Command::MoveWindow { .. }
             | Command::Spawn { .. }
-            | Command::Key { .. } => self.ipc_control(
-                client,
-                Request {
-                    id,
-                    command: request.command,
-                },
-            ),
+            | Command::Key { .. } => {
+                return self.ipc_control(
+                    client,
+                    Request {
+                        id,
+                        command: request.command,
+                    },
+                );
+            }
             Command::Subscribe { events } => {
                 let Some(subscriber) = self.ipc.clients.get_mut(&client) else {
-                    return Reply::err(id, ErrorCode::Failed, "gone");
+                    return Some(Reply::err(id, ErrorCode::Failed, "gone"));
                 };
                 subscriber.events = events.into_iter().collect();
                 // The picture changes are measured against starts now, so
@@ -117,7 +124,8 @@ impl State {
                 }
                 Reply::done(id)
             }
-        }
+        };
+        Some(reply)
     }
 
     fn ipc_has_monitor(&self, name: &str) -> bool {

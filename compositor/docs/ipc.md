@@ -12,7 +12,8 @@ each other.
 - `compositor/src/ipc/` is the socket side of it: the safe tier below, the
   grant tier (`grants.rs`, `control.rs`), startup tools (`tools.rs`). The
   client is `ctl/` (`cctl`). `docs/control.md` says what was built and decided.
-  Not built: the password prompt, indicator and revoke key.
+  The password prompt is `prompt/` (`desk-prompt`). Not built: the indicator
+  and revoke key.
 
 ### The protocol
 
@@ -110,8 +111,8 @@ for `target/`.
 
 ## Next steps
 
-1. The password prompt, indicator and revoke key (`docs/control.md`), then a
-   real `screenshot` command.
+1. The grant indicator and revoke key (`docs/control.md`), then a real
+   `screenshot` command. The password prompt is built.
 2. The launcher as the first real client; then split the lock screen into its
    own client over `ext-session-lock-v1` (the compositor already speaks it), and
    a shared `ui` crate once two clients need the same egui and fastframe

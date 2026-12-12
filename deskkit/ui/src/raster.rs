@@ -1,6 +1,6 @@
-//! Paints egui on the CPU into a `Xrgb8888` buffer. The lock screen is a few rectangles and some text, drawn when it
-//! changes; software rendering keeps it free of GPU and EGL setup, which is one less thing that can fail while the
-//! session is locked.
+//! Paints egui on the CPU into a `Xrgb8888` buffer. The lock screen and the grant prompt are a few rectangles and
+//! some text, drawn when they change; software rendering keeps them free of GPU and EGL setup, which is one less thing
+//! that can fail while the session is locked.
 
 use std::collections::HashMap;
 

@@ -188,7 +188,7 @@ impl State {
                         self.refresh_focus();
                     }
                 }
-                Target::Lock => {}
+                Target::Modal => {}
             }
         }
 

@@ -6,9 +6,11 @@
 //!   focus), `search` (fuzzy matching), `text` (small formatting helpers).
 //! - Components: `widgets` (key guide, list rows, inline field), `items` (a list or a grid with the highlight built in),
 //!   `grid` (its tiles), `image` (a picture), `page` (a picture with details), `playbar`, `hub` (the launcher's rows, clock, stats and arrangements), `layout` (margins and the side panel).
+//! - Screens drawn without a GPU: `password` (the field), `grant` (the grant prompt), `raster` (egui painted on the CPU).
 
 pub mod file;
 pub mod focus;
+pub mod grant;
 pub mod grid;
 pub mod hub;
 pub mod image;
@@ -18,8 +20,10 @@ pub mod keys;
 pub mod layout;
 pub mod nav;
 pub mod page;
+pub mod password;
 pub mod playbar;
 pub mod prompt;
+pub mod raster;
 pub mod routing;
 pub mod search;
 pub mod text;

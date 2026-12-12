@@ -77,11 +77,17 @@ The lock screen:
 - The user's daily compositor so far is Hyprland (`~/.config/hypr/`, read it,
   don't change it).
 
+## Password prompt (2026-12-12, after the list above)
+
+`desk-prompt` (`prompt/`) and `authkit/` are built; runtime grants now ask for the password (`docs/control.md`,
+decision 7). Tested nested: `tests/ipc_prompt.py` with a stand-in helper, and the real helper with a stand-in PAM rule.
+
 ## Not verified
 
 - On a TTY (the user may have since; ask): VT switching, touchpad, keyboard
   LEDs, monitor hotplug and turning the panel off, rotation direction, lid
   switch, media keys, color picker, device name matching, mouse drag resize.
+- The grant prompt on the real session with the real password (needs the compositor package installed and a new login).
 - Unlocking with the real password had not been reported back (now with `desk-lock`, which must be installed or the screen cannot be locked).
 - The lock screen with several monitors, and with fractional scale.
 - The hub, the screenshot tool (region dragging above all) and the new binds on the real session; the hub's keyboard focus on an empty workspace, multi-monitor and hotplug.
@@ -91,7 +97,7 @@ The lock screen:
 
 - The direction, agreed with the user: a desktop of separate binaries (launcher,
   audio, Bluetooth, network, file picker, lock client) over IPC. Build order and
-  security design in `docs/ipc.md`. Open: the password prompt, the grant
+  security design in `docs/ipc.md`. Open: the grant
   indicator and revoke key, a real `screenshot` command in the compositor
   (`cctl screenshot` only checks the `capture` scope, then runs `desk-screenshot`), pointer
   input (`docs/control.md`), growing the hub from its first draft (settings

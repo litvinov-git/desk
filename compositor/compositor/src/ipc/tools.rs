@@ -57,7 +57,7 @@ pub fn open_checked(path: &Path, owners: &[u32]) -> io::Result<File> {
 
 /// Whose files tools may be. In a debug build also the user's own, so that
 /// `target/` works; release builds accept only root.
-fn trusted_owners() -> Vec<u32> {
+pub fn trusted_owners() -> Vec<u32> {
     let mut owners = vec![0];
     if cfg!(debug_assertions) {
         owners.push(super::socket::euid());

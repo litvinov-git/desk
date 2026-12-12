@@ -3,6 +3,7 @@
 
 use std::ffi::CStr;
 
+use deskkit::{password, theme::Palette};
 use egui::{Align2, Color32, Context, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 
 use crate::battery::Battery;
@@ -22,12 +23,10 @@ pub struct Content {
 }
 
 /// The colors of the lock screen: the desktop palette, and a red for errors.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Style {
+    pub palette: Palette,
     pub background: Color32,
-    /// The password field.
-    pub field: Color32,
-    pub outline: Color32,
     pub text: Color32,
     pub secondary: Color32,
     pub error: Color32,
@@ -35,14 +34,13 @@ pub struct Style {
 
 impl Style {
     pub fn desk() -> Self {
-        let palette = deskkit::theme::Palette::desk();
+        let palette = Palette::desk();
         Self {
             background: palette.window,
-            field: palette.surface,
-            outline: palette.outline,
             text: palette.text,
             secondary: palette.secondary,
-            error: Color32::from_rgb(0xe5, 0x64, 0x6e),
+            error: password::ERROR,
+            palette,
         }
     }
 }
@@ -59,12 +57,6 @@ pub fn local_time(format: &CStr) -> String {
     };
     String::from_utf8_lossy(&buffer[..length]).into_owned()
 }
-
-const FIELD_WIDTH: f32 = 400.0;
-const FIELD_HEIGHT: f32 = 56.0;
-const DOT: f32 = 10.0;
-/// As many as fit the field.
-const MAX_DOTS: usize = 18;
 
 /// At or below this percentage an unplugged battery is shown as an error.
 const LOW_BATTERY: u8 = 15;
@@ -83,27 +75,9 @@ pub fn draw(context: &Context, screen: Rect, content: &Content, style: &Style) {
     painter.rect_filled(screen, 0.0, style.background);
     label(at(-130.0), Align2::CENTER_CENTER, 136.0, text, &content.time);
     label(at(-26.0), Align2::CENTER_CENTER, 24.0, secondary, &content.date);
-    let field = Rect::from_center_size(at(86.0), vec2(FIELD_WIDTH, FIELD_HEIGHT));
-    let outline = if content.checking {
-        secondary
-    } else if content.message.is_some() {
-        style.error
-    } else {
-        style.outline
-    };
-    painter.rect(field, 0.0, style.field, Stroke::new(1.0, outline), StrokeKind::Inside);
-    let placeholder = if content.checking { Some("Checking…") } else { (content.typed == 0).then_some("Password") };
-    if let Some(placeholder) = placeholder {
-        label(field.center(), Align2::CENTER_CENTER, 18.0, secondary, placeholder);
-    } else {
-        let dots = content.typed.min(MAX_DOTS);
-        let step = DOT * 2.0;
-        let left = field.center().x - (dots - 1) as f32 * step / 2.0;
-        for i in 0..dots {
-            let center = pos2(left + i as f32 * step, field.center().y);
-            painter.rect_filled(Rect::from_center_size(center, vec2(DOT, DOT)), 0.0, text);
-        }
-    }
+    let field = Rect::from_center_size(at(86.0), password::SIZE);
+    let typed = password::Field { typed: content.typed, checking: content.checking, failed: content.message.is_some() };
+    password::draw(&painter, field, typed, &style.palette);
 
     let below = field.bottom() + 16.0;
     label(pos2(field.left(), below), Align2::LEFT_TOP, 17.0, secondary, &content.layout);

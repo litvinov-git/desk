@@ -122,6 +122,21 @@ impl State {
         let Some(monitor) = self.outputs.iter().position(|o| o == output) else {
             return elements;
         };
+        // The password prompt is shown alone, so that nothing can be put over it.
+        if let Some((on, prompt)) = self.prompt_surface()
+            && on == monitor
+        {
+            if let Some(geometry) = layer_map_for_output(output).layer_geometry(&prompt) {
+                elements.extend(AsRenderElements::render_elements::<Element>(
+                    &prompt,
+                    renderer,
+                    geometry.loc.to_physical(1),
+                    Scale::from(1.0),
+                    1.0,
+                ));
+            }
+            return elements;
+        }
         // Before the layer map is locked: finding the windows needs it too.
         let mut windows = Vec::new();
         self.window_elements(renderer, monitor, screen.loc, &mut windows);

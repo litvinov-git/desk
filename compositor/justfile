@@ -13,8 +13,8 @@ install: pkg
 nested:
     {{cargo}} run --release -j 3 -p compositor -- --winit
 
-# Format check, clippy without warnings, tests (compositor, protocol).
+# Format check, clippy without warnings, tests (compositor, protocol, cctl, desk-prompt).
 check:
     cargo fmt --all --check
-    {{cargo}} clippy -p compositor -p protocol -p cctl --all-targets --release -j 3 -- -D warnings
-    {{cargo}} test -p compositor -p protocol -p cctl --release -j 3
+    {{cargo}} clippy -p compositor -p protocol -p cctl -p desk-prompt --all-targets --release -j 3 -- -D warnings
+    {{cargo}} test -p compositor -p protocol -p cctl -p desk-prompt --release -j 3

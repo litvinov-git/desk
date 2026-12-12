@@ -1,0 +1,10 @@
+[package]
+name = "authkit"
+version.workspace = true
+edition.workspace = true
+description = "Checking the user's password: PAM and the typed password, for the lock screen and the grant prompt"
+
+[dependencies]
+libc = "0.2"
+xkeysym = "0.2"
+zeroize = "1"

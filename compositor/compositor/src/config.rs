@@ -154,6 +154,7 @@ pub const CONFIG: Config = Config {
         hide_on_key_press: true,
     },
     lock_command: "desk-lock",
+    prompt_command: "/usr/bin/desk-prompt",
     hub: Hub {
         namespace: "hub",
         fallback: Some(MENU),
