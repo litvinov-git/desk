@@ -20,7 +20,11 @@ const HUB = {
   stat(label, value, frac) {
     return `<div data-el="stat" style="display:flex;align-items:center;gap:8px;height:20px"><span data-el="stat-label" class="weak" style="font-size:calc(var(--body)*0.85)">${label}</span><span data-el="stat-value" class="weak">${value}</span><div data-el="stat-bar" style="width:48px;height:2px;background:var(--outline);position:relative"><div data-el="stat-fill" style="position:absolute;left:0;top:0;height:2px;width:${(48 * frac).toFixed(1)}px;background:var(--secondary)"></div></div></div>`;
   },
+  // deskkit::battery, unplugged: the percentage, then a 28x14 gauge with its 2x6 nub. (Plugged, egui adds a bolt.)
+  battery(percent) {
+    return `<div data-el="battery" style="display:flex;align-items:center;gap:8px;height:20px"><span data-el="battery-value" class="weak">${percent}%</span><div style="display:flex;align-items:center"><div data-el="battery-gauge" style="box-sizing:border-box;width:28px;height:14px;border:1px solid var(--secondary);position:relative"><div style="position:absolute;left:2px;top:2px;height:8px;width:${(22 * percent / 100).toFixed(1)}px;background:var(--secondary)"></div></div><div style="width:2px;height:6px;background:var(--secondary)"></div></div></div>`;
+  },
   stats() {
-    return `<div data-el="stats" style="display:flex;gap:28px;align-items:center;height:20px">${HUB.stat('CPU', '12%', 0.12)}${HUB.stat('RAM', '5.1 GB', 0.32)}${HUB.stat('BAT', '82%', 0.82)}</div>`;
+    return `<div data-el="stats" style="display:flex;gap:28px;align-items:center;height:20px">${HUB.stat('CPU', '12%', 0.12)}${HUB.stat('RAM', '5.1 GB', 0.32)}${HUB.battery(82)}</div>`;
   },
 };

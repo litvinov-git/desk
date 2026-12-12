@@ -6,7 +6,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use deskkit::hub::{self, Arrangement, RESULT_H, Result as Row, Stat};
+use deskkit::{
+    hub::{self, Arrangement, RESULT_H, Result as Row, Stat},
+    system::{self, Reading, Sampler},
+};
 use egui::{Context, Key, Modifiers, TextureHandle, TextureOptions, Ui};
 use fastframe_ui::Input;
 
@@ -14,7 +17,6 @@ use crate::{
     apps::{self, App},
     clock::Local,
     icons::{self, Lookup},
-    sysinfo::{self, Reading, Sampler},
 };
 
 /// How often the stats are read.
@@ -135,7 +137,7 @@ impl Hub {
         hub::place(ui, slots.stats, |ui| {
             let list: Vec<Stat<'_>> =
                 stats.iter().map(|(label, value, fraction)| Stat { label, value, fraction: *fraction }).collect();
-            hub::stats(ui, &list, slots.stats_align);
+            hub::stats(ui, &list, self.reading.battery, slots.stats_align);
         });
         let ctx = ui.ctx().clone();
         hub::place(ui, slots.search, |ui| self.search(ui, &ctx));
@@ -187,35 +189,13 @@ impl Hub {
     }
 }
 
-/// Label, value and fill of each stat; a battery only where there is one.
-fn stats_list(r: &Reading) -> Vec<(String, String, f32)> {
+/// Label, value and fill of each stat.
+fn stats_list(r: &Reading) -> [(&'static str, String, f32); 2] {
     let ram = if r.ram_total == 0 { 0.0 } else { r.ram_used as f32 / r.ram_total as f32 };
-    let mut list = vec![
-        ("CPU".to_string(), format!("{:.0}%", r.cpu * 100.0), r.cpu),
-        ("RAM".to_string(), sysinfo::human(r.ram_used), ram),
-    ];
-    if let Some((level, charging)) = r.battery {
-        let value = if charging { format!("{level}% +") } else { format!("{level}%") };
-        list.push(("BAT".to_string(), value, level as f32 / 100.0));
-    }
-    list
+    [("CPU", format!("{:.0}%", r.cpu * 100.0), r.cpu), ("RAM", system::human(r.ram_used), ram)]
 }
 
 /// What the stats read as, to see whether a new reading changes anything on screen.
-fn stats_text(r: &Reading) -> Vec<(String, String, u32)> {
-    stats_list(r).into_iter().map(|(a, b, f)| (a, b, (f * 48.0) as u32)).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_battery_is_shown_only_when_there_is_one() {
-        let mut r = Reading { cpu: 0.5, ram_used: 2 * 1024 * 1024, ram_total: 8 * 1024 * 1024, battery: None };
-        assert_eq!(stats_list(&r).len(), 2);
-        r.battery = Some((80, true));
-        let list = stats_list(&r);
-        assert_eq!((list[2].1.as_str(), list[0].1.as_str(), list[1].1.as_str()), ("80% +", "50%", "2.0 GB"));
-    }
+fn stats_text(r: &Reading) -> impl PartialEq {
+    (stats_list(r).map(|(_, value, fill)| (value, (fill * 48.0) as u32)), r.battery)
 }

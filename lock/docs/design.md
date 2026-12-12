@@ -45,8 +45,8 @@ battery or layout changes). The layout names are read from the keymap the compos
 
 ## Testing
 
-`cargo test -p desk-lock` covers the battery; `-p authkit` the typing logic, `-p deskkit` the layout name parsing and
-the rasteriser. The rest is tried
+`cargo test -p authkit` covers the typing logic; `-p deskkit` the battery readings, the layout name parsing and the
+rasteriser. The rest is tried
 in a nested compositor (`compositor/docs/testing.md`):
 
     target/release/compositor --winit &        # note its pid, signal only that one

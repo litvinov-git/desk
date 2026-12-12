@@ -8,9 +8,8 @@ EGL. Source in `hub/src/`:
 | `main.rs` | flags, the per-display single-instance lock (`$XDG_RUNTIME_DIR/hub-<display>.lock`) | no |
 | `apps.rs` | XDG desktop entries (all `applications` dirs, `Exec` field codes, `OnlyShowIn`, `NoDisplay`), fuzzy search with `nucleo-matcher` (name x4, keywords x2, description, id), launching | no |
 | `icons.rs` | freedesktop icon theme lookup (`index.theme` directories and `Inherits`, then `hicolor`, then `pixmaps`), PNG (`png`) and SVG (`resvg`) decoding | no |
-| `sysinfo.rs` | CPU from `/proc/stat` (a difference of two readings), RAM from `/proc/meminfo`, battery from `/sys/class/power_supply` | no |
 | `clock.rs` | local time via `localtime_r`, as text | no |
-| `ui.rs` | the egui side: search, selection, rows, stats, using `deskkit::hub` | no |
+| `ui.rs` | the egui side: search, selection, rows, stats, using `deskkit` (`hub`, `system`) | no |
 | `input.rs` | Wayland key events as egui events | keysyms |
 | `wl.rs` | smithay-client-toolkit: layer surfaces, seat, EGL (glutin) and `egui_glow`, the event loop | yes |
 

@@ -3,10 +3,8 @@
 
 use std::ffi::CStr;
 
-use deskkit::{password, theme::Palette};
-use egui::{Align2, Color32, Context, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
-
-use crate::battery::Battery;
+use deskkit::{battery, password, system::Battery, theme::Palette};
+use egui::{Align2, Color32, Context, FontId, Pos2, Rect, pos2};
 
 /// Everything the lock screen shows; it is only drawn again when this changes.
 #[derive(Clone, Default, PartialEq)]
@@ -58,9 +56,6 @@ pub fn local_time(format: &CStr) -> String {
     String::from_utf8_lossy(&buffer[..length]).into_owned()
 }
 
-/// At or below this percentage an unplugged battery is shown as an error.
-const LOW_BATTERY: u8 = 15;
-
 /// A column in the middle of the screen: time, date and the field. Under the
 /// field the layout and the battery face each other, with Caps Lock between.
 pub fn draw(context: &Context, screen: Rect, content: &Content, style: &Style) {
@@ -86,50 +81,10 @@ pub fn draw(context: &Context, screen: Rect, content: &Content, style: &Style) {
     }
     if let Some(battery) = content.battery {
         // Level with the middle of the layout's name.
-        draw_battery(&painter, pos2(field.right(), below + 10.0), battery, style);
+        let right = pos2(field.right(), below + 10.0);
+        battery::draw(&painter, right, battery, 17.0, style.secondary, style.background);
     }
     if let Some(message) = &content.message {
         label(pos2(center.x, below + 48.0), Align2::CENTER_TOP, 17.0, style.error, message);
-    }
-}
-
-/// The percentage and a gauge, ending at `right`, with a bolt across the gauge
-/// while plugged in.
-fn draw_battery(painter: &Painter, right: Pos2, battery: Battery, style: &Style) {
-    let low = !battery.plugged && battery.percent <= LOW_BATTERY;
-    // As quiet as the layout's name, unless it needs attention.
-    let tint = if low { style.error } else { style.secondary };
-
-    let gauge = vec2(28.0, 14.0);
-    let nub = vec2(2.0, 6.0);
-    let body = Rect::from_min_size(right - vec2(gauge.x + nub.x, gauge.y / 2.0), gauge);
-    let tip = pos2(body.right(), right.y - nub.y / 2.0);
-    painter.rect_filled(Rect::from_min_size(tip, nub), 0.0, tint);
-    painter.rect_stroke(body, 0.0, Stroke::new(1.0, tint), StrokeKind::Inside);
-    let mut level = body.shrink(3.0);
-    level.set_width(level.width() * f32::from(battery.percent) / 100.0);
-    painter.rect_filled(level, 0.0, tint);
-
-    if battery.plugged {
-        draw_bolt(painter, body.center(), tint, style.background);
-    }
-
-    painter.text(
-        pos2(body.left() - 8.0, right.y),
-        Align2::RIGHT_CENTER,
-        format!("{}%", battery.percent),
-        FontId::proportional(17.0),
-        tint,
-    );
-}
-
-/// A lightning bolt, edged with `edge` to stand out from what is under it.
-fn draw_bolt(painter: &Painter, center: Pos2, fill: Color32, edge: Color32) {
-    let at = |x: f32, y: f32| center + vec2(x, y);
-    let outline = vec![at(3.0, -10.0), at(-6.0, 1.5), at(-1.0, 1.5), at(-3.0, 10.0), at(6.0, -1.5), at(1.0, -1.5)];
-    painter.add(Shape::closed_line(outline, Stroke::new(3.0, edge)));
-    // egui only fills convex shapes: two triangles that overlap in the middle.
-    for half in [[at(3.0, -10.0), at(1.5, 1.5), at(-6.0, 1.5)], [at(-3.0, 10.0), at(-1.5, -1.5), at(6.0, -1.5)]] {
-        painter.add(Shape::convex_polygon(half.to_vec(), fill, Stroke::NONE));
     }
 }

@@ -6,7 +6,6 @@ mod apps;
 mod clock;
 mod icons;
 mod input;
-mod sysinfo;
 mod ui;
 mod wl;
 

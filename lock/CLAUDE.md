@@ -13,7 +13,6 @@ point of the design.
 | File | Role |
 |---|---|
 | `lock/src/main.rs` | the Wayland side: lock request, one lock surface per monitor, keyboard, PAM thread, one second timer |
-| `lock/src/battery.rs` | `/sys/class/power_supply`; unit tested |
 | `lock/src/ui.rs` | the egui drawing (deskkit palette): time, date, field, layout, Caps Lock, battery |
 
 The typing logic and the PAM check are `../authkit/` (shared with the compositor's grant prompt), the password field and

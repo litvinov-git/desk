@@ -5,13 +5,16 @@
 //! kill, a refused lock) the session is never unlocked: the compositor keeps it locked and starts this program again.
 //! See `lock/CLAUDE.md` and `lock/docs/`.
 
-mod battery;
 mod ui;
 
 use std::{panic::AssertUnwindSafe, time::Duration};
 
 use authkit::Entry;
-use deskkit::{raster::Raster, text::layout_names};
+use deskkit::{
+    raster::Raster,
+    system::{self, Battery},
+    text::layout_names,
+};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     delegate_compositor, delegate_keyboard, delegate_output, delegate_registry, delegate_seat, delegate_session_lock,
@@ -45,10 +48,7 @@ use wayland_client::{
     protocol::{wl_keyboard, wl_output, wl_seat, wl_surface},
 };
 
-use self::{
-    battery::Battery,
-    ui::{Content, Style, local_time},
-};
+use self::ui::{Content, Style, local_time};
 
 /// What the other threads tell the event loop.
 enum Message {
@@ -137,7 +137,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         screens: Vec::new(),
         keyboard: None,
         entry: Entry::default(),
-        battery: battery::read(),
+        battery: system::battery(),
         modifiers: Modifiers::default(),
         layouts: Vec::new(),
         layout: 0,
@@ -161,7 +161,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
 
     // The clock and the battery.
     handle.insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, app| {
-        app.battery = battery::read();
+        app.battery = system::battery();
         app.redraw();
         TimeoutAction::ToDuration(Duration::from_secs(1))
     })?;

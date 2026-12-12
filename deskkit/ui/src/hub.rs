@@ -2,7 +2,11 @@
 //! place them. Ported from the drafts `app-results`, `clock`, `system-stats` and `hub-*` (`deskkit/mockup/drafts/`); the
 //! numbers are the ones measured there.
 
-use crate::widgets::{paint_text, soft};
+use crate::{
+    battery,
+    system::Battery,
+    widgets::{paint_text, soft},
+};
 use egui::{
     Align, Align2, Color32, FontId, Rect, Response, Sense, TextStyle, TextureId, Ui, UiBuilder, Vec2, pos2, vec2,
 };
@@ -90,8 +94,8 @@ pub struct Stat<'a> {
     pub fraction: f32,
 }
 
-/// The stats on one line, `align`ed in the space (start, centre or end).
-pub fn stats(ui: &mut Ui, stats: &[Stat<'_>], align: Align) {
+/// The stats and then the battery on one line, `align`ed in the space (start, centre or end).
+pub fn stats(ui: &mut Ui, stats: &[Stat<'_>], battery: Option<Battery>, align: Align) {
     let body = TextStyle::Body.resolve(ui.style()).size;
     let small = body * 0.85;
     let weak = ui.visuals().weak_text_color();
@@ -101,7 +105,9 @@ pub fn stats(ui: &mut Ui, stats: &[Stat<'_>], align: Align) {
         (label, value, label + 8.0 + value + 8.0 + BAR_W)
     };
     let widths: Vec<_> = stats.iter().map(|s| layout(ui, s)).collect();
-    let total: f32 = widths.iter().map(|w| w.2).sum::<f32>() + STAT_GAP * stats.len().saturating_sub(1) as f32;
+    let mut total: f32 = widths.iter().map(|w| w.2).sum::<f32>() + STAT_GAP * stats.len().saturating_sub(1) as f32;
+    let battery_w = battery.map(|b| battery::width(ui.painter(), b, body));
+    total += battery_w.map_or(0.0, |w| STAT_GAP + w);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), STATS_H), Sense::hover());
     let mut x = match align {
         Align::Min => rect.left(),
@@ -119,6 +125,10 @@ pub fn stats(ui: &mut Ui, stats: &[Stat<'_>], align: Align) {
         let filled = Rect::from_min_size(bar.min, vec2(BAR_W * s.fraction.clamp(0.0, 1.0), 2.0));
         painter.rect_filled(filled, 0.0, fill);
         x += whole + STAT_GAP;
+    }
+    if let (Some(state), Some(w)) = (battery, battery_w) {
+        let right = pos2(x + w, rect.center().y);
+        battery::draw(ui.painter(), right, state, body, weak, ui.visuals().panel_fill);
     }
 }
 

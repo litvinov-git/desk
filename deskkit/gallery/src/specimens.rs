@@ -10,6 +10,7 @@ use deskkit::{
     items, layout, page,
     playbar::{self, Data},
     prompt::{INVERT, Prompt},
+    system::Battery,
     widgets::{Entry, entry, field, guide, list, numbered_row},
 };
 use egui::{Align, Sense, TextureHandle, Ui};
@@ -442,18 +443,16 @@ fn grant_prompt(ui: &mut Ui, _: &mut State, _: &Ctx) {
     grant::draw(ui.painter(), ui.max_rect(), &content, &deskkit::theme::Palette::desk());
 }
 
-fn fake_stats() -> [Stat<'static>; 3] {
-    [
-        Stat { label: "CPU", value: "12%", fraction: 0.12 },
-        Stat { label: "RAM", value: "5.1 GB", fraction: 0.32 },
-        Stat { label: "BAT", value: "82%", fraction: 0.82 },
-    ]
+const FAKE_BATTERY: Battery = Battery { percent: 82, plugged: false };
+
+fn fake_stats() -> [Stat<'static>; 2] {
+    [Stat { label: "CPU", value: "12%", fraction: 0.12 }, Stat { label: "RAM", value: "5.1 GB", fraction: 0.32 }]
 }
 
 /// CPU, RAM and battery, quietly.
 fn system_stats(ui: &mut Ui, _: &mut State, _: &Ctx) {
     ui.add_space(12.0);
-    hub::stats(ui, &fake_stats(), Align::Center);
+    hub::stats(ui, &fake_stats(), Some(FAKE_BATTERY), Align::Center);
 }
 
 /// The whole hub in one of its arrangements.
@@ -461,5 +460,5 @@ fn hub_page(ui: &mut Ui, st: &mut State, arrangement: Arrangement) {
     let slots = hub::slots(arrangement, ui.available_rect_before_wrap());
     hub::place(ui, slots.clock, |ui| hub::clock(ui, "14:07", "Saturday, 12 December", slots.clock_align));
     hub::place(ui, slots.search, |ui| apps_search(ui, st, if arrangement == Arrangement::Centred { 3 } else { 6 }));
-    hub::place(ui, slots.stats, |ui| hub::stats(ui, &fake_stats(), slots.stats_align));
+    hub::place(ui, slots.stats, |ui| hub::stats(ui, &fake_stats(), Some(FAKE_BATTERY), slots.stats_align));
 }
