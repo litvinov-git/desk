@@ -1,7 +1,7 @@
 # Local package: builds the checkout this file lives in (no download), so
 # `just screenshot::install` is the whole update. The checkout is the desk repository root.
 pkgname=desk-screenshot
-pkgver=0.1.0.r98.g1f547c6
+pkgver=0.1.0.r104.g50d7790
 pkgrel=1
 pkgdesc='Screenshot tool for the desk desktop: region, screen and window, to a file and the clipboard'
 arch=(x86_64)
