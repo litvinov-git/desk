@@ -85,7 +85,7 @@ copy, without drawing it again.
 
 | Key                       | Action                                |
 |---------------------------|---------------------------------------|
-| Super (tap)               | toggle fuzzel                         |
+| Super (tap), Super+Space  | toggle the hub (hide the windows of the monitor, focus the hub; again: bring them back; fuzzel if there is no hub) |
 | Super+Return, Super+R     | terminal                              |
 | Super+Q                   | close window                          |
 | Super+B                   | toggle dwindle/monocle                |

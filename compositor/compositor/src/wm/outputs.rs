@@ -89,6 +89,7 @@ impl State {
         }
         output.leave_all();
         self.outputs.remove(i);
+        self.hub_monitor = None;
         let shown = self.workspaces.remove_monitor(i);
         self.remembered_outputs.insert(output.name(), shown);
         self.lock.output_removed(output);

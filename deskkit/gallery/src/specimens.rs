@@ -5,12 +5,14 @@
 use crate::fake::{self, Album, Song};
 use deskkit::text::fmt_time;
 use deskkit::{
-    grid, items, layout, page,
+    grid,
+    hub::{self, Arrangement, Result as AppResult, Stat},
+    items, layout, page,
     playbar::{self, Data},
     prompt::{INVERT, Prompt},
     widgets::{Entry, entry, field, guide, list, numbered_row},
 };
-use egui::{Sense, TextureHandle, Ui};
+use egui::{Align, Sense, TextureHandle, Ui};
 use fastframe_ui::Input;
 use std::collections::HashMap;
 
@@ -48,6 +50,8 @@ pub struct State {
     pub query: String,
     /// The entry of the sort guide specimen that was clicked.
     pub sort: usize,
+    /// The text of the hub specimens' search.
+    pub apps_query: String,
     /// The plain field takes the keyboard on its first frame.
     pub focus: bool,
     pub albums: Vec<Album>,
@@ -75,6 +79,7 @@ impl Default for State {
         let on = Prompt::lit;
         Self {
             query: String::new(),
+            apps_query: String::new(),
             sort: 0,
             focus: false,
             albums: fake::albums(),
@@ -166,6 +171,12 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "key guide", show: key_guide, keys: None },
     Specimen { name: "pair list", show: pair_list, keys: None },
     Specimen { name: "search field", show: search, keys: None },
+    Specimen { name: "app results", show: app_results, keys: None },
+    Specimen { name: "clock", show: clock, keys: None },
+    Specimen { name: "system stats", show: system_stats, keys: None },
+    Specimen { name: "hub centred", show: |ui, st, _| hub_page(ui, st, Arrangement::Centred), keys: None },
+    Specimen { name: "hub split", show: |ui, st, _| hub_page(ui, st, Arrangement::Split), keys: None },
+    Specimen { name: "hub corner", show: |ui, st, _| hub_page(ui, st, Arrangement::Corner), keys: None },
 ];
 
 /// The grid's keys.
@@ -375,4 +386,63 @@ fn search(ui: &mut Ui, st: &mut State, _: &Ctx) {
 /// Owned pairs from literals.
 fn pairs(items: &[(&str, &str)]) -> Vec<(String, String)> {
     items.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+}
+
+/// Apps for the hub specimens: name and description, one description too long for the row.
+const APPS: &[(&str, &str)] = &[
+    ("Firefox", "Web browser"),
+    ("Files", "Browse the file system"),
+    ("Terminal", "rio, a GPU terminal emulator"),
+    ("Telegram", "Messaging with a very long description that has to be cut where the row ends and not a pixel later"),
+    ("mpdgrid", "Music player for mpd"),
+    ("Calculator", "Do the sums"),
+    ("Settings", "Sound, network, display"),
+];
+
+/// The hub's search: a field and at most `n` of the apps matching it loosely, the first one highlighted.
+fn apps_search(ui: &mut Ui, st: &mut State, n: usize) {
+    let mut focus = !std::mem::replace(&mut st.focus, true);
+    field(ui, Input::search(&mut st.apps_query).clear_on_escape(false), egui::Id::unique("hub-search"), &mut focus);
+    ui.add_space(8.0);
+    let found = deskkit::search::fuzzy(APPS.iter().map(|(name, _)| name), &st.apps_query);
+    for (row, &i) in found.iter().take(n).enumerate() {
+        let (name, description) = APPS[i];
+        hub::result_row(ui, &AppResult { name, description, icon: None }, row == 0);
+    }
+}
+
+/// The app search on its own, centred.
+fn app_results(ui: &mut Ui, st: &mut State, _: &Ctx) {
+    let area = ui.available_rect_before_wrap();
+    let (x, y) = (area.center().x, area.top());
+    let column = egui::Rect::from_min_max(egui::pos2(x - 260.0, y), egui::pos2(x + 260.0, area.bottom()));
+    hub::place(ui, column, |ui| apps_search(ui, st, 6));
+}
+
+/// The clock and date.
+fn clock(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    ui.add_space(90.0);
+    hub::clock(ui, "14:07", "Saturday, 12 December", Align::Center);
+}
+
+fn fake_stats() -> [Stat<'static>; 3] {
+    [
+        Stat { label: "CPU", value: "12%", fraction: 0.12 },
+        Stat { label: "RAM", value: "5.1 GB", fraction: 0.32 },
+        Stat { label: "BAT", value: "82%", fraction: 0.82 },
+    ]
+}
+
+/// CPU, RAM and battery, quietly.
+fn system_stats(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    ui.add_space(12.0);
+    hub::stats(ui, &fake_stats(), Align::Center);
+}
+
+/// The whole hub in one of its arrangements.
+fn hub_page(ui: &mut Ui, st: &mut State, arrangement: Arrangement) {
+    let slots = hub::slots(arrangement, ui.available_rect_before_wrap());
+    hub::place(ui, slots.clock, |ui| hub::clock(ui, "14:07", "Saturday, 12 December", slots.clock_align));
+    hub::place(ui, slots.search, |ui| apps_search(ui, st, if arrangement == Arrangement::Centred { 3 } else { 6 }));
+    hub::place(ui, slots.stats, |ui| hub::stats(ui, &fake_stats(), slots.stats_align));
 }

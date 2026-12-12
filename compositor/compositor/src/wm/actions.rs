@@ -23,6 +23,7 @@ impl State {
                 self.arrange();
             }
             Action::Lock => self.lock_screen(),
+            Action::ToggleHub => self.toggle_hub(),
             Action::ToggleSplit => self.toggle_split(),
             Action::Focus(direction) => self.focus_direction(direction),
             Action::Swap(direction) => self.swap(direction),

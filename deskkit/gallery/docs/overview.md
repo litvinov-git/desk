@@ -25,7 +25,7 @@ at 320, 560 and 900 pt side by side.
 here albums with generated covers, an app launcher's icons would be the same code), **cover page** (a picture and a list with a
 heading), **split layout** (side panel and grid as the player lays them out), **detail pane**, **item list**, **playbar** (a fake player:
 play, seek, next, previous), **key guide** (a choice, actions, many entries that wrap: all one component), **pair list**
-(details and keybinds: one component) and **search field**. Specimens with a list or a grid have `keys` (`Keys { prompt,
+(details and keybinds: one component) **search field**, and the hub's pieces: **app results** (field, fuzzy results with icon, name, description), **clock**, **system stats** and the three arrangements **hub centred**, **hub split**, **hub corner** (`deskkit::hub`). Specimens with a list or a grid have `keys` (`Keys { prompt,
 sort }`) so the window can route the keys to them; they use the same code as the player's pages (`items`, `Prompt`, `grid`,
 `page`, `numbered_row`). Fake data and generated covers are in `fake.rs`.
 

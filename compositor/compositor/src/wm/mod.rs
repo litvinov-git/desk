@@ -6,6 +6,7 @@ pub mod outputs;
 
 mod actions;
 mod focus;
+mod hub;
 mod spawn;
 mod windows;
 

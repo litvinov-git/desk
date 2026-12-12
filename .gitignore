@@ -7,3 +7,6 @@
 /player/pkg/src/
 /player/pkg/pkg/
 /player/pkg/*.pkg.tar.*
+/hub/pkg/src/
+/hub/pkg/pkg/
+/hub/pkg/*.pkg.tar.*

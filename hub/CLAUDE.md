@@ -1,0 +1,33 @@
+# hub
+
+The desktop's hub: a launcher, a clock and quiet system stats, living on a wlr-layer-shell `BACKGROUND` surface
+that covers every output, below all regular windows. It shows through on an empty workspace, and when the compositor
+hides the windows of a monitor (Super tapped alone). First draft: it works and is meant to be tuned.
+
+## Working on this project
+
+This is the `hub/` project of the desk monorepo (see the root `CLAUDE.md`). One crate, `hub/` (package `hub`, the
+binary). Shell commands run from the repository root.
+
+- `docs/overview.md`: how it fits together (the modules, the compositor's side, what could not be verified).
+- The look comes from `deskkit` (`deskkit/ui/src/hub.rs`: result row, clock, stats, the three arrangements). New
+  looks are drafted in `deskkit/mockup/` first (root `CLAUDE.md`, "Drafting UI"), then ported; do not tune numbers here.
+- Configuration is a flag or an environment variable for now: `--arrangement centred|split|corner`
+  (`HUB_ARRANGEMENT`), `HUB_ICON_THEME`. The compositor's side (the `hub` namespace, Super, the autostart) is in
+  `compositor/compositor/src/config.rs`.
+
+## Checks
+
+    just hub::check        # fmt, clippy -D warnings, tests, rustdoc
+    just hub::build
+
+Packaging follows the root convention: `just hub::pkg` builds `pkg/PKGBUILD` as you; `just hub::install` (or the root
+`just install`) installs it. Never install or run `sudo` for the user: give them the command.
+
+## Care
+
+- Test only in a nested compositor (`compositor/docs/testing.md`) with your own processes; the single-instance lock
+  is per `WAYLAND_DISPLAY`, so a nested hub never meets the session's.
+- The hub draws only when something changed (a key, the pointer, the minute, a stats reading). Do not add a frame loop.
+- Swap interval is 0: the surface is below other windows and may never get a frame callback; a blocking swap
+  would freeze the daemon.

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Hub
+Comment=Launcher, clock and system stats on the desktop background
+Exec=hub
+Icon=system-search
+Terminal=false
+NoDisplay=true
+Categories=Utility;

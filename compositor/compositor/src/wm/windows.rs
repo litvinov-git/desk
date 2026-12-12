@@ -102,6 +102,10 @@ impl State {
             self.workspaces.show(placement.workspace);
         }
         self.layer_focus = None;
+        // An app appearing where the hub is shown ends it.
+        if let Some(monitor) = self.workspaces.monitor_of(placement.workspace) {
+            self.restore_from_hub(monitor);
+        }
         self.arrange();
     }
 
@@ -186,6 +190,7 @@ impl State {
     pub fn show_workspace(&mut self, index: usize) {
         self.layer_focus = None;
         self.workspaces.show(index);
+        self.restore_from_hub(self.workspaces.active);
         tracing::debug!(name = self.workspaces.list[index].name, "showing workspace");
         self.arrange();
     }

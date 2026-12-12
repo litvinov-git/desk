@@ -4,6 +4,7 @@ cargo := "systemd-run --user --scope -q -p CPUQuota=300% -p CPUWeight=20 nice -n
 mod compositor 'compositor/justfile'
 mod player 'player/justfile'
 mod deskkit 'deskkit/justfile'
+mod hub 'hub/justfile'
 
 # Format check, clippy without warnings, tests, rustdoc without warnings: the whole workspace.
 check:
@@ -16,4 +17,5 @@ check:
 install:
     just compositor::pkg
     just player::pkg
-    sudo pacman -U compositor/pkg/compositor-*.pkg.tar.zst player/pkg/mpdgrid-*.pkg.tar.zst
+    just hub::pkg
+    sudo pacman -U compositor/pkg/compositor-*.pkg.tar.zst player/pkg/mpdgrid-*.pkg.tar.zst hub/pkg/hub-*.pkg.tar.zst

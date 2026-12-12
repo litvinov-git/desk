@@ -7,8 +7,9 @@ members = [
     "player/egui",
     "deskkit/ui",
     "deskkit/gallery",
+    "hub/hub",
 ]
-default-members = ["compositor/compositor", "player/egui"]
+default-members = ["compositor/compositor", "player/egui", "hub/hub"]
 
 [workspace.package]
 version = "0.1.0"

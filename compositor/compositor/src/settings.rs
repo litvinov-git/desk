@@ -35,6 +35,7 @@ pub struct Config {
     pub touchpad: Touchpad,
     pub cursor: Cursor,
     pub lock_screen: LockStyle,
+    pub hub: Hub,
     /// Monitors whose name starts with this are placed rightmost.
     pub internal_output_prefix: &'static str,
 }
@@ -84,6 +85,8 @@ pub enum Action {
     ToggleMonocle,
     /// Locks the screen.
     Lock,
+    /// Hides the windows of the focused monitor and focuses the hub, or brings them back.
+    ToggleHub,
     /// Turns the focused window's dwindle split.
     ToggleSplit,
     Focus(Direction),
@@ -115,6 +118,14 @@ pub struct LockStyle {
     pub text: u32,
     pub secondary: u32,
     pub error: u32,
+}
+
+/// The hub: a launcher living on a background layer surface under the windows.
+pub struct Hub {
+    /// Namespace of the hub's layer surface.
+    pub namespace: &'static str,
+    /// Run instead when no hub surface exists on the monitor.
+    pub fallback: Option<&'static str>,
 }
 
 pub struct Border {
