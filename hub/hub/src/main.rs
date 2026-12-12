@@ -9,32 +9,23 @@ mod input;
 mod ui;
 mod wl;
 
-use deskkit::hub::Arrangement;
-
-const USAGE: &str = "usage: hub [--arrangement centred|split|corner] [--list]";
+const USAGE: &str = "usage: hub [--list]";
 
 fn main() {
-    let mut arrangement = std::env::var("HUB_ARRANGEMENT").ok().and_then(|a| Arrangement::parse(&a));
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--arrangement" => match args.next().and_then(|a| Arrangement::parse(&a)) {
-                Some(a) => arrangement = Some(a),
-                None => exit(USAGE),
-            },
-            // The applications as the hub sees them, for checking the desktop files.
-            "--list" => {
-                for app in apps::load() {
-                    println!("{}\t{}\t{}\t{}", app.id, app.name, app.icon, app.command());
-                }
-                return;
+    match std::env::args().nth(1).as_deref() {
+        // The applications as the hub sees them, for checking the desktop files.
+        Some("--list") => {
+            for app in apps::load() {
+                println!("{}\t{}\t{}\t{}", app.id, app.name, app.icon, app.command());
             }
-            _ => exit(USAGE),
+            return;
         }
+        Some(_) => exit(USAGE),
+        None => {}
     }
     // One hub per display; a second one leaves quietly (`hub-session` then stops too).
     let Some(_lock) = single_instance() else { return };
-    if let Err(err) = wl::run(arrangement.unwrap_or(Arrangement::Centred)) {
+    if let Err(err) = wl::run() {
         eprintln!("hub: {err}");
         // 3: the compositor is gone, which `hub-session` takes as the end of the session.
         std::process::exit(if wl::compositor_gone() { 3 } else { 1 });

@@ -4,7 +4,7 @@
 //! it asks [`command`] and acts on the answer, or on the event itself before asking.
 
 use crate::{
-    input::{self as keyboard, Pressed, movement},
+    input::{self as keyboard, Pressed, arrow, movement},
     prompt::{INVERT, Out, Prompt},
 };
 use crate::{
@@ -55,8 +55,8 @@ pub fn command<T>(keys: &Keymap, event: &Event, prompt: Option<&Prompt<T>>) -> C
     }
 }
 
-/// The keys of a page that is one list: moves, Enter, search, sort, Esc and the keybinds list (`help`). An app with such
-/// a page calls this before drawing and has the desktop's keys without routing of its own. Returns the letter picked in
+/// The keys of a page that is one list or grid: moves (all four arrows: such a page has no other use for left and
+/// right), Enter, search, sort, Esc and the keybinds list (`help`). An app with such a page calls this before drawing and has the desktop's keys without routing of its own. Returns the letter picked in
 /// the sort list. The events the list has used are taken out, so no widget drawn later sees them.
 pub fn single_list<T>(ui: &egui::Ui, keys: &Keymap, prompt: &mut Prompt<T>, help: &mut bool) -> Option<char> {
     let mut sort = None;
@@ -65,7 +65,12 @@ pub fn single_list<T>(ui: &egui::Ui, keys: &Keymap, prompt: &mut Prompt<T>, help
             *help = !closes_help(keys, &event);
             continue;
         }
-        match command(keys, &event, Some(&*prompt)) {
+        let sideways = [Direction::Left, Direction::Right].into_iter().find(|&way| keyboard::plain(&event, arrow(way)));
+        let asked = match sideways {
+            Some(way) => Command::Move(Nav::Move(way)),
+            None => command(keys, &event, Some(&*prompt)),
+        };
+        match asked {
             // With no highlight, Enter only brings it back.
             Command::Move(nav) => {
                 if !(prompt.bring_back() && nav == Nav::Enter) {
@@ -185,6 +190,11 @@ mod tests {
         assert!(prompt.idle());
         assert_eq!(send(&mut prompt, Key::K).1, 1);
         assert_eq!(send(&mut prompt, Key::I).1, 0);
+        // All four arrows move, and the sideways motion keys too.
+        assert_eq!(send(&mut prompt, Key::ArrowRight).1, 1);
+        assert_eq!(send(&mut prompt, Key::L).1, 2);
+        assert_eq!(send(&mut prompt, Key::ArrowLeft).1, 1);
+        assert_eq!(send(&mut prompt, Key::J).1, 0);
         send(&mut prompt, Key::F);
         assert!(prompt.takes_text());
         send(&mut prompt, Key::Escape);

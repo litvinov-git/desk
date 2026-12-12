@@ -1,6 +1,6 @@
 # hub
 
-The desktop's hub: a launcher, a clock and quiet system stats, living on a wlr-layer-shell `BACKGROUND` surface
+The desktop's hub: a large clock, the applications as a grid and quiet system stats, living on a wlr-layer-shell `BACKGROUND` surface
 that covers every output, below all regular windows. It shows through on an empty workspace, and when the compositor
 hides the windows of a monitor (Super tapped alone). First draft: it works and is meant to be tuned.
 
@@ -10,10 +10,9 @@ This is the `hub/` project of the desk monorepo (see the root `CLAUDE.md`). One 
 binary). Shell commands run from the repository root.
 
 - `docs/overview.md`: how it fits together (the modules, the compositor's side, what could not be verified).
-- The look comes from `deskkit` (`deskkit/ui/src/hub.rs`: result row, clock, stats, the three arrangements). New
+- The look comes from `deskkit` (`deskkit/ui/src/hub.rs`: clock, app tile, stats, where they go). New
   looks are drafted in `deskkit/mockup/` first (root `CLAUDE.md`, "Drafting UI"), then ported; do not tune numbers here.
-- Configuration is a flag or an environment variable for now: `--arrangement centred|split|corner`
-  (`HUB_ARRANGEMENT`), `HUB_ICON_THEME`. The compositor's side (the `hub` namespace, Super, the autostart) is in
+- Configuration is an environment variable for now: `HUB_ICON_THEME`. The compositor's side (the `hub` namespace, Super, the autostart) is in
   `compositor/compositor/src/config.rs`.
 
 ## Checks

@@ -14,8 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use deskkit::hub::Arrangement;
-use egui::{Event, PointerButton, RawInput, pos2, vec2};
+use egui::{CursorIcon, Event, MouseWheelSource, MouseWheelUnit, PointerButton, RawInput, TouchPhase, pos2, vec2};
 use glow::HasContext;
 use glutin::{
     config::{Config, ConfigSurfaceTypes, ConfigTemplateBuilder},
@@ -28,7 +27,7 @@ use raw_window_handle::{RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle,
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
-    delegate_seat,
+    delegate_seat, delegate_shm,
     output::{OutputHandler, OutputState},
     reexports::{
         calloop::{EventLoop, LoopHandle, ping},
@@ -44,7 +43,9 @@ use smithay_client_toolkit::{
     seat::{
         Capability, SeatHandler, SeatState,
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
-        pointer::{PointerEvent, PointerEventKind, PointerHandler},
+        pointer::{
+            AxisScroll, CursorIcon as Shape, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer,
+        },
     },
     shell::{
         WaylandSurface,
@@ -52,6 +53,7 @@ use smithay_client_toolkit::{
             Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
         },
     },
+    shm::{Shm, ShmHandler},
 };
 
 use crate::{input, ui::Hub};
@@ -60,8 +62,8 @@ use crate::{input, ui::Hub};
 const NAMESPACE: &str = "hub";
 /// How often the clock and the stats are looked at.
 const TICK: Duration = Duration::from_secs(1);
-/// Space around the arrangement, in points.
-const MARGIN: i8 = 16;
+/// The shortest time between two frames of an animation (a scroll settling).
+const FRAME: Duration = Duration::from_millis(16);
 
 struct Surf {
     layer: LayerSurface,
@@ -89,6 +91,7 @@ struct App {
     output_state: OutputState,
     compositor: CompositorState,
     layer_shell: LayerShell,
+    shm: Shm,
 
     display: Display,
     config: Config,
@@ -98,7 +101,9 @@ struct App {
     /// The surface that gets the input: the last one the keyboard or the pointer was on.
     active: usize,
     keyboard: Option<wl_keyboard::WlKeyboard>,
-    pointer: Option<wl_pointer::WlPointer>,
+    pointer: Option<ThemedPointer>,
+    /// The cursor's shape over the hub.
+    cursor: Shape,
     keyboard_focus: bool,
     modifiers: egui::Modifiers,
     pointer_at: egui::Pos2,
@@ -117,12 +122,14 @@ pub fn compositor_gone() -> bool {
     Connection::connect_to_env().is_err()
 }
 
-pub fn run(arrangement: Arrangement) -> Result<(), Box<dyn Error>> {
+pub fn run() -> Result<(), Box<dyn Error>> {
     let conn = Connection::connect_to_env()?;
     let (globals, event_queue) = registry_queue_init(&conn)?;
     let qh = event_queue.handle();
     let compositor = CompositorState::bind(&globals, &qh)?;
     let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| "the compositor has no wlr-layer-shell")?;
+
+    let shm = Shm::bind(&globals, &qh)?;
 
     // Safety: the display pointer stays valid as long as `conn` lives, which is as long as the app.
     let display = unsafe {
@@ -163,6 +170,7 @@ pub fn run(arrangement: Arrangement) -> Result<(), Box<dyn Error>> {
         output_state: OutputState::new(&globals, &qh),
         compositor,
         layer_shell,
+        shm,
         display,
         config,
         gl: None,
@@ -170,12 +178,13 @@ pub fn run(arrangement: Arrangement) -> Result<(), Box<dyn Error>> {
         active: 0,
         keyboard: None,
         pointer: None,
+        cursor: Shape::Default,
         keyboard_focus: false,
         modifiers: egui::Modifiers::NONE,
         pointer_at: pos2(0.0, 0.0),
         events: Vec::new(),
         ctx,
-        hub: Hub::new(arrangement),
+        hub: Hub::new(),
         in_pass,
         started: now,
         next_tick: now + TICK,
@@ -261,14 +270,14 @@ impl App {
         let mut fill = egui::Color32::BLACK;
         let mut output = ctx.run_ui(input, |ui| {
             fill = ui.visuals().panel_fill;
-            let frame = egui::Frame::NONE.fill(fill).inner_margin(egui::Margin::same(MARGIN));
+            let frame = deskkit::layout::grid(ui.style(), false);
             egui::CentralPanel::default().frame(frame).show(ui, |ui| hub.show(ui));
         });
         self.in_pass.store(false, Ordering::Relaxed);
 
         let delay = output.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay);
         if let Some(delay) = delay.filter(|d| *d < Duration::from_secs(5)) {
-            let at = Instant::now() + delay;
+            let at = Instant::now() + delay.max(FRAME);
             self.repaint_at = Some(self.repaint_at.map_or(at, |t| t.min(at)));
         }
         let [r, g, b, a] = fill.to_normalized_gamma_f32();
@@ -282,6 +291,28 @@ impl App {
         gl.painter.paint_and_update_textures(px, output.pixels_per_point, &primitives, &mut output.textures_delta);
         if let Err(err) = egl.swap_buffers(&gl.context) {
             eprintln!("hub: swap failed: {err}");
+        }
+        if index == self.active {
+            self.set_cursor(match output.platform_output.cursor_icon {
+                CursorIcon::PointingHand => Shape::Pointer,
+                CursorIcon::Text => Shape::Text,
+                _ => Shape::Default,
+            });
+        }
+    }
+
+    fn set_cursor(&mut self, shape: Shape) {
+        if std::mem::replace(&mut self.cursor, shape) != shape {
+            self.show_cursor();
+        }
+    }
+
+    /// Tells the compositor the cursor's shape; needed again each time the pointer comes back.
+    fn show_cursor(&self) {
+        if let Some(pointer) = &self.pointer
+            && let Err(err) = pointer.set_cursor(&self.conn, self.cursor)
+        {
+            eprintln!("hub: no cursor: {err}");
         }
     }
 
@@ -467,7 +498,9 @@ impl SeatHandler for App {
             }
         }
         if capability == Capability::Pointer && self.pointer.is_none() {
-            self.pointer = self.seat_state.get_pointer(qh, &seat).ok();
+            let surface = self.compositor.create_surface(qh);
+            let shm = self.shm.wl_shm();
+            self.pointer = self.seat_state.get_pointer_with_theme(qh, &seat, shm, surface, ThemeSpec::System).ok();
         }
     }
 
@@ -477,10 +510,9 @@ impl SeatHandler for App {
         {
             keyboard.release();
         }
-        if capability == Capability::Pointer
-            && let Some(pointer) = self.pointer.take()
-        {
-            pointer.release();
+        if capability == Capability::Pointer {
+            // Dropping it releases the pointer.
+            self.pointer = None;
         }
     }
 
@@ -584,6 +616,10 @@ impl PointerHandler for App {
             let at = pos2(event.position.0 as f32, event.position.1 as f32);
             match event.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                    if matches!(event.kind, PointerEventKind::Enter { .. }) {
+                        self.hub.pointer_entered();
+                        self.show_cursor();
+                    }
                     self.pointer_at = at;
                     self.events.push(Event::PointerMoved(at));
                 }
@@ -600,10 +636,31 @@ impl PointerHandler for App {
                     self.pointer_at = at;
                     self.events.push(Event::PointerButton { pos: at, button, pressed, modifiers: self.modifiers });
                 }
-                PointerEventKind::Axis { .. } => {}
+                PointerEventKind::Axis { horizontal, vertical, .. } => {
+                    self.events.extend(wheel(horizontal, vertical, self.modifiers));
+                }
             }
             self.mark_active();
         }
+    }
+}
+
+/// A scroll as egui's event: a wheel's notches as lines, a touchpad's distance as points.
+fn wheel(horizontal: AxisScroll, vertical: AxisScroll, modifiers: egui::Modifiers) -> Option<Event> {
+    let notches = |axis: AxisScroll| axis.value120 as f32 / 120.0 + axis.discrete as f32;
+    let (unit, delta) = if notches(horizontal) != 0.0 || notches(vertical) != 0.0 {
+        (MouseWheelUnit::Line, vec2(notches(horizontal), notches(vertical)))
+    } else {
+        (MouseWheelUnit::Point, vec2(horizontal.absolute as f32, vertical.absolute as f32))
+    };
+    // Wayland counts towards the end, egui the way the content moves.
+    let (delta, phase, source) = (-delta, TouchPhase::Move, MouseWheelSource::Unknown);
+    (delta != vec2(0.0, 0.0)).then_some(Event::MouseWheel { unit, delta, phase, source, modifiers })
+}
+
+impl ShmHandler for App {
+    fn shm_state(&mut self) -> &mut Shm {
+        &mut self.shm
     }
 }
 
@@ -620,4 +677,5 @@ delegate_seat!(App);
 delegate_keyboard!(App);
 delegate_pointer!(App);
 delegate_layer!(App);
+delegate_shm!(App);
 delegate_registry!(App);

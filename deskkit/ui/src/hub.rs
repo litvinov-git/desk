@@ -1,94 +1,64 @@
-//! The pieces of the hub (the launcher): an app result row, the clock, the quiet system stats, and the arrangements that
-//! place them. Ported from the drafts `app-results`, `clock`, `system-stats` and `hub-*` (`deskkit/mockup/drafts/`); the
+//! The pieces of the hub (the launcher): a large clock, the apps as tiles of the item grid, the quiet system stats, and
+//! where they go on the screen. Ported from the drafts `hub`, `clock` and `system-stats` (`deskkit/mockup/drafts/`); the
 //! numbers are the ones measured there.
 
-use crate::{
-    battery,
-    system::Battery,
-    widgets::{paint_text, soft},
-};
+use crate::{battery, grid, image::Picture, system::Battery, widgets::soft};
 use egui::{
-    Align, Align2, Color32, FontId, Rect, Response, Sense, TextStyle, TextureId, Ui, UiBuilder, Vec2, pos2, vec2,
+    Align, Align2, Color32, FontId, Rect, Response, Sense, TextStyle, TextureHandle, Ui, UiBuilder, pos2, vec2,
 };
 
-/// A result row's height.
-pub const RESULT_H: f32 = 44.0;
-/// The icon's side in a result row.
-pub const ICON: f32 = 28.0;
-/// The clock's size, in points.
-const TIME_SIZE: f32 = 96.0;
-const DATE_SIZE: f32 = 15.0;
-/// Browser line heights of the drafts, which the rows of text keep.
-const TIME_ROW: f32 = TIME_SIZE * 1.2;
-const DATE_ROW: f32 = DATE_SIZE * 1.25;
+/// An app's icon on its tile, in points.
+pub const ICON: f32 = 64.0;
+/// How the app tiles are sized: the item grid's tiles, lower than they are wide, as an icon needs less room than a cover.
+pub const TILES: grid::Opts = grid::Opts { min_side: 140.0, aspect: 0.75, text_h: 48.0 };
+/// The width of the column the search field, the sort guide and the keybinds are in.
+const COLUMN: f32 = 480.0;
+/// The room kept for the search field or the sort guide, open or not, so the grid does not move.
+const PROMPT_H: f32 = 44.0;
 /// The stats' height, the width of a bar, and the space between stats.
-pub const STATS_H: f32 = 20.0;
-const BAR_W: f32 = 48.0;
+const STATS_H: f32 = 20.0;
+pub const BAR_W: f32 = 48.0;
 const STAT_GAP: f32 = 28.0;
 
-/// The text size that makes a list's rows `RESULT_H` high (`items::list`).
-pub fn result_text(ctx: &egui::Context) -> f32 {
-    RESULT_H / crate::theme::metrics(ctx).row
+/// One app as a tile: its icon (a stand-in square without one), its name and what it is. `lit` is the highlighted
+/// tile. Clicking the picture is the response's click.
+pub fn app_tile(
+    ui: &mut Ui,
+    fit: &grid::Fit,
+    lit: bool,
+    name: &str,
+    description: &str,
+    icon: Option<&TextureHandle>,
+) -> Response {
+    grid::cell(ui, fit, lit, Picture::Icon(icon, ICON), name, description)
 }
 
-/// One app in the results: its name, what it is, and its icon (a stand-in square without one).
-pub struct Result<'a> {
-    pub name: &'a str,
-    pub description: &'a str,
-    pub icon: Option<TextureId>,
-}
-
-/// A result row: icon, the name and, under it, the description. `lit` is the highlighted row. Clicking it is the
-/// response's click.
-pub fn result_row(ui: &mut Ui, result: &Result<'_>, lit: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), RESULT_H), Sense::click());
-    let body = TextStyle::Body.resolve(ui.style()).size;
-    if lit {
-        ui.painter().rect_filled(rect, 0.0, ui.visuals().widgets.hovered.bg_fill);
-    }
-    let icon = Rect::from_min_size(pos2(rect.left() + 8.0, rect.center().y - ICON / 2.0), Vec2::splat(ICON));
-    match result.icon {
-        Some(id) => {
-            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            ui.painter().image(id, icon, uv, Color32::WHITE);
-        }
-        None => {
-            ui.painter().rect_filled(icon, 0.0, ui.visuals().widgets.active.bg_fill);
-        }
-    }
-    let small = body * 0.85;
-    let (name_h, desc_h) = (body * 1.25, small * 1.25);
-    // A row without a description has its name on the centre line.
-    let block = if result.description.is_empty() { name_h } else { name_h + 1.0 + desc_h };
-    let top = rect.center().y - block / 2.0;
-    let left = icon.right() + 12.0;
-    let right = rect.right() - 8.0;
-    let name = Rect::from_min_max(pos2(left, top), pos2(right, top + name_h));
-    paint_text(ui, name, result.name, body, soft(ui));
-    let desc = Rect::from_min_max(pos2(left, name.bottom() + 1.0), pos2(right, name.bottom() + 1.0 + desc_h));
-    paint_text(ui, desc, result.description, small, ui.visuals().weak_text_color());
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-/// The width the clock's text takes, for `time`.
+/// The width a line of text takes.
 fn text_width(ui: &Ui, text: &str, size: f32) -> f32 {
     ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(size), Color32::WHITE).size().x
 }
 
-/// The time, large, and the date under it, quiet. `align` puts them at the start of the space or on its centre line.
-pub fn clock(ui: &mut Ui, time: &str, date: &str, align: Align) {
+/// The date's text size under a time of `time_size`.
+fn date_size(time_size: f32) -> f32 {
+    (time_size * 0.14).round().clamp(15.0, 26.0)
+}
+
+/// The height the clock takes: the rows of the browser's line heights in the draft.
+fn clock_height(time_size: f32) -> f32 {
+    time_size * 1.2 + date_size(time_size) * 1.25
+}
+
+/// The time, large (`size`, see `slots`), and the date under it, both on the centre line.
+pub fn clock(ui: &mut Ui, time: &str, date: &str, size: f32) {
     let width = ui.available_width();
-    let (text, weak) = (ui.visuals().text_color(), ui.visuals().weak_text_color());
-    let line = |ui: &mut Ui, s: &str, size: f32, row: f32, color: Color32| {
-        let (rect, _) = ui.allocate_exact_size(vec2(width, row), Sense::hover());
-        let w = text_width(ui, s, size);
-        let x = if align == Align::Center { rect.center().x - w / 2.0 } else { rect.left() };
-        let at = Rect::from_min_size(pos2(x, rect.top()), vec2(w + 1.0, row));
-        ui.painter().text(at.left_center(), Align2::LEFT_CENTER, s, FontId::proportional(size), color);
-    };
+    let (bright, text) = (ui.visuals().strong_text_color(), soft(ui));
     let spacing = std::mem::take(&mut ui.spacing_mut().item_spacing.y);
-    line(ui, time, TIME_SIZE, TIME_ROW, text);
-    line(ui, date, DATE_SIZE, DATE_ROW, weak);
+    for (s, size, row, color) in
+        [(time, size, size * 1.2, bright), (date, date_size(size), date_size(size) * 1.25, text)]
+    {
+        let (rect, _) = ui.allocate_exact_size(vec2(width, row), Sense::hover());
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, s, FontId::proportional(size), color);
+    }
     ui.spacing_mut().item_spacing.y = spacing;
 }
 
@@ -99,8 +69,8 @@ pub struct Stat<'a> {
     pub fraction: f32,
 }
 
-/// The stats and then the battery on one line, `align`ed in the space (start, centre or end).
-pub fn stats(ui: &mut Ui, stats: &[Stat<'_>], battery: Option<Battery>, align: Align) {
+/// The stats and then the battery on one line, on the centre line.
+pub fn stats(ui: &mut Ui, stats: &[Stat<'_>], battery: Option<Battery>) {
     let body = TextStyle::Body.resolve(ui.style()).size;
     let small = body * 0.85;
     let weak = ui.visuals().weak_text_color();
@@ -114,11 +84,7 @@ pub fn stats(ui: &mut Ui, stats: &[Stat<'_>], battery: Option<Battery>, align: A
     let battery_w = battery.map(|b| battery::width(ui.painter(), b, body));
     total += battery_w.map_or(0.0, |w| STAT_GAP + w);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), STATS_H), Sense::hover());
-    let mut x = match align {
-        Align::Min => rect.left(),
-        Align::Center => rect.center().x - total / 2.0,
-        Align::Max => rect.right() - total,
-    };
+    let mut x = rect.center().x - total / 2.0;
     let (outline, fill) = (ui.visuals().widgets.noninteractive.bg_stroke.color, weak);
     for (s, (label, value, whole)) in stats.iter().zip(widths) {
         let y = rect.center().y;
@@ -137,89 +103,42 @@ pub fn stats(ui: &mut Ui, stats: &[Stat<'_>], battery: Option<Battery>, align: A
     }
 }
 
-/// How the hub's three parts are placed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Arrangement {
-    /// Clock on top, search below it, stats at the foot, all on the centre line.
-    Centred,
-    /// Two columns: the clock with the stats at its foot on the left, the search on the right.
-    Split,
-    /// The clock in the top left corner, the search on the centre line, the stats in the bottom right.
-    Corner,
-}
-
-impl Arrangement {
-    pub const ALL: [Arrangement; 3] = [Arrangement::Centred, Arrangement::Split, Arrangement::Corner];
-
-    /// The name of the arrangement in a config or a flag.
-    pub fn name(self) -> &'static str {
-        match self {
-            Arrangement::Centred => "centred",
-            Arrangement::Split => "split",
-            Arrangement::Corner => "corner",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|a| a.name() == name)
-    }
-}
-
-/// Where each part goes, and how it is aligned in its rectangle.
+/// Where the hub's parts go.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slots {
     pub clock: Rect,
-    pub clock_align: Align,
-    pub search: Rect,
+    /// The time's text size: it grows with the screen.
+    pub time_size: f32,
+    /// The search field or the sort guide: a column on the centre line.
+    pub prompt: Rect,
+    /// The app tiles: the whole width, down to the stats.
+    pub grid: Rect,
     pub stats: Rect,
-    pub stats_align: Align,
 }
 
-/// The arrangement's slots in `area`. The numbers are measured in the drafts (`hub-centred`, `hub-split`, `hub-corner`).
-pub fn slots(arrangement: Arrangement, area: Rect) -> Slots {
+/// The column on the centre line of `rect`, for what would be too wide across the whole screen.
+pub fn column(rect: Rect) -> Rect {
+    let width = rect.width().min(COLUMN);
+    Rect::from_min_size(pos2(rect.center().x - width / 2.0, rect.top()), vec2(width, rect.height()))
+}
+
+/// The slots in `area`, the clock on top, then the search, the grid, and the stats at the foot. The numbers are those of
+/// the draft `hub`.
+pub fn slots(area: Rect) -> Slots {
     let (w, h) = (area.width(), area.height());
-    let at = |x: f32, y: f32, width: f32, height: f32| {
-        Rect::from_min_size(area.min + vec2(x, y), vec2(width.max(0.0), height.max(0.0)))
-    };
-    let clock_h = TIME_ROW + DATE_ROW;
-    match arrangement {
-        Arrangement::Centred => {
-            let column = w.min(480.0);
-            Slots {
-                clock: at(0.0, 12.0, w, clock_h),
-                clock_align: Align::Center,
-                search: at((w - column) / 2.0, 170.0, column, h - 170.0 - STATS_H - 8.0),
-                stats: at(0.0, h - 4.0 - STATS_H, w, STATS_H),
-                stats_align: Align::Center,
-            }
-        }
-        Arrangement::Split => {
-            let column = (w / 2.0).min(400.0);
-            Slots {
-                clock: at(24.0, 40.0, w / 2.0 - 24.0, clock_h),
-                clock_align: Align::Min,
-                search: at(w - 24.0 - column, 40.0, column, h - 40.0),
-                stats: at(24.0, h - 4.0 - STATS_H, w / 2.0 - 24.0, STATS_H),
-                stats_align: Align::Min,
-            }
-        }
-        Arrangement::Corner => {
-            let column = w.min(440.0);
-            Slots {
-                clock: at(24.0, 8.0, w / 2.0 - 24.0, clock_h),
-                clock_align: Align::Min,
-                search: at((w - column) / 2.0, 150.0, column, h - 150.0 - STATS_H - 8.0),
-                stats: at(24.0, h - 4.0 - STATS_H, w - 48.0, STATS_H),
-                stats_align: Align::Max,
-            }
-        }
-    }
+    let time_size = (h * 0.17).min(w * 0.25).round().clamp(48.0, 200.0);
+    let air = (h * 0.03).round();
+    let row = |top: f32, height: f32| Rect::from_min_size(pos2(area.left(), top), vec2(w, height.max(0.0)));
+    let clock = row(area.top() + air, clock_height(time_size));
+    let prompt = column(row(clock.bottom() + air, PROMPT_H));
+    let stats = row(area.bottom() - STATS_H, STATS_H);
+    let grid = row(prompt.bottom(), stats.top() - 8.0 - prompt.bottom());
+    Slots { clock, time_size, prompt, grid, stats }
 }
 
 /// Runs `add` in a child of `ui` limited to `rect`.
 pub fn place<R>(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
     let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(Align::Min)));
-    child.spacing_mut().item_spacing.y = 0.0;
     add(&mut child)
 }
 
@@ -228,26 +147,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_arrangement_stays_inside_the_area() {
-        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(868.0, 388.0));
-        for arrangement in Arrangement::ALL {
-            let s = slots(arrangement, area);
-            for rect in [s.clock, s.search, s.stats] {
-                assert!(area.expand(0.5).contains_rect(rect), "{arrangement:?}: {rect:?}");
+    fn the_parts_are_stacked_inside_the_area() {
+        for (w, h) in [(868.0, 388.0), (1890.0, 1050.0), (2530.0, 1410.0), (1050.0, 1890.0), (400.0, 900.0)] {
+            let area = Rect::from_min_size(pos2(15.0, 15.0), vec2(w, h));
+            let s = slots(area);
+            for rect in [s.clock, s.prompt, s.grid, s.stats] {
+                assert!(area.expand(0.5).contains_rect(rect), "{w}x{h}: {rect:?}");
             }
+            assert!(s.clock.bottom() <= s.prompt.top() && s.prompt.bottom() <= s.grid.top());
+            assert!(s.grid.bottom() < s.stats.top() && s.grid.height() > 0.0);
         }
     }
 
     #[test]
-    fn the_centred_search_is_a_480_column_on_the_centre_line() {
-        let s = slots(Arrangement::Centred, Rect::from_min_size(pos2(0.0, 0.0), vec2(868.0, 388.0)));
-        assert_eq!((s.search.left(), s.search.width(), s.search.top()), (194.0, 480.0, 170.0));
-    }
-
-    #[test]
-    fn names_round_trip() {
-        for a in Arrangement::ALL {
-            assert_eq!(Arrangement::parse(a.name()), Some(a));
-        }
+    fn the_time_grows_with_the_screen() {
+        let size = |w, h| slots(Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h))).time_size;
+        assert_eq!((size(868.0, 388.0), size(1890.0, 1050.0), size(2530.0, 1410.0)), (66.0, 179.0, 200.0));
+        assert_eq!(size(300.0, 900.0), 75.0);
     }
 }

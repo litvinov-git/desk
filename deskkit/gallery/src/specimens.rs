@@ -6,14 +6,14 @@ use crate::fake::{self, Album, Song};
 use deskkit::text::fmt_time;
 use deskkit::{
     grant, grid,
-    hub::{self, Arrangement, Result as AppResult, Stat},
+    hub::{self, Stat},
     items, layout, page,
     playbar::{self, Data},
     prompt::{INVERT, Prompt},
     system::Battery,
     widgets::{Entry, entry, field, guide, list, numbered_row},
 };
-use egui::{Align, Sense, TextureHandle, Ui};
+use egui::{Sense, TextureHandle, Ui};
 use fastframe_ui::Input;
 use std::collections::HashMap;
 
@@ -51,8 +51,9 @@ pub struct State {
     pub query: String,
     /// The entry of the sort guide specimen that was clicked.
     pub sort: usize,
-    /// The text of the hub specimens' search.
-    pub apps_query: String,
+    /// The hub's search, sort and highlight, and whether its apps are inverted.
+    pub apps: Prompt,
+    apps_reverse: bool,
     /// The plain field takes the keyboard on its first frame.
     pub focus: bool,
     pub albums: Vec<Album>,
@@ -80,7 +81,13 @@ impl Default for State {
         let on = Prompt::lit;
         Self {
             query: String::new(),
-            apps_query: String::new(),
+            apps: {
+                // As the hub opens: the search being typed.
+                let mut apps = on();
+                apps.open_search();
+                apps
+            },
+            apps_reverse: false,
             sort: 0,
             focus: false,
             albums: fake::albums(),
@@ -137,6 +144,16 @@ impl State {
         self.queue.done_sorting();
     }
 
+    /// A letter of the hub's sort list.
+    fn sort_apps(&mut self, letter: char) {
+        match letter {
+            INVERT => self.apps_reverse = !self.apps_reverse,
+            'n' => self.apps_reverse = false,
+            _ => return,
+        }
+        self.apps.done_sorting();
+    }
+
     /// The albums in the grid's order, as indices.
     fn grid_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.albums.len()).collect();
@@ -172,17 +189,16 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "key guide", show: key_guide, keys: None },
     Specimen { name: "pair list", show: pair_list, keys: None },
     Specimen { name: "search field", show: search, keys: None },
-    Specimen { name: "app results", show: app_results, keys: None },
     Specimen { name: "clock", show: clock, keys: None },
     Specimen { name: "system stats", show: system_stats, keys: None },
-    Specimen { name: "hub centred", show: |ui, st, _| hub_page(ui, st, Arrangement::Centred), keys: None },
-    Specimen { name: "hub split", show: |ui, st, _| hub_page(ui, st, Arrangement::Split), keys: None },
-    Specimen { name: "hub corner", show: |ui, st, _| hub_page(ui, st, Arrangement::Corner), keys: None },
+    Specimen { name: "hub", show: hub_page, keys: Some(APPS_KEYS) },
     Specimen { name: "grant prompt", show: grant_prompt, keys: None },
 ];
 
 /// The grid's keys.
 const GRID: Keys = Keys { prompt: |s| &mut s.grid, sort: State::sort_grid };
+/// The hub's keys.
+const APPS_KEYS: Keys = Keys { prompt: |s| &mut s.apps, sort: State::sort_apps };
 /// The queue's keys.
 const QUEUE: Keys = Keys { prompt: |s| &mut s.queue, sort: State::sort_queue };
 
@@ -390,41 +406,23 @@ fn pairs(items: &[(&str, &str)]) -> Vec<(String, String)> {
     items.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
 }
 
-/// Apps for the hub specimens: name and description, one description too long for the row.
+/// Apps for the hub specimen: name and description, one too long for its tile, one without.
 const APPS: &[(&str, &str)] = &[
-    ("Firefox", "Web browser"),
-    ("Files", "Browse the file system"),
-    ("Terminal", "rio, a GPU terminal emulator"),
-    ("Telegram", "Messaging with a very long description that has to be cut where the row ends and not a pixel later"),
-    ("mpdgrid", "Music player for mpd"),
     ("Calculator", "Do the sums"),
+    ("Files", "Browse the file system"),
+    ("Firefox", "Web browser"),
+    ("GNU Image Manipulation Program", "Create images and edit photographs"),
+    ("mpdgrid", "Music player for mpd"),
     ("Settings", "Sound, network, display"),
+    ("Telegram", "Messaging"),
+    ("Terminal", "rio, a GPU terminal emulator"),
+    ("Zed", ""),
 ];
-
-/// The hub's search: a field and at most `n` of the apps matching it loosely, the first one highlighted.
-fn apps_search(ui: &mut Ui, st: &mut State, n: usize) {
-    let mut focus = !std::mem::replace(&mut st.focus, true);
-    field(ui, Input::search(&mut st.apps_query).clear_on_escape(false), egui::Id::unique("hub-search"), &mut focus);
-    ui.add_space(8.0);
-    let found = deskkit::search::fuzzy(APPS.iter().map(|(name, _)| name), &st.apps_query);
-    for (row, &i) in found.iter().take(n).enumerate() {
-        let (name, description) = APPS[i];
-        hub::result_row(ui, &AppResult { name, description, icon: None }, row == 0);
-    }
-}
-
-/// The app search on its own, centred.
-fn app_results(ui: &mut Ui, st: &mut State, _: &Ctx) {
-    let area = ui.available_rect_before_wrap();
-    let (x, y) = (area.center().x, area.top());
-    let column = egui::Rect::from_min_max(egui::pos2(x - 260.0, y), egui::pos2(x + 260.0, area.bottom()));
-    hub::place(ui, column, |ui| apps_search(ui, st, 6));
-}
 
 /// The clock and date.
 fn clock(ui: &mut Ui, _: &mut State, _: &Ctx) {
     ui.add_space(90.0);
-    hub::clock(ui, "14:07", "Saturday, 12 December", Align::Center);
+    hub::clock(ui, "14:07", "Saturday, 12 December", 160.0);
 }
 
 fn grant_prompt(ui: &mut Ui, _: &mut State, _: &Ctx) {
@@ -452,13 +450,34 @@ fn fake_stats() -> [Stat<'static>; 2] {
 /// CPU, RAM and battery, quietly.
 fn system_stats(ui: &mut Ui, _: &mut State, _: &Ctx) {
     ui.add_space(12.0);
-    hub::stats(ui, &fake_stats(), Some(FAKE_BATTERY), Align::Center);
+    hub::stats(ui, &fake_stats(), Some(FAKE_BATTERY));
 }
 
-/// The whole hub in one of its arrangements.
-fn hub_page(ui: &mut Ui, st: &mut State, arrangement: Arrangement) {
-    let slots = hub::slots(arrangement, ui.available_rect_before_wrap());
-    hub::place(ui, slots.clock, |ui| hub::clock(ui, "14:07", "Saturday, 12 December", slots.clock_align));
-    hub::place(ui, slots.search, |ui| apps_search(ui, st, if arrangement == Arrangement::Centred { 3 } else { 6 }));
-    hub::place(ui, slots.stats, |ui| hub::stats(ui, &fake_stats(), Some(FAKE_BATTERY), slots.stats_align));
+/// The whole hub: the clock, the search or the sort list, the apps as tiles and the stats. The apps repeat, to fill a
+/// large screen and to scroll in a small one.
+fn hub_page(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    let slots = hub::slots(ui.available_rect_before_wrap());
+    hub::place(ui, slots.clock, |ui| hub::clock(ui, "14:07", "Saturday, 12 December", slots.time_size));
+    hub::place(ui, slots.stats, |ui| hub::stats(ui, &fake_stats(), Some(FAKE_BATTERY)));
+    let entries = [entry("n", "name", true), entry("i", "invert", st.apps_reverse)];
+    if let Some(letter) = hub::place(ui, slots.prompt, |ui| st.apps.controls(ui, "apps", &entries, cx.focused)) {
+        st.sort_apps(letter);
+    }
+    let apps: Vec<_> = APPS.iter().cycle().take(APPS.len() * 5).collect();
+    let order = st.apps.matches(apps.iter().map(|(name, _)| name)).unwrap_or_else(|| {
+        let mut order: Vec<usize> = (0..apps.len()).collect();
+        if st.apps_reverse {
+            order.reverse();
+        }
+        order
+    });
+    let picked = hub::place(ui, slots.grid, |ui| {
+        items::grid(ui, &mut st.apps, cx.focused, cx.pointed, order.len(), &hub::TILES, |ui, i, fit, lit| {
+            let (name, description) = apps[order[i]];
+            hub::app_tile(ui, fit, lit, name, description, None)
+        })
+    });
+    if picked.is_some() {
+        st.apps.close_after_play();
+    }
 }

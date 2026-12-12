@@ -21,7 +21,7 @@ tmp = Path(tempfile.mkdtemp())
 subprocess.run([gallery, "--shot", name, tmp / "egui.png", "--scale", "1.0", "--size", size], check=True, capture_output=True)
 chrome = next(c for c in ("google-chrome-stable", "chromium", "google-chrome") if subprocess.run(["which", c], capture_output=True).returncode == 0)
 subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", f"--window-size={w},{h + 100}",
-                f"--screenshot={tmp / 'web.png'}", f"file://{here}/index.html?only={draft}"], check=True, capture_output=True, timeout=60)
+                f"--screenshot={tmp / 'web.png'}", f"file://{here}/index.html?only={draft}&size={size}"], check=True, capture_output=True, timeout=60)
 a = Image.open(tmp / "egui.png").convert("RGB")
 b = Image.open(tmp / "web.png").convert("RGB").crop((0, 0, a.width, a.height))
 d = ImageChops.difference(a, b).point(lambda v: min(255, v * 4))
