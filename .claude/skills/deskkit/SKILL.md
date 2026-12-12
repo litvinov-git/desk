@@ -12,6 +12,16 @@ Read before changing anything: the module's doc; `player/UI.md` (the fullest sta
 is binding) and the app's `CLAUDE.md`. Behaviour that changed goes into the doc of the module, and into `UI.md` if it
 is the player's.
 
+## Two rules that always hold
+1. **Everything that is UI in an app is in deskkit.** Whatever an app puts on screen (a screen, a component, a state
+   line, spacing inside a component, behaviour of keys and pointer over it) is defined in `deskkit/ui`; the app only
+   feeds it data and arranges it. This holds for one-off things and for apps drawn on the CPU (lock, grant prompt,
+   screenshot) too.
+2. **The gallery shows the whole of deskkit.** Everything that exists in an app has a specimen in the gallery, in each
+   of its states (empty, filled, busy, failed, too long, every mode), drawn by the same code as the app. A change that
+   adds a component or a state is not done until the specimen shows it. Before finishing, walk the apps (player, hub,
+   lock, grant prompt, screenshot) and the list of specimens and look for anything missing.
+
 ## Principles (from `player/UI.md` section 1)
 - Keyboard first, mouse equal: everything common has a key, everything shown can be clicked, a click does what the key does.
 - Nothing floats: no pop-ups or dialogs. Search, sort, options and help appear in place.
@@ -49,9 +59,15 @@ keys for list behaviour. If it does, that belongs in deskkit.
 | Side panel, page margins | `layout::side_panel`, `layout::page`, `layout::grid` |
 | Focus between regions | `focus::Regions`, `focus::under_pointer`, `focus::moved` |
 | Fuzzy search, text | `search::fuzzy`; `text::fmt_time`, `text::capitalized`, `widgets::paint_text` (one line, cut with "…") |
-| Media bar | `playbar::show` |
-| Clock, stats, hub layout | `hub::clock`, `hub::stats`, `hub::slots`, `hub::place`, `hub::column` |
-| Machine readings, battery | `system::Sampler`, `system::battery`, `battery::draw` |
+| Media bar | `playbar::panel` (at the window's foot), `playbar::show` |
+| Nothing to show, an error | `widgets::note`, `widgets::error` |
+| Heading over a list, a detail pane | `page::list_heading`, `page::details` |
+| Fuzzy search over several weighted texts | `search::weighted` |
+| Pointer takes the focus, arrows the app used | `focus::pointed`, `focus::follow_pointer`, `input::plain_arrow` |
+| Lock screen | `lock::draw` |
+| Clock, hub layout | `hub::split`, `hub::clock`, `hub::slots`, `hub::place`, `hub::column` |
+| Machine panel (CPU, memory, disks, network, processes) | `monitor::show` |
+| Machine readings, battery | `system::Sampler`, `system::History`, `system::battery`, `battery::draw` |
 | Password field, grant screen, no-GPU drawing | `password::draw`, `grant::draw`, `raster::Raster` |
 | Overlay over a frozen screen (dim, frame, key guide bar) | `capture::draw`, `capture::entries`, `raster::shade` |
 | Keys of a client that reads Wayland itself | `input::key_event` |
@@ -121,18 +137,19 @@ keys for list behaviour. If it does, that belongs in deskkit.
 - [ ] All keys from `Keymap`; work on a non-Latin layout; modifiers exact; nothing fires while typing.
 - [ ] Everything has a key and is clickable; Esc unwinds step by step; help lists new keys.
 - [ ] Square, palette colours, no boxes, lines, pop-ups or filler text; long and empty content handled.
+- [ ] Nothing on an app's screen is drawn outside deskkit, and every component and state has a specimen (the two
+      rules at the top).
 - [ ] Draft and specimen updated; shot looked at; compare run for a port.
 - [ ] Checks pass; docs updated; no test hooks left; nothing installed (give the user the command).
 - [ ] Say what could not be verified.
 
 ## Known gaps (do not copy; fix only if asked, and update this list)
-- `lock/lock/src/ui.rs` lays out its own clock, date, layout name and Caps Lock (the last two also in
-  `deskkit/ui/src/grant.rs`); no draft or specimen.
-- `hub/hub/src/apps.rs` has its own weighted fuzzy search beside `search::fuzzy`.
+- The layout name and Caps Lock under the password field are laid out twice (`lock.rs`, `grant.rs`), differently.
+- The specimens added for existing screens (lock, password field, battery, pictures, notes, the detail and grant
+  states, hub keys, capture window) have no mockup draft, so `compare` does not work for them.
 - Closing an empty search moves the highlight back to the first item (`Prompt::close_search`), though the list did not
   change.
-- Multi-region behaviour is written twice (player `input.rs`/`app.rs`, `deskkit/gallery/src/main.rs`): pointer focus, event
-  swallowing, bringing the highlight back.
+- Multi-region command handling is written twice (player `input.rs`, `deskkit/gallery/src/main.rs`): which prompt has
+  the keys, bringing the highlight back, moving the focus.
 - Three keybinds lists: `routing::single_list_help`, `Keys::guide` (`player/core/src/config.rs`), the gallery's `page`.
-- No component for empty, status or error lines (player: "No playlists yet", the connection error).
 - Compositor border and background colours are its own (`config.rs`), not the palette.
