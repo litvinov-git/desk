@@ -159,8 +159,8 @@ impl<T> Prompt<T> {
     pub fn handle(&mut self, event: &Event, keys: &Keymap) -> Out {
         let pressed = |k: Key| keyboard::plain(event, k);
         match self.mode {
-            Mode::Idle if keys.search.pressed(event) => self.type_search(),
-            Mode::Search if !self.typing && keys.search.pressed(event) => self.type_search(),
+            Mode::Idle if keys.search.pressed(event) => self.open_search(),
+            Mode::Search if !self.typing && keys.search.pressed(event) => self.open_search(),
             Mode::Idle if keys.sort.pressed(event) => self.mode = Mode::Sort,
             // Sorting takes over from a search that was left: its matches are in their own order, best first.
             Mode::Search if !self.typing && keys.sort.pressed(event) => {
@@ -172,7 +172,7 @@ impl<T> Prompt<T> {
             Mode::Search if pressed(Key::Escape) => self.close_search(),
             Mode::Sort if pressed(Key::Escape) || keys.sort.pressed(event) => self.mode = Mode::Idle,
             // The search takes over from the sort list.
-            Mode::Sort if keys.search.pressed(event) => self.type_search(),
+            Mode::Sort if keys.search.pressed(event) => self.open_search(),
             Mode::Sort => return keyboard::typed(event).map_or(Out::None, Out::Sort),
             _ => {}
         }
@@ -180,7 +180,7 @@ impl<T> Prompt<T> {
     }
 
     /// Opens the search, or goes back to typing in it.
-    fn type_search(&mut self) {
+    pub fn open_search(&mut self) {
         (self.mode, self.typing, self.focus) = (Mode::Search, true, true);
     }
 
@@ -325,12 +325,13 @@ mod tests {
     /// One frame as the app runs it: the keys first, then the field.
     fn frame(ctx: &egui::Context, prompt: &mut Prompt, events: Vec<Event>, focused: bool, window: bool) {
         let input = egui::RawInput { events, focused: window, ..Default::default() };
-        let _ = ctx.run_ui(input, |ui| {
+        let mut output = ctx.run_ui(input, |ui| {
             for event in ui.input(|i| i.events.clone()) {
                 prompt.handle(&event, &Keymap::default());
             }
             prompt.controls(ui, "test", &[], focused);
         });
+        output.textures_delta.clear();
     }
 
     /// A key going down, and the text it types.

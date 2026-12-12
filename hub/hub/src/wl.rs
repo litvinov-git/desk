@@ -248,13 +248,14 @@ impl App {
         ctx.set_pixels_per_point(scale as f32);
         self.hub.set_scale(scale as f32);
         let events = if index == self.active { std::mem::take(&mut self.events) } else { Vec::new() };
-        let input = RawInput {
+        let mut input = RawInput {
             screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(w as f32, h as f32))),
             time: Some(self.started.elapsed().as_secs_f64()),
             focused: self.keyboard_focus,
             events,
             ..Default::default()
         };
+        deskkit::input::drop_tab(&mut input);
         self.in_pass.store(true, Ordering::Relaxed);
         let hub = &mut self.hub;
         let mut fill = egui::Color32::BLACK;

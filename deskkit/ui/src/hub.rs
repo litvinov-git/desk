@@ -26,6 +26,11 @@ pub const STATS_H: f32 = 20.0;
 const BAR_W: f32 = 48.0;
 const STAT_GAP: f32 = 28.0;
 
+/// The text size that makes a list's rows `RESULT_H` high (`items::list`).
+pub fn result_text(ctx: &egui::Context) -> f32 {
+    RESULT_H / crate::theme::metrics(ctx).row
+}
+
 /// One app in the results: its name, what it is, and its icon (a stand-in square without one).
 pub struct Result<'a> {
     pub name: &'a str,

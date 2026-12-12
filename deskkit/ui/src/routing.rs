@@ -5,7 +5,7 @@
 
 use crate::{
     input::{self as keyboard, Pressed, movement},
-    prompt::Prompt,
+    prompt::{INVERT, Out, Prompt},
 };
 use crate::{
     keys::Keymap,
@@ -55,6 +55,72 @@ pub fn command<T>(keys: &Keymap, event: &Event, prompt: Option<&Prompt<T>>) -> C
     }
 }
 
+/// The keys of a page that is one list: moves, Enter, search, sort, Esc and the keybinds list (`help`). An app with such
+/// a page calls this before drawing and has the desktop's keys without routing of its own. Returns the letter picked in
+/// the sort list. The events the list has used are taken out, so no widget drawn later sees them.
+pub fn single_list<T>(ui: &egui::Ui, keys: &Keymap, prompt: &mut Prompt<T>, help: &mut bool) -> Option<char> {
+    let mut sort = None;
+    for event in ui.input(|i| i.events.clone()) {
+        if *help {
+            *help = !closes_help(keys, &event);
+            continue;
+        }
+        match command(keys, &event, Some(&*prompt)) {
+            // With no highlight, Enter only brings it back.
+            Command::Move(nav) => {
+                if !(prompt.bring_back() && nav == Nav::Enter) {
+                    prompt.go(nav);
+                }
+            }
+            Command::Help => *help = true,
+            Command::Leave => prompt.item = false,
+            // One list has no other view, no other region and, so far, no item options.
+            Command::View | Command::Focus(_) | Command::Options => {}
+            Command::Other => {
+                if let Out::Sort(letter) = prompt.handle(&event, keys) {
+                    sort = Some(letter);
+                }
+                // The search needs a highlight: Enter picks it.
+                if prompt.takes_text() {
+                    prompt.bring_back();
+                }
+            }
+        }
+    }
+    // Plain arrows move the highlight, not the text cursor. Under the keybinds list nothing is typed.
+    let help = *help;
+    ui.input_mut(|i| {
+        i.events.retain(|e| match e {
+            Event::Key { key: Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight, modifiers, .. } => {
+                !modifiers.is_none()
+            }
+            Event::Text(_) => !help,
+            _ => true,
+        })
+    });
+    sort
+}
+
+/// The keybinds of a [`single_list`] page as (key, what it does), with the app's sorts as (letter, name).
+pub fn single_list_help(keys: &Keymap, sorts: &[(char, &str)]) -> Vec<(String, String)> {
+    let pair = |key: String, does: &str| (key, does.to_string());
+    let mut pairs = vec![
+        pair(format!("{}, arrows", keys.motion_label()), "Move"),
+        pair("Enter".into(), "Open"),
+        pair(keys.search.label(), "Search"),
+        pair(keys.sort.label(), "Sort"),
+    ];
+    let names = sorts.iter().copied().chain([(INVERT, "invert")]);
+    pairs.extend(
+        names.map(|(letter, name)| {
+            (format!("{}, {}", keys.sort.label(), letter.to_uppercase()), format!("Sort: {name}"))
+        }),
+    );
+    pairs.push(pair("Esc".into(), "Leave the search, then close it"));
+    pairs.push(pair(keys.help.label(), "These keys"));
+    pairs
+}
+
 /// Whether `event` closes the open keybinds list: the help key or Esc.
 pub fn closes_help(keys: &Keymap, event: &Event) -> bool {
     keys.help.pressed(event) || keyboard::plain(event, Key::Escape)
@@ -94,6 +160,36 @@ mod tests {
         is(Key::J, Command::Other);
         is(Key::Escape, Command::Other);
         is(Key::ArrowDown, Command::Move(Nav::Move(Direction::Down)));
+    }
+
+    #[test]
+    fn a_single_list_has_the_search_sort_and_move_keys() {
+        let ctx = egui::Context::default();
+        let (keys, mut prompt, mut help) = (Keymap::default(), Prompt::<()>::lit(), false);
+        prompt.open_search();
+        let mut send = |prompt: &mut Prompt, key: Key| {
+            let mut out = (None, 0);
+            let input = egui::RawInput { events: vec![press(key)], ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                out.0 = single_list(ui, &keys, prompt, &mut help);
+                prompt.controls(ui, "test", &[], true);
+                out.1 = prompt.frame(10, 1).selected;
+            });
+            output.textures_delta.clear();
+            out
+        };
+        // While typing, a motion letter is a letter.
+        assert_eq!(send(&mut prompt, Key::K).1, 0);
+        // Esc closes the empty search, and the letters move.
+        send(&mut prompt, Key::Escape);
+        assert!(prompt.idle());
+        assert_eq!(send(&mut prompt, Key::K).1, 1);
+        assert_eq!(send(&mut prompt, Key::I).1, 0);
+        send(&mut prompt, Key::F);
+        assert!(prompt.takes_text());
+        send(&mut prompt, Key::Escape);
+        send(&mut prompt, Key::S);
+        assert_eq!(send(&mut prompt, Key::N).0, Some('n'));
     }
 
     #[test]
