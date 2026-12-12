@@ -20,6 +20,9 @@ keyboard and pointer focus), then draws if `needs_redraw` was set.
 
 ## Things that have bitten
 
+- A new toplevel is configured with its future tile on its first commit (`configure_new`) but enters the layout only
+  with its first buffer. Placing it earlier shrinks the other windows while its tile is still empty, and what is
+  behind them (the hub) flashes through.
 - The layer map is behind a non-reentrant `std::sync::Mutex`. Collect windows
   (`visible()`) *before* calling `layer_map_for_output`, or it deadlocks.
 - Smithay's `set_modifier_state` drops the active layout. `input/devices.rs`

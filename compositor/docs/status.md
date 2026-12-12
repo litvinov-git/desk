@@ -86,6 +86,7 @@ decision 7). Tested nested: `tests/ipc_prompt.py` with a stand-in helper, and th
 
 ## Not verified
 
+- On the real session, that opening a window no longer flashes the hub (nested: only that windows still tile).
 - On a TTY (the user may have since; ask): VT switching, touchpad, keyboard
   LEDs, monitor hotplug and turning the panel off, rotation direction, lid
   switch, media keys, color picker, device name matching, mouse drag resize.
@@ -115,5 +116,8 @@ decision 7). Tested nested: `tests/ipc_prompt.py` with a stand-in helper, and th
   `WAYLAND_DISPLAY` imported into the user manager and only works on systemd machines.
   Leaning to (a); not decided or built. It would also apply to other tools started with the session.
 - `Super+Ctrl+Escape` locks (the `Lock` action); the lock screen is `desk-lock` (`lock/`), no longer built in.
+- A short gap can still show what is behind the windows when one is closed: the others grow before they have redrawn.
+  Opening one is fixed (`configure_new`, `docs/architecture.md`). A fix would keep the old frame until the clients
+  have committed their new size, with a timeout. Not done; ask the user whether it bothers them.
 - Possible: lock before suspend.
 - Missing features are listed under "Not implemented" in `README.md`.

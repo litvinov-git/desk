@@ -83,6 +83,7 @@ copy, without drawing it again.
 - Windows with a parent or a fixed size float, centered. Nothing else does.
 - Focus follows the mouse: moving over a window focuses it. Moving focus with
   the keyboard brings the cursor along.
+- A new window takes its place once it has drawn something; until then the others keep their tiles.
 - Closing a window focuses the one that takes its place.
 - The cursor hides while typing and after 10 seconds without use.
 - A client may take over the shortcuts (VMs, remote desktops); VT switching

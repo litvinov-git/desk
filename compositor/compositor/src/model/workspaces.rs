@@ -74,6 +74,18 @@ impl<W: Clone + PartialEq> Workspace<W> {
         self.focus_stack.push(window);
     }
 
+    /// The tile `window` would get if it were added now, and the number of
+    /// tiles there would be.
+    pub fn preview(&self, window: W, area: Rect) -> (Rect, usize) {
+        let mut tree = self.tree.clone();
+        let target = self.focused_tiled();
+        tree.insert(window.clone(), target.as_ref());
+        let tiles = tree.arrange(area);
+        let count = tiles.len();
+        let tile = tiles.into_iter().find(|(w, _)| *w == window);
+        (tile.map_or(area, |(_, rect)| rect), count)
+    }
+
     pub fn remove(&mut self, window: &W) {
         self.unset_fullscreen(window);
         self.tree.remove(window);

@@ -16,8 +16,11 @@ use smithay::{
     },
 };
 
-use super::arrange::set_tiled;
-use crate::{model::layout::Rect, state::State};
+use super::arrange::{set_tile, set_tiled};
+use crate::{
+    model::layout::{Mode, Rect},
+    state::State,
+};
 
 /// Whether a surface has a buffer attached, i.e. has something to show.
 pub fn is_mapped(surface: &WlSurface) -> bool {
@@ -44,6 +47,10 @@ fn is_dialog(toplevel: &ToplevelSurface) -> bool {
             let (min, max) = (cached.current().min_size, cached.current().max_size);
             min.w > 0 && min.h > 0 && min == max
         })
+}
+
+fn wants_fullscreen(toplevel: &ToplevelSurface) -> bool {
+    toplevel.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen))
 }
 
 /// Where a window belongs.
@@ -91,12 +98,11 @@ impl State {
     fn insert_window(&mut self, window: Window, placement: Placement) {
         let ws = &mut self.workspaces.list[placement.workspace];
         ws.add(window.clone(), placement.floating);
-        if let Some(toplevel) = window.toplevel() {
-            let wants_fullscreen =
-                toplevel.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen));
-            if wants_fullscreen && !placement.floating {
-                ws.set_fullscreen(&window);
-            }
+        if let Some(toplevel) = window.toplevel()
+            && wants_fullscreen(toplevel)
+            && !placement.floating
+        {
+            ws.set_fullscreen(&window);
         }
         if placement.follow {
             self.workspaces.show(placement.workspace);
@@ -109,14 +115,37 @@ impl State {
         self.arrange();
     }
 
+    /// Answers a new toplevel's first commit with the size it is going to
+    /// have. It is not placed yet: the other windows keep their tiles until it
+    /// has something to show, so no hole opens between them.
+    pub fn configure_new(&mut self, toplevel: &ToplevelSurface) {
+        let placement = self.placement(toplevel);
+        if !placement.floating {
+            let area = self.area_of(placement.workspace);
+            let ws = &self.workspaces.list[placement.workspace];
+            let window = Window::new_wayland_window(toplevel.clone());
+            let (mut tile, count) = ws.preview(window, area);
+            let mode = if wants_fullscreen(toplevel) {
+                Mode::Monocle
+            } else {
+                ws.mode
+            };
+            if mode == Mode::Monocle {
+                tile = area;
+            }
+            set_tile(toplevel, tile, self.border_width(mode, count), area);
+        }
+        toplevel.send_configure();
+    }
+
     /// Puts a new toplevel on its workspace.
     pub fn map_window(&mut self, toplevel: ToplevelSurface) {
         let placement = self.placement(&toplevel);
         self.insert_window(Window::new_wayland_window(toplevel), placement);
     }
 
-    /// Some clients only declare their app id, parent or fixed size after the
-    /// first commit: place the window again if that changes the answer.
+    /// Places a window again if a parent declared late changes where it
+    /// belongs.
     pub fn settle_window(&mut self, window: &Window) {
         let (Some(toplevel), Some(index)) = (window.toplevel(), self.workspaces.find(window))
         else {

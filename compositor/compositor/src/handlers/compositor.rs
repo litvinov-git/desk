@@ -1,5 +1,3 @@
-use std::cell::Cell;
-
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
     reexports::wayland_server::{Client, protocol::wl_surface::WlSurface},
@@ -17,10 +15,6 @@ use crate::{
     state::{ClientState, State},
     wm::is_mapped,
 };
-
-/// Whether a window has ever shown something.
-#[derive(Default)]
-struct HadBuffer(Cell<bool>);
 
 impl CompositorHandler for State {
     fn compositor_state(&mut self) -> &mut CompositorState {
@@ -51,12 +45,16 @@ impl CompositorHandler for State {
             root = parent;
         }
 
-        // The first commit of a toplevel carries its app id, parent and size
-        // limits: place it now and configure it with its final size.
+        // A new toplevel is configured on its first commit and placed once it
+        // has a buffer.
         if let Some(i) = self.pending.iter().position(|t| t.wl_surface() == surface) {
-            let toplevel = self.pending.remove(i);
-            self.map_window(toplevel.clone());
-            toplevel.send_configure();
+            if !self.pending[i].is_initial_configure_sent() {
+                let toplevel = self.pending[i].clone();
+                self.configure_new(&toplevel);
+            } else if is_mapped(surface) {
+                let toplevel = self.pending.remove(i);
+                self.map_window(toplevel);
+            }
         }
 
         self.commit_window(surface, &root);
@@ -71,13 +69,7 @@ impl State {
             return;
         };
         window.on_commit();
-        let mapped = window.wl_surface().is_some_and(|s| is_mapped(&s));
-        let had_buffer = window.user_data().get_or_insert(HadBuffer::default);
-        if mapped {
-            if !had_buffer.0.replace(true) {
-                self.settle_window(&window);
-            }
-        } else if surface == root && had_buffer.0.replace(false) {
+        if surface == root && !window.wl_surface().is_some_and(|s| is_mapped(&s)) {
             // Unmapped by the client: wait for it to commit again.
             self.unmap_window(&window);
             if let Some(toplevel) = window.toplevel() {

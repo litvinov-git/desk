@@ -43,7 +43,7 @@ impl Direction {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Node<W> {
     Leaf(W),
     Split {
@@ -55,7 +55,7 @@ enum Node<W> {
     },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Tree<W> {
     root: Option<Node<W>>,
 }

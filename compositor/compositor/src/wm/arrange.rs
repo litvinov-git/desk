@@ -57,34 +57,50 @@ pub fn set_tiled(toplevel: &ToplevelSurface, tiled: bool) {
     });
 }
 
+/// Asks a tiled window to take the size of its tile.
+pub fn set_tile(toplevel: &ToplevelSurface, tile: Rect, border: i32, area: Rect) {
+    set_tiled(toplevel, true);
+    let size = (tile.size.w - 2 * border, tile.size.h - 2 * border);
+    toplevel.with_pending_state(|state| {
+        state.size = Some((size.0.max(1), size.1.max(1)).into());
+        state.bounds = Some(area.size);
+    });
+}
+
 impl State {
+    /// The border of the tiles of a workspace: none for a tile that is alone.
+    pub fn border_width(&self, mode: Mode, tiles: usize) -> i32 {
+        if mode == Mode::Dwindle && tiles > 1 {
+            self.config.border.width
+        } else {
+            0
+        }
+    }
+
     /// Recomputes window geometry after any change and updates focus.
     pub fn arrange(&mut self) {
         let mut tiled = Vec::with_capacity(self.outputs.len());
         for (monitor, output) in self.outputs.iter().enumerate() {
             let area = self.usable_area(output);
-            let ws = &mut self.workspaces.list[self.workspaces.shown[monitor]];
+            let index = self.workspaces.shown[monitor];
+            let ws = &mut self.workspaces.list[index];
             // Arrange in both modes so the dwindle tree keeps its splits.
             let mut rects = ws.tree.arrange(area);
             if ws.mode == Mode::Monocle {
                 rects.iter_mut().for_each(|(_, rect)| *rect = area);
             }
-            let border = if ws.mode == Mode::Dwindle && rects.len() > 1 {
-                self.config.border.width
-            } else {
-                0
-            };
+            let mode = ws.mode;
             let fullscreen = ws.fullscreen_window().cloned();
+
+            let border = self.border_width(mode, rects.len());
+            let ws = &self.workspaces.list[index];
 
             for (window, rect) in &rects {
                 let Some(toplevel) = window.toplevel() else {
                     continue;
                 };
-                set_tiled(toplevel, true);
-                let size = (rect.size.w - 2 * border, rect.size.h - 2 * border);
+                set_tile(toplevel, *rect, border, area);
                 toplevel.with_pending_state(|state| {
-                    state.size = Some((size.0.max(1), size.1.max(1)).into());
-                    state.bounds = Some(area.size);
                     if fullscreen.as_ref() == Some(window) {
                         state.states.set(xdg_toplevel::State::Fullscreen);
                     } else {

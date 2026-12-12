@@ -64,7 +64,7 @@ pub struct State {
     pub events: Vec<Event>,
     /// Tiled windows of each monitor, kept up to date by `arrange`.
     pub tiled: Vec<Vec<Placed>>,
-    /// Toplevels that have not committed anything yet.
+    /// Toplevels that have nothing to show yet.
     pub pending: Vec<ToplevelSurface>,
     pub launched: HashMap<usize, Instant>,
 
