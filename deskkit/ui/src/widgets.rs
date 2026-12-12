@@ -162,8 +162,8 @@ pub fn numbered_row(ui: &mut Ui, size: f32, n: usize, title: &str, trail: &str, 
     let color = if marked { v.text_color() } else { soft(ui) };
     // Room for the duration: wider for a song of an hour or more.
     let trail_w = size * 0.64 * trail.len().max(5) as f32;
-    let (resp, trail) = row(ui, size, (&n.to_string(), size * 2.0), (title, color), trail_w, fill);
+    let (resp, trail_rect) = row(ui, size, (&n.to_string(), size * 2.0), (title, color), trail_w, fill);
     let (font, weak) = (FontId::monospace(size), ui.visuals().weak_text_color());
-    ui.painter().text(trail.right_center(), Align2::RIGHT_CENTER, trail, font, weak);
+    ui.painter().text(trail_rect.right_center(), Align2::RIGHT_CENTER, trail, font, weak);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
