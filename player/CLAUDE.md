@@ -1,7 +1,7 @@
 # mpdgrid
 
 A small, album-focused **MPD frontend** (a client, not a daemon) in Rust: egui + FastFrame (fastframe.dev, an egui add-on),
-TOML config. Built for one person's own use, on Linux (the user's own compositor; it was Hyprland). Lives in the desk monorepo as `player/` (it was the repo `litvinov-git/mpdgrid`; its history is kept), branch `main`.
+TOML config. Built for one person's own use, on Linux (the user's own compositor; it was Hyprland). Lives in the desk monorepo (`git@github.com:litvinov-git/desk.git`) as `player/` (it was the repo `litvinov-git/mpdgrid`; its history is kept), branch `main`.
 
 Read this file first, then `UI.md` (what every UI element should be like) before any UI change, then `<crate>/docs/<file>.md` for the file you are touching (one doc per source file, mirroring that crate's `src/`).
 `ROADMAP.md` says what comes next: now fonts/cosmetics, next playlists, later other backends.

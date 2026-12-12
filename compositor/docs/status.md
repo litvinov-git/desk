@@ -25,6 +25,9 @@ The lock screen:
 12. The `ipc/` module: the socket and its safe tier of commands and events.
     Tested live in a nested compositor (`compositor/tests/ipc_live.py`), not on
     the user's session yet.
+13. Moved into the desk monorepo (`litvinov-git/desk`, history kept); the old
+    `litvinov-git/compositor` repo is no longer developed. Packaging recipes are
+    `just compositor::pkg` and `just compositor::install`.
 
 ## Decisions from the start
 

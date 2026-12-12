@@ -22,8 +22,8 @@ The paragraph above is the original brief. Read these before changing things:
 ### How the user likes to work
 
 - Ask until the task is clear before starting something big.
-- Commit only when asked. Work happens on `main` of the desk repo; push only when asked (the repo has no remote
-  yet; the old `litvinov-git/compositor` is no longer the home of this code).
+- Commit only when asked. Work happens on `main` of the desk repo; push only when asked (`origin` is
+  `git@github.com:litvinov-git/desk.git`; the old `litvinov-git/compositor` is no longer the home of this code).
 - Configuration stays separate from the core: values in `config.rs`, types in
   `settings.rs`, behaviour reachable through `api.rs`. Only `main.rs` reads
   `config::CONFIG`.
