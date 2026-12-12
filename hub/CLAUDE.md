@@ -33,4 +33,5 @@ Packaging follows the root convention: `just hub::pkg` builds `pkg/PKGBUILD` as 
 
 ## Open
 
+- Draft, not built: the hub also drawing the windows of light tools in its own process (`docs/single-instance.md`).
 - Who restarts the hub when it dies (the `hub-session` loop today, or the compositor itself): see "Open items" in `compositor/docs/status.md`.

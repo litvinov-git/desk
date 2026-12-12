@@ -75,6 +75,7 @@ mpdgrid is a client of MPD only. The aim is to talk to other sources through the
 - [ ] Only then: a build for Android (egui can run there; the MPD client part would work over the network).
 
 ## Ideas, not scheduled
+- The player as a window of the hub's process, with `mpdgrid` still a standalone binary (`hub/docs/single-instance.md`).
 - The album grid filling the window with whole rows (no half row at the bottom).
 - A custom icon for the desktop file.
 - Lower memory: one malloc arena (about 7 MB), and `__EGL_VENDOR_LIBRARY_FILENAMES` to skip the unused NVIDIA driver (about 15 MB).
