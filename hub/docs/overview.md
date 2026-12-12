@@ -6,7 +6,7 @@ EGL. Source in `hub/src/`:
 | File | Role | Knows Wayland? |
 |---|---|---|
 | `main.rs` | flags, the per-display single-instance lock (`$XDG_RUNTIME_DIR/hub-<display>.lock`) | no |
-| `apps.rs` | XDG desktop entries (all `applications` dirs, `Exec` field codes, `OnlyShowIn`, `NoDisplay`), fuzzy search with `nucleo-matcher` (name x4, keywords x2, description, id), launching | no |
+| `apps.rs` | XDG desktop entries (all `applications` dirs, `Exec` field codes, `OnlyShowIn`, `NoDisplay`; entries whose `TryExec` or `Exec` program is not installed are left out), fuzzy search with `nucleo-matcher` (name x4, keywords x2, description, id), launching | no |
 | `icons.rs` | freedesktop icon theme lookup (`index.theme` directories and `Inherits`, then `hicolor`, then `pixmaps`), PNG (`png`) and SVG (`resvg`) decoding | no |
 | `clock.rs` | local time via `localtime_r`, as text | no |
 | `ui.rs` | the egui side: the clock, search, app grid and stats, using `deskkit` (`hub`, `items`, `prompt`, `routing`, `system`) | no |

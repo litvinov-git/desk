@@ -3,6 +3,7 @@
 use std::{
     collections::HashSet,
     env, fs,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -56,7 +57,7 @@ pub fn load() -> Vec<App> {
             if !seen.insert(id.clone()) {
                 continue;
             }
-            if let Some(app) = fs::read_to_string(&path).ok().and_then(|t| parse(&id, &t, &desktop)) {
+            if let Some(app) = fs::read_to_string(&path).ok().and_then(|t| parse(&id, &t, &desktop, installed)) {
                 apps.push(app);
             }
         }
@@ -80,8 +81,77 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
     }
 }
 
-/// The application a desktop entry describes, unless it is hidden, not an application, or not for this desktop.
-pub fn parse(id: &str, text: &str, desktop: &str) -> Option<App> {
+/// Whether `program` can be run: an executable file at that path, or under that name in `PATH`.
+fn installed(program: &str) -> bool {
+    let executable = |p: &Path| p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    if program.contains('/') {
+        return executable(Path::new(program));
+    }
+    env::var_os("PATH").is_none_or(|path| env::split_paths(&path).any(|dir| executable(&dir.join(program))))
+}
+
+/// The escapes of a desktop entry's string value (`\s`, `\n`, `\t`, `\r`, `\\`).
+fn unescape(value: &str) -> String {
+    let mut out = String::new();
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('s') => out.push(' '),
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some('\\') => out.push('\\'),
+            other => {
+                out.push('\\');
+                out.extend(other);
+            }
+        }
+    }
+    out
+}
+
+/// The arguments of an unescaped `Exec` line, without their quotes.
+fn arguments(exec: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut arg: Option<String> = None;
+    let mut quoted = false;
+    let mut chars = exec.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                arg.get_or_insert_default();
+            }
+            '\\' if quoted => arg.get_or_insert_default().extend(chars.next()),
+            c if c.is_whitespace() && !quoted => args.extend(arg.take()),
+            c => arg.get_or_insert_default().push(c),
+        }
+    }
+    args.extend(arg);
+    args
+}
+
+/// The program an `Exec` line runs, looking past `env VAR=value`. `None` when only a shell could tell.
+fn program(exec: &str) -> Option<String> {
+    let mut args = arguments(exec).into_iter();
+    let mut program = args.next()?;
+    if program == "env" || program == "/usr/bin/env" {
+        program = args.find(|a| !a.contains('='))?;
+        if program.starts_with('-') {
+            return None;
+        }
+    }
+    (!program.contains(['$', '`', '~'])).then_some(program)
+}
+
+/// The application a desktop entry describes, unless it is hidden, not an application, not for this desktop, or not
+/// installed: its `TryExec` or the program of its `Exec` is not one `installed` finds (entries outlive removed
+/// programs).
+pub fn parse(id: &str, text: &str, desktop: &str, installed: impl Fn(&str) -> bool) -> Option<App> {
     let mut in_entry = false;
     let mut fields = std::collections::HashMap::new();
     for line in text.lines() {
@@ -107,6 +177,13 @@ pub fn parse(id: &str, text: &str, desktop: &str) -> Option<App> {
         return None;
     }
     if list("NotShowIn").iter().any(|d| current.contains(&d.as_str())) {
+        return None;
+    }
+    let try_exec = unescape(field("TryExec"));
+    if !try_exec.is_empty() && !installed(&try_exec) {
+        return None;
+    }
+    if program(&unescape(field("Exec"))).is_some_and(|p| !installed(&p)) {
         return None;
     }
     let description = if field("Comment").is_empty() { field("GenericName") } else { field("Comment") };
@@ -205,7 +282,7 @@ mod tests {
 
     #[test]
     fn an_entry_is_read_without_its_actions_or_locales() {
-        let app = parse("firefox", ENTRY, "").unwrap();
+        let app = parse("firefox", ENTRY, "", |_| true).unwrap();
         assert_eq!(
             (app.name.as_str(), app.exec.as_str(), app.keywords.as_str()),
             ("Firefox", "firefox %u", "internet www")
@@ -215,11 +292,30 @@ mod tests {
 
     #[test]
     fn hidden_and_foreign_entries_are_left_out() {
-        assert!(parse("x", &ENTRY.replace("Type=Application", "Type=Application\nNoDisplay=true"), "").is_none());
-        assert!(
-            parse("x", &ENTRY.replace("Type=Application", "Type=Application\nOnlyShowIn=GNOME;"), "desk").is_none()
-        );
-        assert!(parse("x", &ENTRY.replace("Type=Application", "Type=Link"), "").is_none());
+        let shown = |text: &str, desktop: &str| parse("x", text, desktop, |_| true).is_some();
+        assert!(!shown(&ENTRY.replace("Type=Application", "Type=Application\nNoDisplay=true"), ""));
+        assert!(!shown(&ENTRY.replace("Type=Application", "Type=Application\nOnlyShowIn=GNOME;"), "desk"));
+        assert!(!shown(&ENTRY.replace("Type=Application", "Type=Link"), ""));
+    }
+
+    #[test]
+    fn entries_of_removed_programs_are_left_out() {
+        let shown = |text: &str| parse("x", text, "", |p| p == "firefox" || p == "/opt/a b/run").is_some();
+        let exec = |line: &str| ENTRY.replace("Exec=firefox %u", line);
+        assert!(shown(ENTRY));
+        assert!(!shown(&exec("Exec=gone %u")));
+        assert!(!shown(&exec("Exec=firefox\nTryExec=/opt/gone")));
+        assert!(shown(&exec("Exec=\"/opt/a b/run\" %F")));
+        assert!(shown(&exec("Exec=env \"PREFIX=/a b\" X=1 firefox")));
+        assert!(!shown(&exec("Exec=env X=1 gone")));
+        // Left to the shell.
+        assert!(shown(&exec("Exec=$HOME/run")));
+    }
+
+    #[test]
+    fn a_missing_program_is_not_installed() {
+        assert!(installed("sh") && installed("/bin/sh"));
+        assert!(!installed("no-such-program-here") && !installed("/etc/passwd"));
     }
 
     #[test]
