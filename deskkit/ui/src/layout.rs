@@ -1,5 +1,5 @@
-//! Where the pages go: the margins around them and the size and side of the side panel (Now playing, in the player) in
-//! the split view.
+//! Where the pages go: the margins around them and the size and side of the side panel (Now playing in the player,
+//! the machine in the hub) in the split view.
 
 use crate::{grid::SPARE, page::tall_cover};
 use egui::{Frame, Margin, Panel, Style, Vec2};

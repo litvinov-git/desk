@@ -5,13 +5,14 @@
 use crate::fake::{self, Album, Song};
 use deskkit::text::fmt_time;
 use deskkit::{
-    capture, grant, grid,
-    hub::{self, Stat},
-    items, layout, page,
+    battery, capture, grant, grid, hub,
+    image::{self, Picture},
+    items, layout, lock, monitor, page, password,
     playbar::{self, Data},
     prompt::{INVERT, Prompt},
-    system::Battery,
-    widgets::{Entry, entry, field, guide, list, numbered_row},
+    routing,
+    system::{Battery, Disk, History, Process, Reading},
+    widgets::{Entry, entry, error, field, guide, list, note, numbered_row},
 };
 use egui::{Sense, TextureHandle, Ui};
 use fastframe_ui::Input;
@@ -184,17 +185,28 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "cover page", show: now_playing, keys: Some(QUEUE) },
     Specimen { name: "split layout", show: split_layout, keys: Some(GRID) },
     Specimen { name: "detail pane", show: options_pane, keys: None },
+    Specimen { name: "detail empty", show: options_empty, keys: None },
+    Specimen { name: "detail name", show: options_name, keys: None },
     Specimen { name: "item list", show: queue_only, keys: Some(QUEUE) },
     Specimen { name: "playbar", show: playbar_bar, keys: None },
     Specimen { name: "key guide", show: key_guide, keys: None },
     Specimen { name: "pair list", show: pair_list, keys: None },
     Specimen { name: "search field", show: search, keys: None },
+    Specimen { name: "password field", show: password_fields, keys: None },
+    Specimen { name: "pictures", show: pictures, keys: None },
+    Specimen { name: "battery", show: batteries, keys: None },
+    Specimen { name: "notes", show: notes, keys: None },
     Specimen { name: "clock", show: clock, keys: None },
     Specimen { name: "system stats", show: system_stats, keys: None },
     Specimen { name: "hub", show: hub_page, keys: Some(APPS_KEYS) },
+    Specimen { name: "hub keys", show: hub_keys, keys: None },
     Specimen { name: "grant prompt", show: grant_prompt, keys: None },
+    Specimen { name: "grant failed", show: grant_failed, keys: None },
+    Specimen { name: "lock screen", show: lock_screen, keys: None },
+    Specimen { name: "lock failed", show: lock_failed, keys: None },
     Specimen { name: "capture overlay", show: capture_overlay, keys: None },
     Specimen { name: "capture start", show: capture_start, keys: None },
+    Specimen { name: "capture window", show: capture_window, keys: None },
 ];
 
 /// The grid's keys.
@@ -245,8 +257,7 @@ fn album_grid(ui: &mut Ui, st: &mut State, cx: &Ctx) {
 fn queue_rows(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     let size = page::text_size(ui, 1.0);
     let album = st.played_album;
-    page::heading(ui, 1.0, &st.albums[album].name, &st.albums[album].artist);
-    ui.add_space(size * 1.15);
+    page::list_heading(ui, 1.0, &st.albums[album].name, &st.albums[album].artist);
     let entries = [
         entry("n", "number", !st.queue_random && !st.queue_inverted),
         entry("r", "random", st.queue_random),
@@ -286,8 +297,8 @@ fn split_layout(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     egui::CentralPanel::default().frame(layout::grid(ui.style(), false)).show(ui, |ui| album_grid(ui, st, cx));
 }
 
-/// A detail pane: the picture, the heading, the options as a key guide and the details as a list.
-fn options_pane(ui: &mut Ui, st: &mut State, _: &Ctx) {
+/// A detail pane: the picture, then `page::details` with `actions` between the heading and the list.
+fn pane(ui: &mut Ui, st: &mut State, actions: impl FnOnce(&mut Ui)) {
     let texture = st.cover(ui.ctx(), st.played_album);
     let a = &st.albums[st.played_album];
     let (title, sub) = (a.name.clone(), a.artist.clone());
@@ -301,14 +312,30 @@ fn options_pane(ui: &mut Ui, st: &mut State, _: &Ctx) {
     let image = |ui: &mut Ui, side| {
         page::cover(ui, Some(&texture), side, Sense::hover());
     };
-    page::cover_page(ui, image, |ui| {
-        let size = page::text_size(ui, 1.0);
-        page::heading(ui, 1.0, &title, &sub);
-        ui.add_space(size * 0.3);
+    page::cover_page(ui, image, |ui| page::details(ui, 1.0, &title, &sub, actions, &pairs));
+}
+
+/// The options of an item as a key guide.
+fn options_pane(ui: &mut Ui, st: &mut State, _: &Ctx) {
+    pane(ui, st, |ui| {
         guide(ui, &[entry("a", "add to", false), entry("q", "queue", false), entry("n", "new", false)], false);
-        ui.add_space(size * 0.3);
-        list(ui, &pairs, size, false);
     });
+}
+
+/// Adding to a playlist when there is none.
+fn options_empty(ui: &mut Ui, st: &mut State, _: &Ctx) {
+    pane(ui, st, |ui| note(ui, "No playlists yet"));
+}
+
+/// Naming a new playlist.
+fn options_name(ui: &mut Ui, st: &mut State, _: &Ctx) {
+    let mut focus = !std::mem::replace(&mut st.focus, true);
+    let mut query = std::mem::take(&mut st.query);
+    pane(ui, st, |ui| {
+        let name = Input::new(&mut query).placeholder("New playlist name").align(egui::Align::Center);
+        field(ui, name, egui::Id::unique("gallery-playlist"), &mut focus);
+    });
+    st.query = query;
 }
 
 /// The playbar with a fake player behind it: play/pause, the seek line and the name all work.
@@ -316,8 +343,7 @@ fn playbar_bar(ui: &mut Ui, st: &mut State, _: &Ctx) {
     let song = st.songs[st.playing].clone();
     let name = format!("{} — Massive Attack", song.title);
     let data = Data { playing: !st.paused, elapsed: st.elapsed, total: song.secs as f32, name: &name };
-    ui.add_space(8.0);
-    let out = playbar::show(ui, &mut st.bar, &data);
+    let out = playbar::panel(ui, &mut st.bar, &data);
     if out.toggle {
         st.paused = !st.paused;
     }
@@ -443,24 +469,221 @@ fn grant_prompt(ui: &mut Ui, _: &mut State, _: &Ctx) {
     grant::draw(ui.painter(), ui.max_rect(), &content, &deskkit::theme::Palette::desk());
 }
 
-const FAKE_BATTERY: Battery = Battery { percent: 82, plugged: false };
-
-fn fake_stats() -> [Stat<'static>; 2] {
-    [Stat { label: "CPU", value: "12%", fraction: 0.12 }, Stat { label: "RAM", value: "5.1 GB", fraction: 0.32 }]
+/// The grant prompt after a wrong password, with Caps Lock on and a command too long for a line.
+fn grant_failed(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let row = |label: &str, value: &str| (label.to_string(), value.to_string());
+    let content = grant::Content {
+        rows: vec![
+            row("Asked by", "/home/someone/.local/share/a/very/long/path/to/a/build/of/cctl (process 4121)"),
+            row(
+                "Says it runs",
+                "/usr/bin/sh -c 'while true; do cctl screenshot; sleep 60; done' (120 more characters)",
+            ),
+            row("Access", "see the windows"),
+            row("Lasts", "30 minutes"),
+        ],
+        layout: "Russian".into(),
+        caps_lock: true,
+        message: Some("Wrong password".into()),
+        ..Default::default()
+    };
+    grant::draw(ui.painter(), ui.max_rect(), &content, &deskkit::theme::Palette::desk());
 }
 
-/// CPU, RAM and battery, quietly.
-fn system_stats(ui: &mut Ui, _: &mut State, _: &Ctx) {
+fn lock_content() -> lock::Content {
+    lock::Content {
+        time: "14:07".into(),
+        date: "Saturday, 12 December".into(),
+        battery: Some(Battery { percent: 82, plugged: false }),
+        layout: "English (US)".into(),
+        ..Default::default()
+    }
+}
+
+/// The lock screen as it comes up.
+fn lock_screen(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    lock::draw(ui.painter(), ui.max_rect(), &lock_content(), &deskkit::theme::Palette::desk());
+}
+
+/// The lock screen after a wrong password: Caps Lock on, a low battery.
+fn lock_failed(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let content = lock::Content {
+        battery: Some(Battery { percent: 8, plugged: false }),
+        caps_lock: true,
+        message: Some("Wrong password".into()),
+        ..lock_content()
+    };
+    lock::draw(ui.painter(), ui.max_rect(), &content, &deskkit::theme::Palette::desk());
+}
+
+/// The password field in each of its states.
+fn password_fields(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let palette = deskkit::theme::Palette::desk();
+    let field = |typed, checking, failed| password::Field { typed, checking, failed };
+    for (name, state) in [
+        ("empty", field(0, false, false)),
+        ("typing", field(6, false, false)),
+        ("more than fit", field(40, false, false)),
+        ("checking", field(6, true, false)),
+        ("wrong", field(0, false, true)),
+    ] {
+        ui.weak(name);
+        let (rect, _) = ui.allocate_exact_size(password::SIZE, Sense::hover());
+        password::draw(ui.painter(), rect, state, &palette);
+    }
+}
+
+/// The battery indicator: full, part, low, and plugged in.
+fn batteries(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let (quiet, background) = (ui.visuals().weak_text_color(), ui.visuals().panel_fill);
+    for (percent, plugged) in [(100, false), (82, false), (15, false), (3, false), (3, true), (64, true)] {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(120.0, 26.0), Sense::hover());
+        let right = rect.right_center();
+        battery::draw(ui.painter(), right, Battery { percent, plugged }, 17.0, quiet, background);
+    }
+}
+
+/// A picture in a box: a cover, one that has not loaded, an icon, a missing icon.
+fn pictures(ui: &mut Ui, st: &mut State, _: &Ctx) {
+    let cover = st.cover(ui.ctx(), 0);
+    let icon = fake::icon(ui.ctx(), &mut st.covers, u64::MAX);
+    let size = egui::Vec2::splat(160.0);
+    ui.horizontal_wrapped(|ui| {
+        for picture in [
+            Picture::Texture(&cover),
+            Picture::Blank,
+            Picture::Icon(Some(&icon), hub::ICON),
+            Picture::Icon(None, hub::ICON),
+        ] {
+            image::show(ui, picture, size, Sense::hover());
+        }
+    });
+}
+
+/// The lines for when there is nothing to show, or something went wrong.
+fn notes(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    note(ui, "No playlists yet");
     ui.add_space(12.0);
-    hub::stats(ui, &fake_stats(), Some(FAKE_BATTERY));
+    error(ui, "Could not connect to MPD at 127.0.0.1:6600: Connection refused (os error 111). Retrying every second.");
 }
 
-/// The whole hub: the clock, the search or the sort list, the apps as tiles and the stats. The apps repeat, to fill a
-/// large screen and to scroll in a small one.
+/// The hub with `?`: the keybinds in the place of the apps.
+fn hub_keys(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let panel = |ui: &mut Ui| {
+        let (reading, history) = fake_machine();
+        monitor::show(ui, FAKE_TIME, &reading, &history);
+    };
+    hub::split(ui, panel, |ui| {
+        let slots = hub::slots(ui.available_rect_before_wrap());
+        hub::place(ui, hub::column(slots.grid), |ui| {
+            let keys = routing::single_list_help(&Default::default(), &[('n', "name")]);
+            list(ui, &keys, body(ui), true);
+        });
+    });
+}
+
+/// The overlay choosing one of several windows on one of several monitors.
+fn capture_window(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let palette = deskkit::theme::Palette::desk();
+    let area = ui.max_rect();
+    ui.painter().rect_filled(area, 0.0, egui::Color32::from_rgb(0x40, 0x48, 0x58));
+    let lit = egui::Rect::from_min_size(area.min + egui::vec2(20.0, 80.0), egui::vec2(420.0, 280.0)).intersect(area);
+    capture::shade(ui.painter(), area, Some(lit), &palette);
+    let around = capture::Around { windows: true, monitors: true, stepped: true };
+    let entries = capture::entries(&Default::default(), &Default::default(), capture::Target::Window, around);
+    let entries: Vec<_> = entries.into_iter().map(|(entry, _)| entry).collect();
+    capture::draw(ui, area, Some(lit), &entries, &palette, capture::Bar { avoid: false, shimmer: None });
+}
+
+/// A machine for the hub's panel, with a long process name and a busy past.
+fn fake_machine() -> (Reading, History) {
+    let mut history = History::default();
+    for i in 0..60 {
+        let t = i as f32;
+        let spike = if (39..46).contains(&i) { 0.45 } else { 0.0 };
+        let cpu = 0.14 + 0.1 * (t / 3.0).sin() + 0.08 * (t / 1.3).sin() + spike;
+        let down = if (21..34).contains(&i) { 0.8 } else { 0.06 } + 0.1 * t.sin().abs();
+        let up = 0.05 + 0.3 * (t / 5.0).sin().abs();
+        let bytes = |share: f32| (share * 3_000_000.0) as u64;
+        history.push(&Reading {
+            cpu: cpu.clamp(0.0, 1.0),
+            net_down: bytes(down),
+            net_up: bytes(up),
+            ..Default::default()
+        });
+    }
+    let gib = 1024 * 1024;
+    let disk = |mount: &str, used, total| Disk { mount: mount.into(), used: used * gib, total: total * gib };
+    let names = [
+        "firefox",
+        "rio",
+        "compositor",
+        "a-process-with-a-name-that-does-not-fit-in-a-narrow-panel",
+        "mpd",
+        "Telegram",
+        "mpdgrid",
+        "hub",
+        "pipewire",
+        "Xwayland",
+        "iwd",
+        "dbus-broker",
+        "systemd",
+        "wireplumber",
+    ];
+    let processes = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| Process {
+            name: (*name).into(),
+            cpu: 0.08 / (i + 1) as f32,
+            memory: 1_400_000 / (i as u64 + 1),
+        })
+        .collect();
+    let reading = Reading {
+        cpu: 0.12,
+        cores: vec![0.34, 0.08, 0.61, 0.05, 0.12, 0.22, 0.03, 1.0],
+        frequency: Some(3200),
+        temperature: Some(54.0),
+        load: 0.42,
+        ram_used: 5 * gib,
+        ram_total: 16 * gib,
+        swap_used: 164 * 1024,
+        swap_total: 8 * gib,
+        disks: vec![disk("/", 290, 476), disk("/home", 750, 916)],
+        disk_read: 1_258_000,
+        disk_write: 86_000,
+        net_down: 2_500_000,
+        net_up: 39_000,
+        battery: Some(Battery { percent: 82, plugged: false }),
+        watts: Some(7.2),
+        seconds_left: Some(15_000),
+        processes,
+        tasks: 412,
+        uptime: 273_600,
+    };
+    (reading, history)
+}
+
+const FAKE_TIME: monitor::Time<'static> = monitor::Time { time: "14:07", date: "Saturday, 12 December" };
+
+/// The hub's panel alone: the clock and the machine.
+fn system_stats(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let (reading, history) = fake_machine();
+    monitor::show(ui, FAKE_TIME, &reading, &history);
+}
+
+/// The whole hub, split as the player's page: the machine, then the search or the sort list and the apps as tiles. The
+/// apps repeat, to fill a large screen and to scroll in a small one.
 fn hub_page(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    let panel = |ui: &mut Ui| {
+        let (reading, history) = fake_machine();
+        monitor::show(ui, FAKE_TIME, &reading, &history);
+    };
+    hub::split(ui, panel, |ui| hub_apps(ui, st, cx));
+}
+
+fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     let slots = hub::slots(ui.available_rect_before_wrap());
-    hub::place(ui, slots.clock, |ui| hub::clock(ui, "14:07", "Saturday, 12 December", slots.time_size));
-    hub::place(ui, slots.stats, |ui| hub::stats(ui, &fake_stats(), Some(FAKE_BATTERY)));
     let entries = [entry("n", "name", true), entry("i", "invert", st.apps_reverse)];
     if let Some(letter) = hub::place(ui, slots.prompt, |ui| st.apps.controls(ui, "apps", &entries, cx.focused)) {
         st.sort_apps(letter);
@@ -515,4 +738,24 @@ fn capture_start(ui: &mut Ui, _: &mut State, _: &Ctx) {
     let entries = capture::entries(&Default::default(), &Default::default(), capture::Target::Screen, around);
     let entries: Vec<_> = entries.into_iter().map(|(entry, _)| entry).collect();
     capture::draw(ui, area, Some(area), &entries, &palette, capture::Bar { avoid: false, shimmer: Some(0.5) });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every specimen draws in a small, a wide and a tall page without panicking.
+    #[test]
+    fn every_specimen_draws_at_any_size() {
+        for (w, h) in [(320.0, 200.0), (1600.0, 900.0), (500.0, 1200.0)] {
+            let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h)));
+            for specimen in ALL {
+                let ctx = egui::Context::default();
+                let mut state = State::default();
+                let input = egui::RawInput { screen_rect, ..Default::default() };
+                let mut output = ctx.run_ui(input, |ui| (specimen.show)(ui, &mut state, &Default::default()));
+                output.textures_delta.clear();
+            }
+        }
+    }
 }

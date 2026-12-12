@@ -73,6 +73,8 @@ struct Surf {
     scale: i32,
     egl: Option<Surface<WindowSurface>>,
     dirty: bool,
+    /// A frame callback was asked for and has not come.
+    asked: bool,
 }
 
 struct Gl {
@@ -86,6 +88,7 @@ struct App {
     #[allow(dead_code)]
     conn: Connection,
     loop_handle: LoopHandle<'static, App>,
+    queue_handle: QueueHandle<App>,
     registry_state: RegistryState,
     seat_state: SeatState,
     output_state: OutputState,
@@ -165,6 +168,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mut app = App {
         conn,
         loop_handle,
+        queue_handle: qh.clone(),
         registry_state: RegistryState::new(&globals),
         seat_state: SeatState::new(&globals, &qh),
         output_state: OutputState::new(&globals, &qh),
@@ -218,9 +222,7 @@ impl App {
         let now = Instant::now();
         if now >= self.next_tick {
             self.next_tick = now + TICK;
-            if self.hub.tick() {
-                self.dirty_all();
-            }
+            self.tick();
         }
         if self.repaint_at.is_some_and(|t| now >= t) {
             self.repaint_at = None;
@@ -234,6 +236,23 @@ impl App {
         if let Some(app) = self.hub.take_launch() {
             app.launch();
             self.dirty_all();
+        }
+    }
+
+    /// Looks at the time. When a reading of the machine is due, asks for a frame callback: it is read only when one comes,
+    /// so not while the compositor does not draw the hub (the screen is locked).
+    fn tick(&mut self) {
+        if self.hub.tick(false) {
+            self.dirty_all();
+        }
+        if !self.hub.sample_due() {
+            return;
+        }
+        for surf in self.surfaces.iter_mut().filter(|s| s.egl.is_some() && !s.asked) {
+            surf.asked = true;
+            let surface = surf.layer.wl_surface();
+            surface.frame(&self.queue_handle, surface.clone());
+            surface.commit();
         }
     }
 
@@ -270,8 +289,8 @@ impl App {
         let mut fill = egui::Color32::BLACK;
         let mut output = ctx.run_ui(input, |ui| {
             fill = ui.visuals().panel_fill;
-            let frame = deskkit::layout::grid(ui.style(), false);
-            egui::CentralPanel::default().frame(frame).show(ui, |ui| hub.show(ui));
+            // The pages bring their own margins and fill.
+            hub.show(ui);
         });
         self.in_pass.store(false, Ordering::Relaxed);
 
@@ -407,7 +426,14 @@ impl CompositorHandler for App {
     ) {
     }
 
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
+    /// The compositor is showing the surface: the machine is read, if a reading is due.
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, _: u32) {
+        let Some(i) = self.index_of(surface) else { return };
+        self.surfaces[i].asked = false;
+        if self.hub.tick(true) {
+            self.dirty_all();
+        }
+    }
 
     fn surface_enter(
         &mut self,
@@ -443,7 +469,7 @@ impl OutputHandler for App {
         layer.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
         layer.set_size(0, 0);
         layer.commit();
-        self.surfaces.push(Surf { layer, output, size: (0, 0), scale: 1, egl: None, dirty: false });
+        self.surfaces.push(Surf { layer, output, size: (0, 0), scale: 1, egl: None, dirty: false, asked: false });
     }
 
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}

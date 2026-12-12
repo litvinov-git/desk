@@ -893,6 +893,7 @@ dependencies = [
  "fastframe-fonts",
  "fastframe-text",
  "fastframe-ui",
+ "libc",
  "nucleo-matcher",
  "serde",
  "toml",

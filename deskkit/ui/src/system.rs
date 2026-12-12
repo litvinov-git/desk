@@ -1,6 +1,12 @@
-//! What the machine reads: CPU, memory and battery, from `/proc` and `/sys`.
+//! What the machine reads: processors, memory, disks, network, battery and processes, from `/proc` and `/sys`.
 
-use std::{fs, path::Path};
+use std::{
+    collections::{HashMap, VecDeque},
+    ffi::CString,
+    fs,
+    path::Path,
+    time::Instant,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Battery {
@@ -33,50 +39,316 @@ fn read_from(supplies: &Path) -> Option<Battery> {
     (count > 0).then(|| Battery { percent: (total / count) as u8, plugged })
 }
 
-/// What the stats show.
+/// A mounted filesystem.
 #[derive(Clone, Debug, PartialEq)]
+pub struct Disk {
+    pub mount: String,
+    /// In kibibytes.
+    pub used: u64,
+    pub total: u64,
+}
+
+/// A process, by what it took since the last reading.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Process {
+    pub name: String,
+    /// Share of all the processors, 0 to 1.
+    pub cpu: f32,
+    /// Resident memory in kibibytes.
+    pub memory: u64,
+}
+
+/// What the machine reads now. Sizes are in kibibytes, rates in bytes a second.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reading {
     /// Busy share of the processors since the last reading, 0 to 1.
     pub cpu: f32,
-    /// Memory in use and in total, in kibibytes.
+    /// The same for each processor.
+    pub cores: Vec<f32>,
+    /// Their average frequency in MHz, and the package's temperature in degrees Celsius, where the machine says.
+    pub frequency: Option<u32>,
+    pub temperature: Option<f32>,
+    /// The load average of the last minute.
+    pub load: f32,
     pub ram_used: u64,
     pub ram_total: u64,
+    pub swap_used: u64,
+    pub swap_total: u64,
+    /// The filesystems on block devices, each device once.
+    pub disks: Vec<Disk>,
+    pub disk_read: u64,
+    pub disk_write: u64,
+    /// Traffic of the physical network interfaces.
+    pub net_down: u64,
+    pub net_up: u64,
     /// `None` on a machine without a battery.
     pub battery: Option<Battery>,
+    /// What the battery gives or takes, and the seconds it lasts while it discharges.
+    pub watts: Option<f32>,
+    pub seconds_left: Option<u64>,
+    /// The busiest processes first.
+    pub processes: Vec<Process>,
+    pub tasks: usize,
+    /// Seconds since the boot.
+    pub uptime: u64,
 }
 
-/// Keeps the previous CPU counters, since the load is a difference between two readings.
+/// How many readings the graphs keep.
+pub const HISTORY: usize = 60;
+
+/// The past of what is drawn as a graph, newest last.
+#[derive(Clone, Default)]
+pub struct History {
+    pub cpu: VecDeque<f32>,
+    pub down: VecDeque<u64>,
+    pub up: VecDeque<u64>,
+}
+
+impl History {
+    pub fn push(&mut self, r: &Reading) {
+        fn push<T>(q: &mut VecDeque<T>, v: T) {
+            if q.len() == HISTORY {
+                q.pop_front();
+            }
+            q.push_back(v);
+        }
+        push(&mut self.cpu, r.cpu);
+        push(&mut self.down, r.net_down);
+        push(&mut self.up, r.net_up);
+    }
+}
+
+/// How many processes a reading keeps: more than any panel shows.
+const PROCESSES: usize = 16;
+
+/// Keeps the previous counters, since loads and rates are differences between two readings.
 #[derive(Default)]
 pub struct Sampler {
-    last: Option<(u64, u64)>,
+    /// Idle and total jiffies: all processors, then each.
+    cpu: Vec<(u64, u64)>,
+    /// Jiffies each process has used.
+    processes: HashMap<u32, u64>,
+    /// Bytes read, written, received and sent, and when.
+    counters: Option<([u64; 4], Instant)>,
 }
 
 impl Sampler {
     pub fn read(&mut self) -> Reading {
-        let now = fs::read_to_string("/proc/stat").ok().and_then(|t| parse_cpu(&t));
-        let cpu = match (self.last, now) {
-            (Some((idle0, total0)), Some((idle, total))) if total > total0 => {
-                1.0 - (idle - idle0) as f32 / (total - total0) as f32
+        let text = |path: &str| fs::read_to_string(path).unwrap_or_default();
+        let stat = text("/proc/stat");
+        let now: Vec<(u64, u64)> = stat.lines().take_while(|l| l.starts_with("cpu")).filter_map(parse_cpu).collect();
+        let busy = |i: usize| match (self.cpu.get(i), now.get(i)) {
+            (Some(&(idle0, total0)), Some(&(idle, total))) if total > total0 => {
+                (1.0 - idle.saturating_sub(idle0) as f32 / (total - total0) as f32).clamp(0.0, 1.0)
             }
             _ => 0.0,
         };
-        if now.is_some() {
-            self.last = now;
+        let (cpu, cores) = (busy(0), (1..now.len()).map(busy).collect());
+        let elapsed_jiffies = match (self.cpu.first(), now.first()) {
+            (Some(a), Some(b)) => b.1.saturating_sub(a.1),
+            _ => 0,
+        };
+        if !now.is_empty() {
+            self.cpu = now;
         }
-        let (total, available) =
-            fs::read_to_string("/proc/meminfo").ok().and_then(|t| parse_meminfo(&t)).unwrap_or((0, 0));
+
+        let meminfo = text("/proc/meminfo");
+        let (ram_total, available) = parse_meminfo(&meminfo).unwrap_or((0, 0));
+        let swap_total = field(&meminfo, "SwapTotal").unwrap_or(0);
+        let swap_used = swap_total.saturating_sub(field(&meminfo, "SwapFree").unwrap_or(0));
+
+        let (read, written) = disk_bytes();
+        let (received, sent) = net_bytes();
+        let counters = ([read, written, received, sent], Instant::now());
+        let rates = match self.counters.replace(counters) {
+            Some((before, then)) => {
+                let secs = (counters.1 - then).as_secs_f64().max(0.001);
+                std::array::from_fn(|i| (counters.0[i].saturating_sub(before[i]) as f64 / secs) as u64)
+            }
+            None => [0; 4],
+        };
+
+        let (processes, tasks) = self.processes(elapsed_jiffies);
+        let (watts, seconds_left) = power(Path::new("/sys/class/power_supply"));
+        let first = |s: String| s.split_whitespace().next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
         Reading {
-            cpu: cpu.clamp(0.0, 1.0),
-            ram_used: total.saturating_sub(available),
-            ram_total: total,
+            cpu,
+            cores,
+            frequency: frequency(),
+            temperature: temperature(),
+            load: first(text("/proc/loadavg")),
+            ram_used: ram_total.saturating_sub(available),
+            ram_total,
+            swap_used,
+            swap_total,
+            disks: disks(&text("/proc/mounts")),
+            disk_read: rates[0],
+            disk_write: rates[1],
+            net_down: rates[2],
+            net_up: rates[3],
             battery: battery(),
+            watts,
+            seconds_left,
+            processes,
+            tasks,
+            uptime: first(text("/proc/uptime")) as u64,
         }
+    }
+
+    /// The busiest processes since the last reading (by memory where equal), and how many there are.
+    fn processes(&mut self, elapsed: u64) -> (Vec<Process>, usize) {
+        // Safety: sysconf only reads a constant of the system.
+        let page_kib = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64 / 1024;
+        let mut seen = HashMap::with_capacity(self.processes.len());
+        let mut all = Vec::new();
+        for entry in fs::read_dir("/proc").into_iter().flatten().flatten() {
+            let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
+            let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else { continue };
+            let Some((name, jiffies, pages)) = parse_process(&stat) else { continue };
+            let used = self.processes.get(&pid).map_or(0, |&before| jiffies.saturating_sub(before));
+            seen.insert(pid, jiffies);
+            let cpu = if elapsed > 0 { (used as f32 / elapsed as f32).min(1.0) } else { 0.0 };
+            all.push(Process { name: name.to_string(), cpu, memory: pages * page_kib });
+        }
+        self.processes = seen;
+        let tasks = all.len();
+        all.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.memory.cmp(&a.memory)));
+        all.truncate(PROCESSES);
+        (all, tasks)
     }
 }
 
-/// Idle and total jiffies from the first line of `/proc/stat`.
+/// A process's name, the jiffies it has used and its resident pages, from `/proc/<pid>/stat`.
+pub fn parse_process(stat: &str) -> Option<(&str, u64, u64)> {
+    // The name is in parentheses and may hold any of them.
+    let (head, tail) = stat.rsplit_once(')')?;
+    let name = head.split_once('(')?.1;
+    let fields: Vec<&str> = tail.split_whitespace().collect();
+    let number = |i: usize| fields.get(i)?.parse::<u64>().ok();
+    // Fields 14, 15 and 24 of proc(5); the first after the name is field 3.
+    Some((name, number(11)? + number(12)?, number(21)?))
+}
+
+/// The average current frequency of the processors, in MHz.
+fn frequency() -> Option<u32> {
+    let (mut sum, mut count) = (0u64, 0u64);
+    for cpu in 0.. {
+        let path = format!("/sys/devices/system/cpu/cpu{cpu}/cpufreq/scaling_cur_freq");
+        let Ok(text) = fs::read_to_string(path) else { break };
+        if let Ok(khz) = text.trim().parse::<u64>() {
+            sum += khz;
+            count += 1;
+        }
+    }
+    (count > 0).then(|| (sum / count / 1000) as u32)
+}
+
+/// The processor package's temperature. Only the processor's sensor is read: asking a sleeping GPU or disk may wake it.
+fn temperature() -> Option<f32> {
+    for hwmon in fs::read_dir("/sys/class/hwmon").ok()?.flatten() {
+        let name = fs::read_to_string(hwmon.path().join("name")).unwrap_or_default();
+        if ["coretemp", "k10temp", "zenpower", "cpu_thermal"].contains(&name.trim()) {
+            let milli = fs::read_to_string(hwmon.path().join("temp1_input")).ok()?;
+            return milli.trim().parse::<f32>().ok().map(|m| m / 1000.0);
+        }
+    }
+    None
+}
+
+/// Total and free space of each block device mounted, the root first.
+fn disks(mounts: &str) -> Vec<Disk> {
+    let mut devices = Vec::new();
+    let mut disks = Vec::new();
+    for line in mounts.lines() {
+        let mut words = line.split(' ');
+        let (Some(device), Some(mount)) = (words.next(), words.next()) else { continue };
+        // Loop devices hold images (snaps), always full. The boot partition is of no interest.
+        if !device.starts_with("/dev/") || device.starts_with("/dev/loop") || mount.starts_with("/boot") {
+            continue;
+        }
+        if devices.contains(&device) {
+            continue;
+        }
+        devices.push(device);
+        // `/proc/mounts` writes a space as \040.
+        let mount = mount.replace("\\040", " ");
+        let Ok(path) = CString::new(mount.clone()) else { continue };
+        // Safety: the path is a C string and the structure is plain numbers that the call fills in.
+        let stat = unsafe {
+            let mut stat: libc::statvfs = std::mem::zeroed();
+            (libc::statvfs(path.as_ptr(), &mut stat) == 0).then_some(stat)
+        };
+        let Some(stat) = stat else { continue };
+        let kib = |blocks: u64| blocks.saturating_mul(stat.f_frsize) / 1024;
+        let (total, free) = (kib(stat.f_blocks), kib(stat.f_bavail));
+        if total > 0 {
+            disks.push(Disk { mount, used: total.saturating_sub(free), total });
+        }
+    }
+    disks.sort_by_key(|d| d.mount != "/");
+    disks.truncate(3);
+    disks
+}
+
+/// Bytes read and written by the physical disks since the boot.
+fn disk_bytes() -> (u64, u64) {
+    let text = fs::read_to_string("/proc/diskstats").unwrap_or_default();
+    let (mut read, mut written) = (0, 0);
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let Some(name) = fields.get(2) else { continue };
+        // Partitions have no directory here, and virtual devices (dm, zram, loop) no `device`.
+        if !Path::new("/sys/block").join(name).join("device").exists() {
+            continue;
+        }
+        let sectors = |i: usize| fields.get(i).and_then(|f| f.parse::<u64>().ok()).unwrap_or(0);
+        read += sectors(5) * 512;
+        written += sectors(9) * 512;
+    }
+    (read, written)
+}
+
+/// Bytes received and sent by the physical network interfaces since they came up.
+fn net_bytes() -> (u64, u64) {
+    let (mut received, mut sent) = (0, 0);
+    for entry in fs::read_dir("/sys/class/net").into_iter().flatten().flatten() {
+        // Loopback, bridges and tunnels would count the same bytes again.
+        if !entry.path().join("device").exists() {
+            continue;
+        }
+        let read = |name: &str| {
+            let text = fs::read_to_string(entry.path().join("statistics").join(name)).unwrap_or_default();
+            text.trim().parse::<u64>().unwrap_or(0)
+        };
+        received += read("rx_bytes");
+        sent += read("tx_bytes");
+    }
+    (received, sent)
+}
+
+/// The battery's power in watts and, while it discharges, the seconds it lasts at that.
+fn power(supplies: &Path) -> (Option<f32>, Option<u64>) {
+    let (mut power, mut energy, mut discharging) = (0.0, 0.0, false);
+    for supply in fs::read_dir(supplies).into_iter().flatten().flatten() {
+        let read = |name: &str| fs::read_to_string(supply.path().join(name)).unwrap_or_default();
+        if read("type").trim() != "Battery" || read("scope").trim() == "Device" {
+            continue;
+        }
+        // Millionths of W and Wh, or of A, Ah and V.
+        let number = |name: &str| read(name).trim().parse::<f64>().ok().map(|v| v.abs() / 1e6);
+        let volts = number("voltage_now").unwrap_or(0.0);
+        power += number("power_now").unwrap_or_else(|| number("current_now").unwrap_or(0.0) * volts);
+        energy += number("energy_now").unwrap_or_else(|| number("charge_now").unwrap_or(0.0) * volts);
+        discharging |= read("status").trim() == "Discharging";
+    }
+    let watts = (power > 0.05).then_some(power as f32);
+    let left = (discharging && watts.is_some() && energy > 0.0).then(|| (energy / power * 3600.0) as u64);
+    (watts, left)
+}
+
+/// Idle and total jiffies from a `cpu` line of `/proc/stat` (all processors, or one).
 pub fn parse_cpu(text: &str) -> Option<(u64, u64)> {
-    let line = text.lines().next()?.strip_prefix("cpu")?;
+    let line = text.lines().next()?.strip_prefix("cpu")?.trim_start_matches(|c: char| c.is_ascii_digit());
     let fields: Vec<u64> = line.split_whitespace().map_while(|f| f.parse().ok()).collect();
     if fields.len() < 4 {
         return None;
@@ -88,19 +360,26 @@ pub fn parse_cpu(text: &str) -> Option<(u64, u64)> {
     Some((idle, total))
 }
 
-/// Total and available memory in kibibytes.
-pub fn parse_meminfo(text: &str) -> Option<(u64, u64)> {
-    let find = |key: &str| {
-        text.lines()
-            .find_map(|l| l.strip_prefix(key)?.strip_prefix(':')?.split_whitespace().next()?.parse::<u64>().ok())
-    };
-    Some((find("MemTotal")?, find("MemAvailable")?))
+/// A line of `/proc/meminfo`, in kibibytes.
+fn field(text: &str, key: &str) -> Option<u64> {
+    text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(':')?.split_whitespace().next()?.parse().ok())
 }
 
-/// A size in kibibytes as "5.1 GB" or "640 MB".
+/// Total and available memory in kibibytes.
+pub fn parse_meminfo(text: &str) -> Option<(u64, u64)> {
+    Some((field(text, "MemTotal")?, field(text, "MemAvailable")?))
+}
+
+/// A size in kibibytes as "5.1 GB", "640 MB" or "38 KB".
 pub fn human(kib: u64) -> String {
     let gb = kib as f64 / (1024.0 * 1024.0);
-    if gb >= 1.0 { format!("{gb:.1} GB") } else { format!("{} MB", kib / 1024) }
+    if gb >= 1.0 {
+        format!("{gb:.1} GB")
+    } else if kib >= 1024 {
+        format!("{} MB", kib / 1024)
+    } else {
+        format!("{kib} KB")
+    }
 }
 
 #[cfg(test)]
@@ -111,6 +390,7 @@ mod tests {
     fn cpu_line_gives_idle_and_total() {
         let text = "cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 1 2 3 4\n";
         assert_eq!(parse_cpu(text), Some((850, 1000)));
+        assert_eq!(parse_cpu("cpu11 1 2 3 4"), Some((4, 10)));
         assert_eq!(parse_cpu("intr 1 2 3"), None);
     }
 
@@ -121,7 +401,23 @@ mod tests {
     }
 
     #[test]
+    fn a_process_name_may_hold_parentheses() {
+        let stat = "42 (a) (b) S 1 2 3 4 5 6 7 8 9 10 30 12 0 0 20 0 1 0 100 1000 256 0";
+        assert_eq!(parse_process(stat), Some(("a) (b", 42, 256)));
+    }
+
+    #[test]
+    fn history_keeps_the_newest() {
+        let mut history = History::default();
+        for i in 0..HISTORY as u64 + 5 {
+            history.push(&Reading { net_down: i, ..Default::default() });
+        }
+        assert_eq!((history.down.len(), history.down.front()), (HISTORY, Some(&5)));
+    }
+
+    #[test]
     fn sizes_read_naturally() {
+        assert_eq!(human(38), "38 KB");
         assert_eq!(human(5 * 1024 * 1024), "5.0 GB");
         assert_eq!(human(640 * 1024), "640 MB");
     }

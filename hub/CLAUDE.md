@@ -1,6 +1,6 @@
 # hub
 
-The desktop's hub: a large clock, the applications as a grid and quiet system stats, living on a wlr-layer-shell `BACKGROUND` surface
+The desktop's hub: the clock and the machine's stats at the side, the applications as a grid in the rest, living on a wlr-layer-shell `BACKGROUND` surface
 that covers every output, below all regular windows. It shows through on an empty workspace, and when the compositor
 hides the windows of a monitor (Super tapped alone). First draft: it works and is meant to be tuned.
 
@@ -10,7 +10,7 @@ This is the `hub/` project of the desk monorepo (see the root `CLAUDE.md`). One 
 binary). Shell commands run from the repository root.
 
 - `docs/overview.md`: how it fits together (the modules, the compositor's side, what could not be verified).
-- The look comes from `deskkit` (`deskkit/ui/src/hub.rs`: clock, app tile, stats, where they go). New
+- The look comes from `deskkit` (`deskkit/ui/src/hub.rs`: split, clock, app tile; `monitor.rs`: the machine's panel). New
   looks are drafted in `deskkit/mockup/` first (root `CLAUDE.md`, "Drafting UI"), then ported; do not tune numbers here.
 - Configuration is an environment variable for now: `HUB_ICON_THEME`. The compositor's side (the `hub` namespace, Super, the autostart) is in
   `compositor/compositor/src/config.rs`.
@@ -27,7 +27,7 @@ Packaging follows the root convention: `just hub::pkg` builds `pkg/PKGBUILD` as 
 
 - Test only in a nested compositor (`compositor/docs/testing.md`) with your own processes; the single-instance lock
   is per `WAYLAND_DISPLAY`, so a nested hub never meets the session's.
-- The hub draws only when something changed (a key, the pointer, the minute, a stats reading). Do not add a frame loop.
+- The hub draws only when something changed (a key, the pointer, the minute, a reading every 2 s). Do not add a frame loop.
 - Swap interval is 0: the surface is below other windows and may never get a frame callback; a blocking swap
   would freeze the daemon.
 

@@ -1,4 +1,5 @@
-//! The hub's interface: the clock, the search, the applications as a grid and the stats, laid out by `deskkit::hub`.
+//! The hub's interface: the clock and the machine at the side (`deskkit::monitor`), the search and the applications as a
+//! grid in the rest, split by `deskkit::hub`.
 //! Nothing here knows about Wayland: it is given egui input and says which app to launch.
 
 use std::{
@@ -7,12 +8,12 @@ use std::{
 };
 
 use deskkit::{
-    hub::{self, Stat},
-    items,
+    hub, items,
     keys::Keymap,
+    monitor,
     prompt::{INVERT, Prompt},
     routing,
-    system::{self, Reading, Sampler},
+    system::{History, Reading, Sampler},
     widgets::{self, entry},
 };
 use egui::{Context, Event, Rect, TextStyle, TextureHandle, TextureOptions, Ui};
@@ -40,6 +41,7 @@ pub struct Hub {
     launch: Option<usize>,
     time: Local,
     reading: Reading,
+    history: History,
     sampler: Sampler,
     read_at: Instant,
     lookup: Lookup,
@@ -64,7 +66,8 @@ impl Hub {
             help: false,
             launch: None,
             time: Local::now(),
-            reading: Reading { cpu: 0.0, ram_used: 0, ram_total: 0, battery: None },
+            reading: Reading::default(),
+            history: History::default(),
             sampler,
             read_at: Instant::now() - STATS_EVERY,
             lookup: Lookup::new(),
@@ -72,7 +75,7 @@ impl Hub {
             icon_px: hub::ICON as u32,
             arrived: false,
         };
-        hub.tick();
+        hub.tick(true);
         hub
     }
 
@@ -88,19 +91,26 @@ impl Hub {
         self.arrived = true;
     }
 
-    /// Time and stats move on; says whether anything on screen changed.
-    pub fn tick(&mut self) -> bool {
+    /// Whether the machine is due to be read again.
+    pub fn sample_due(&self) -> bool {
+        self.read_at.elapsed() >= STATS_EVERY
+    }
+
+    /// Time and stats move on; says whether anything on screen changed. The machine is read only while the hub is
+    /// `visible`.
+    pub fn tick(&mut self, visible: bool) -> bool {
         let mut changed = false;
         let time = Local::now();
         if time != self.time {
             self.time = time;
             changed = true;
         }
-        if self.read_at.elapsed() >= STATS_EVERY {
+        if visible && self.read_at.elapsed() >= STATS_EVERY {
             self.read_at = Instant::now();
-            let reading = self.sampler.read();
-            changed |= stats_text(&reading) != stats_text(&self.reading);
-            self.reading = reading;
+            self.reading = self.sampler.read();
+            self.history.push(&self.reading);
+            // The graphs move on with every reading.
+            changed = true;
         }
         changed
     }
@@ -132,14 +142,18 @@ impl Hub {
         if let Some(letter) = routing::single_list(ui, &self.keys, &mut self.prompt, &mut self.help) {
             self.sort(letter);
         }
+        let (time, date) = (self.time.time(), self.time.date());
+        let (reading, history) = (self.reading.clone(), self.history.clone());
+        hub::split(
+            ui,
+            |ui| monitor::show(ui, monitor::Time { time: &time, date: &date }, &reading, &history),
+            |ui| self.apps_page(ui),
+        );
+    }
+
+    /// The search and, under it, the applications or the keybinds.
+    fn apps_page(&mut self, ui: &mut Ui) {
         let slots = hub::slots(ui.available_rect_before_wrap());
-        hub::place(ui, slots.clock, |ui| hub::clock(ui, &self.time.time(), &self.time.date(), slots.time_size));
-        let stats = stats_list(&self.reading);
-        hub::place(ui, slots.stats, |ui| {
-            let list: Vec<Stat<'_>> =
-                stats.iter().map(|(label, value, fraction)| Stat { label, value, fraction: *fraction }).collect();
-            hub::stats(ui, &list, self.reading.battery);
-        });
         hub::place(ui, slots.prompt, |ui| self.controls(ui));
         if self.help {
             hub::place(ui, hub::column(slots.grid), |ui| {
@@ -232,17 +246,6 @@ fn icon<'a>(
         .as_ref()
 }
 
-/// Label, value and fill of each stat.
-fn stats_list(r: &Reading) -> [(&'static str, String, f32); 2] {
-    let ram = if r.ram_total == 0 { 0.0 } else { r.ram_used as f32 / r.ram_total as f32 };
-    [("CPU", format!("{:.0}%", r.cpu * 100.0), r.cpu), ("RAM", system::human(r.ram_used), ram)]
-}
-
-/// What the stats read as, to see whether a new reading changes anything on screen.
-fn stats_text(r: &Reading) -> impl PartialEq {
-    (stats_list(r).map(|(_, value, fill)| (value, (fill * hub::BAR_W) as u32)), r.battery)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,19 +310,19 @@ mod tests {
 
     #[test]
     fn the_keys_move_over_the_grid_in_all_four_directions() {
-        // 900 pt hold six columns of tiles.
+        // 900 pt leave the apps' page three columns of tiles.
         let (ctx, mut hub) = (Context::default(), hub_of(20));
         press(&ctx, &mut hub, Key::Escape);
         let mut after = |key| {
             press(&ctx, &mut hub, key);
             hub.prompt.selected
         };
-        assert_eq!([Key::L, Key::K, Key::J, Key::I].map(&mut after), [1, 7, 6, 0]);
+        assert_eq!([Key::L, Key::K, Key::J, Key::I].map(&mut after), [1, 4, 3, 0]);
         let arrows = [Key::ArrowRight, Key::ArrowDown, Key::ArrowLeft, Key::ArrowUp];
-        assert_eq!(arrows.map(&mut after), [1, 7, 6, 0]);
+        assert_eq!(arrows.map(&mut after), [1, 4, 3, 0]);
         // While typing too: the letters are typed, the arrows move.
         press(&ctx, &mut hub, Key::F);
-        for (key, at) in arrows.into_iter().zip([1, 7, 6, 0]) {
+        for (key, at) in arrows.into_iter().zip([1, 4, 3, 0]) {
             press(&ctx, &mut hub, key);
             assert_eq!(hub.prompt.selected, at);
         }

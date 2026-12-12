@@ -1,9 +1,13 @@
 # `deskkit/ui/src/system.rs`
 
-What the machine reads, from `/proc` and `/sys`. Nothing of egui.
+What the machine reads, from `/proc` and `/sys` (and `statvfs`). Nothing of egui.
 
 - `battery() -> Option<Battery { percent, plugged }>`: the machine's batteries averaged; peripherals' (scope `Device`)
   are left out, and `None` means there is none.
-- `Sampler::read() -> Reading { cpu, ram_used, ram_total, battery }`: CPU is the busy share since the last call, so the
-  first is 0.
-- `parse_cpu`, `parse_meminfo`, `human` (`5.1 GB`, `640 MB`).
+- `Sampler::read() -> Reading`: processors (total and each, frequency, package temperature, load), memory and swap,
+  disks (each `/dev` device once, the root first, no `/boot` or loop devices), disk and network rates (physical devices
+  only), battery with watts and time left, the 16 busiest processes, task count and uptime. Loads and rates are
+  differences to the call before, so the first are 0. Only the processor's temperature is read: asking a sleeping GPU or
+  disk may wake it. One reading took under 3 ms on the development laptop.
+- `History::push(&reading)`: the last `HISTORY` (60) values of CPU and network, for graphs.
+- `parse_cpu`, `parse_meminfo`, `parse_process`, `human` (`5.1 GB`, `640 MB`, `38 KB`).
