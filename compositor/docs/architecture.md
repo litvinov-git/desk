@@ -69,6 +69,10 @@ knows its namespace (`Config::hub`, in `config.rs`). `wm/hub.rs` holds the behav
 - `Action::ToggleHub` (Super tapped alone, `Config::super_tap`; also Super+Space) shows the hub on the focused monitor
   and focuses its surface, or restores the windows. Without a hub surface there it runs `Hub::fallback` (the old
   fuzzel menu) instead.
+- A character key with only Super held and no bind of its own is a tap and then the key (`State::type_in_hub` in
+  `input/keyboard.rs`): Super is released through the ordinary key path, which keeps the xkb layout (Smithay's
+  `set_modifier_state` would reset it), the hub is shown, and the key is forwarded to it. Only for the first key after
+  Super, and not while shortcuts are inhibited, locked, prompting or an exclusive layer is up.
 - The windows come back when a window maps on that monitor (an app launched from the hub), when a window is focused,
   or when a workspace is shown (Super+letter). Unplugging the monitor forgets the state.
 - `focus_target` gives the keyboard to the hub's surface while it is shown, and also on a workspace with no windows,

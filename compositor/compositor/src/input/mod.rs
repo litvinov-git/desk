@@ -34,8 +34,8 @@ pub struct InputState {
     swallowed: HashSet<Keycode>,
     /// The held key whose bind is repeating, and its timer.
     repeat: Option<(Keycode, RegistrationToken)>,
-    /// Super is down and nothing else has happened since.
-    super_tap: bool,
+    /// The Super key that is down, while nothing else has happened since.
+    super_tap: Option<Keycode>,
     /// Split resize with Super + right button: window and last position.
     pub drag: Option<(Window, Point<f64, Logical>)>,
     /// Where a client that locked the pointer wants it to reappear.
@@ -62,7 +62,7 @@ impl InputState {
             keymap: config.keyboard.keymap,
             swallowed: HashSet::new(),
             repeat: None,
-            super_tap: false,
+            super_tap: None,
             drag: None,
             cursor_hint: None,
         }

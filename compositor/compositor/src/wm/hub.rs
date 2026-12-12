@@ -37,6 +37,12 @@ impl State {
             }
             return;
         }
+        self.show_hub();
+    }
+
+    /// Hides the focused monitor's windows and gives the hub the keyboard, if they are not hidden already.
+    pub fn show_hub(&mut self) {
+        let monitor = self.workspaces.active;
         self.hub_monitor = Some(monitor);
         self.layer_focus = None;
         self.input.drag = None;

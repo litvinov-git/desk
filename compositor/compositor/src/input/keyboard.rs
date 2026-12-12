@@ -20,6 +20,8 @@ use crate::{
 enum Key {
     Run(Bind),
     SwitchVt(i32),
+    /// The first key after Super, unbound and typing a character: a Super tap, then the key. Holds the Super key.
+    TypeInHub(Keycode),
     Swallow,
 }
 
@@ -61,11 +63,12 @@ impl State {
                 // Binds work whatever layout is selected.
                 let latin = handle.raw_latin_sym_or_raw_current_sym();
                 let is_super = matches!(latin, Some(Keysym::Super_L | Keysym::Super_R));
+                // The Super key a tap was still possible with before this event.
+                let held_super = state.input.super_tap;
                 if pressed {
-                    state.input.super_tap =
-                        is_super && !modifiers.ctrl && !modifiers.alt && !modifiers.shift;
-                } else if is_super && state.input.super_tap {
-                    state.input.super_tap = false;
+                    let alone = is_super && !modifiers.ctrl && !modifiers.alt && !modifiers.shift;
+                    state.input.super_tap = alone.then_some(code);
+                } else if is_super && state.input.super_tap.take().is_some() {
                     tapped = true;
                 }
 
@@ -90,6 +93,18 @@ impl State {
                         state.input.swallowed.insert(code);
                         FilterResult::Intercept(Key::Run(bind))
                     }
+                    None if held_super.is_some()
+                        && !inhibited
+                        && handle
+                            .modified_sym()
+                            .key_char()
+                            .is_some_and(|c| !c.is_control())
+                        && state.can_type_in_hub() =>
+                    {
+                        held_super.map_or(FilterResult::Forward, |logo| {
+                            FilterResult::Intercept(Key::TypeInHub(logo))
+                        })
+                    }
                     _ => FilterResult::Forward,
                 }
             },
@@ -109,6 +124,7 @@ impl State {
                     tracing::warn!(?err, vt, "failed to switch VT");
                 }
             }
+            Some(Key::TypeInHub(logo)) => self.type_in_hub(logo, code, time),
             Some(Key::Swallow) | None => {}
         }
         if tapped
@@ -119,6 +135,40 @@ impl State {
         {
             self.run(action);
         }
+    }
+
+    /// Whether a key typed with Super can go to the hub: tapping Super shows it, it is there to be shown, and nothing
+    /// that keeps the keyboard to itself is up.
+    fn can_type_in_hub(&self) -> bool {
+        matches!(self.config.super_tap, Some(Action::ToggleHub))
+            && !self.lock.is_locked()
+            && !self.prompting()
+            && self.exclusive_layer().is_none()
+            && self.hub_surface(self.workspaces.active).is_some()
+    }
+
+    /// Turns Super + an unbound key into a Super tap and then the key: Super is released (the client that had the
+    /// keyboard sees it go up), the hub is shown, and the key reaches it without Super. The real release of Super, later,
+    /// is then of a key that is not down, which the keyboard ignores.
+    fn type_in_hub(&mut self, logo: Keycode, code: Keycode, time: InputTime) {
+        let keyboard = self.keyboard.clone();
+        keyboard.input::<(), _>(
+            self,
+            logo,
+            KeyState::Released,
+            SERIAL_COUNTER.next_serial(),
+            time,
+            |_, _, _| FilterResult::Forward,
+        );
+        self.show_hub();
+        keyboard.input_forward(
+            self,
+            code,
+            KeyState::Pressed,
+            SERIAL_COUNTER.next_serial(),
+            time,
+            false,
+        );
     }
 
     /// Releases everything held, for when the releases will not reach us (the
@@ -137,14 +187,14 @@ impl State {
         }
         self.stop_repeat();
         self.input.swallowed.clear();
-        self.input.super_tap = false;
+        self.input.super_tap = None;
         self.input.drag = None;
     }
 
     /// Ends whatever was going on, so none of it carries on behind a lock.
     pub fn release_for_lock(&mut self) {
         self.stop_repeat();
-        self.input.super_tap = false;
+        self.input.super_tap = None;
         self.input.drag = None;
     }
 
@@ -172,6 +222,6 @@ impl State {
 
     /// A click or scroll while Super is down is not a tap.
     pub(super) fn cancel_super_tap(&mut self) {
-        self.input.super_tap = false;
+        self.input.super_tap = None;
     }
 }

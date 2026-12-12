@@ -96,6 +96,7 @@ copy, without drawing it again.
 | Key                       | Action                                |
 |---------------------------|---------------------------------------|
 | Super (tap), Super+Space  | toggle the hub (hide the windows of the monitor, focus the hub; again: bring them back; fuzzel if there is no hub) |
+| Super + an unbound key    | show the hub and type the key there (the focused window sees only Super) |
 | Super+Return, Super+R     | terminal                              |
 | Super+Q                   | close window                          |
 | Super+B                   | toggle dwindle/monocle                |
