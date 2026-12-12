@@ -691,10 +691,6 @@ name = "compositor"
 version = "0.1.0"
 dependencies = [
  "calloop 0.14.5",
- "egui",
- "egui_glow",
- "fastframe-fonts",
- "fastframe-text",
  "libc",
  "protocol",
  "smithay",
@@ -702,8 +698,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "xcursor",
- "xkeysym",
- "zeroize",
 ]
 
 [[package]]
@@ -824,6 +818,33 @@ name = "cursor-icon"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
+
+[[package]]
+name = "desk-lock"
+version = "0.1.0"
+dependencies = [
+ "deskkit",
+ "egui",
+ "libc",
+ "smithay-client-toolkit 0.20.0",
+ "wayland-client",
+ "xkeysym",
+ "zeroize",
+]
+
+[[package]]
+name = "desk-screenshot"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "png",
+ "protocol",
+ "serde",
+ "serde_json",
+ "smithay-client-toolkit 0.20.0",
+ "wayland-client",
+ "wayland-protocols",
+]
 
 [[package]]
 name = "deskkit"
@@ -3537,7 +3558,7 @@ dependencies = [
  "wayland-protocols-wlr",
  "wayland-server",
  "winit 0.31.0-beta.5",
- "xkbcommon",
+ "xkbcommon 0.9.0",
 ]
 
 [[package]]
@@ -3572,12 +3593,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0512da38f5e2b31201a93524adb8d3136276fa4fe4aafab4e1f727a82b534cc0"
 dependencies = [
  "bitflags 2.13.2",
+ "bytemuck",
  "calloop 0.14.5",
  "calloop-wayland-source 0.4.2",
  "cursor-icon",
  "libc",
  "log",
  "memmap2",
+ "pkg-config",
  "rustix 1.1.6",
  "thiserror 2.0.21",
  "wayland-backend",
@@ -3589,6 +3612,7 @@ dependencies = [
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "wayland-scanner",
+ "xkbcommon 0.8.0",
  "xkeysym",
 ]
 
@@ -5251,6 +5275,17 @@ checksum = "083a6e8d274c0502e7dc9b37f9bc26fdaf666efc9002c38815ea50d19a179aac"
 
 [[package]]
 name = "xkbcommon"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d66ca9352cbd4eecbbc40871d8a11b4ac8107cfc528a6e14d7c19c69d0e1ac9"
+dependencies = [
+ "libc",
+ "memmap2",
+ "xkeysym",
+]
+
+[[package]]
+name = "xkbcommon"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7a974f48060a14e95705c01f24ad9c3345022f4d97441b8a36beb7ed5c4a02d"
@@ -5278,6 +5313,9 @@ name = "xkeysym"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
+dependencies = [
+ "bytemuck",
+]
 
 [[package]]
 name = "xml-rs"

@@ -36,7 +36,8 @@ pub struct Config {
     pub devices: &'static [Device],
     pub touchpad: Touchpad,
     pub cursor: Cursor,
-    pub lock_screen: LockStyle,
+    /// The program that locks the screen, found in `PATH` (`lock/` in the desk repository).
+    pub lock_command: &'static str,
     /// Monitors whose name starts with this are placed rightmost.
     pub internal_output_prefix: &'static str,
 }
@@ -114,17 +115,6 @@ pub struct Cursor {
     pub hide_after: Option<Duration>,
     /// Hide while typing, until the mouse moves.
     pub hide_on_key_press: bool,
-}
-
-/// The look of the built in lock screen.
-pub struct LockStyle {
-    pub background: u32,
-    /// The password field.
-    pub field: u32,
-    pub outline: u32,
-    pub text: u32,
-    pub secondary: u32,
-    pub error: u32,
 }
 
 pub struct Border {

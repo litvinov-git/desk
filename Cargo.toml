@@ -8,6 +8,8 @@ members = [
     "player/egui",
     "deskkit/ui",
     "deskkit/gallery",
+    "lock/lock",
+    "screenshot/screenshot",
 ]
 default-members = ["compositor/compositor", "player/egui"]
 

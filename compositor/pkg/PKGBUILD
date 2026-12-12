@@ -7,7 +7,9 @@ pkgdesc='Minimal dwl-like Smithay compositor with named workspaces'
 arch=(x86_64)
 url='https://github.com/litvinov-git/desk'
 license=(unknown)
-depends=(libdrm libinput libxkbcommon lua mesa pam seatd systemd-libs)
+depends=(libdrm libinput libxkbcommon lua mesa seatd systemd-libs)
+optdepends=('desk-lock: the lock screen (without it the screen cannot be locked)'
+            'desk-screenshot: screenshots')
 makedepends=(cargo git)
 options=(!lto !debug)
 

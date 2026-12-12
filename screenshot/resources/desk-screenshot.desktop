@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Screenshot
+GenericName=Screenshot tool
+Comment=Take a screenshot of a region
+Exec=desk-screenshot region
+Icon=applets-screenshooter
+Terminal=false
+Categories=Utility;
+Actions=Screen;Window;
+
+[Desktop Action Screen]
+Name=Whole screen
+Exec=desk-screenshot screen
+
+[Desktop Action Window]
+Name=Active window
+Exec=desk-screenshot window

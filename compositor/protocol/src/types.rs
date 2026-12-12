@@ -33,6 +33,12 @@ pub struct Workspace {
 pub struct Focused {
     pub workspace: String,
     pub app_id: Option<String>,
+    /// The monitor showing the window, and the window's area on it (`[x, y, width, height]`, logical pixels from the
+    /// monitor's top left corner, border included). `None` while the window is not shown.
+    #[serde(default)]
+    pub monitor: Option<String>,
+    #[serde(default)]
+    pub area: Option<[i32; 4]>,
 }
 
 /// The reply to `hello`.

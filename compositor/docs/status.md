@@ -87,6 +87,6 @@ The lock screen:
   `pkg/PKGBUILD`). Screenshots (grim/slurp or a built in tool) and
   the keys for them are undecided; the control design gives the compositor
   `screenshot` behind the `capture` scope.
-- No keybind locks the screen (the `Lock` action exists); offered, not asked.
+- `Super+Ctrl+Escape` locks (the `Lock` action); the lock screen is `desk-lock` (`lock/`), no longer built in.
 - Possible: lock before suspend.
 - Missing features are listed under "Not implemented" in `README.md`.

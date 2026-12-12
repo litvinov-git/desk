@@ -1,5 +1,4 @@
-//! What happens to the keys typed on the lock screen. It knows nothing of the
-//! compositor, so a separate lock program could use it as it is.
+//! What happens to the keys typed on the lock screen. It knows nothing of Wayland.
 
 use xkeysym::Keysym;
 use zeroize::{Zeroize, Zeroizing};
@@ -16,11 +15,7 @@ pub struct Prompt {
 
 impl Default for Prompt {
     fn default() -> Self {
-        Self {
-            password: Zeroizing::new(String::with_capacity(MAX_PASSWORD)),
-            checking: false,
-            message: None,
-        }
+        Self { password: Zeroizing::new(String::with_capacity(MAX_PASSWORD)), checking: false, message: None }
     }
 }
 
