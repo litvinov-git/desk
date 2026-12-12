@@ -8,6 +8,11 @@ mod authkit 'authkit/justfile'
 mod lock 'lock/justfile'
 mod screenshot 'screenshot/justfile'
 mod hub 'hub/justfile'
+mod deskmem 'deskmem/justfile'
+
+# Memory of the running desktop, RAM and graphics buffers, with snapshots to compare (deskmem/README.md).
+mem *args:
+    @{{cargo}} run -q --release -j 3 -p deskmem -- {{args}}
 
 # Format check, clippy without warnings, tests, rustdoc without warnings: the whole workspace.
 check:

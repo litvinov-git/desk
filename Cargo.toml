@@ -13,6 +13,7 @@ members = [
     "lock/lock",
     "screenshot/screenshot",
     "hub/hub",
+    "deskmem",
 ]
 default-members = ["compositor/compositor", "player/egui", "hub/hub"]
 
