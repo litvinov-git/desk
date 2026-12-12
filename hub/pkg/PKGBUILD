@@ -1,0 +1,32 @@
+# Local package: builds the checkout this file lives in (no download), so
+# `just hub::install` is the whole update. The checkout is the desk repository root.
+pkgname=hub
+pkgver=0.1.0.r0.g0000000
+pkgrel=1
+pkgdesc='Desktop hub: launcher, clock and system stats on a background layer surface'
+arch=(x86_64)
+url='https://github.com/litvinov-git/desk'
+license=(unknown)
+depends=(libxkbcommon mesa wayland)
+makedepends=(cargo git)
+options=(!lto !debug)
+
+pkgver() {
+    local root="$startdir/../.."
+    printf '0.1.0.r%s.g%s' \
+        "$(git -C "$root" rev-list --count HEAD)" \
+        "$(git -C "$root" rev-parse --short HEAD)"
+}
+
+build() {
+    cd "$startdir/../.."
+    cargo build --release --locked -p hub
+}
+
+package() {
+    local root="$startdir/../.."
+    install -Dm755 "$root/target/release/hub" "$pkgdir/usr/bin/hub"
+    install -Dm755 "$root/hub/resources/hub-session" "$pkgdir/usr/bin/hub-session"
+    install -Dm644 "$root/hub/resources/hub.desktop" "$pkgdir/usr/share/applications/hub.desktop"
+    install -Dm644 "$root/hub/resources/hub-autostart.desktop" "$pkgdir/etc/xdg/autostart/hub.desktop"
+}

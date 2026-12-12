@@ -31,6 +31,7 @@ impl State {
             self.workspaces.active = monitor;
         }
         self.layer_focus = None;
+        self.restore_from_hub(self.workspaces.active);
         self.arrange();
     }
 
@@ -95,8 +96,15 @@ impl State {
         {
             return Some(layer.clone());
         }
-        self.focused_window()
-            .and_then(|w| w.wl_surface().map(|s| s.into_owned()))
+        let window = self.focused_window();
+        // The hub takes the keyboard while it is shown, and on a workspace without windows.
+        if self.hub_monitor == Some(self.workspaces.active) || window.is_none() {
+            let hub = self.hub_surface(self.workspaces.active);
+            if hub.is_some() || window.is_none() {
+                return hub;
+            }
+        }
+        window.and_then(|w| w.wl_surface().map(|s| s.into_owned()))
     }
 
     /// Dismisses the open menu, if any.

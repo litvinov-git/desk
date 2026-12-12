@@ -5,11 +5,12 @@
 //!   egui events), `prompt` (search, sort and the highlighted item of a list or grid), `focus` (which region has the
 //!   focus), `search` (fuzzy matching), `text` (small formatting helpers).
 //! - Components: `widgets` (key guide, list rows, inline field), `items` (a list or a grid with the highlight built in),
-//!   `grid` (its tiles), `image` (a picture), `page` (a picture with details), `playbar`, `layout` (margins and the side panel).
+//!   `grid` (its tiles), `image` (a picture), `page` (a picture with details), `playbar`, `hub` (the launcher's rows, clock, stats and arrangements), `layout` (margins and the side panel).
 
 pub mod file;
 pub mod focus;
 pub mod grid;
+pub mod hub;
 pub mod image;
 pub mod input;
 pub mod items;

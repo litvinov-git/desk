@@ -53,6 +53,22 @@ event loop's token: from inside its own callback return `PostAction::Remove`,
 from anywhere else `loop_handle.remove(token)` (`ipc_drop`). Subscribers are told
 of changes in `State::refresh` and when events are dispatched.
 
+## The hub
+
+The hub (`hub/` in the repository) is an ordinary layer-shell client on `Layer::Background`; the compositor only
+knows its namespace (`Config::hub`, in `config.rs`). `wm/hub.rs` holds the behaviour:
+
+- `State::hub_monitor` is the monitor whose windows are hidden. `State::visible(monitor)` returns nothing for it, which
+  is all that drawing, hit testing and directional focus need: the windows are neither drawn nor hit, only the layers.
+- `Action::ToggleHub` (Super tapped alone, `Config::super_tap`; also Super+Space) shows the hub on the focused monitor
+  and focuses its surface, or restores the windows. Without a hub surface there it runs `Hub::fallback` (the old
+  fuzzel menu) instead.
+- The windows come back when a window maps on that monitor (an app launched from the hub), when a window is focused,
+  or when a workspace is shown (Super+letter). Unplugging the monitor forgets the state.
+- `focus_target` gives the keyboard to the hub's surface while it is shown, and also on a workspace with no windows,
+  so the launcher is usable on an empty workspace. An exclusive layer (a lock-like panel) still wins.
+- The hub is started with the session by `Config::autostart` (`hub-session`, which restarts it).
+
 ## Lock screen
 
 The lock screen is the separate program `desk-lock` (`lock/`, see `lock/docs/design.md`). The compositor's part is

@@ -135,6 +135,10 @@ impl State {
 
     /// Windows of a monitor from bottom to top.
     pub fn visible(&self, monitor: usize) -> Vec<Placed> {
+        // The hub hides them all: nothing is drawn, hit or focused.
+        if self.hub_monitor == Some(monitor) {
+            return Vec::new();
+        }
         let area = self.usable_area(&self.outputs[monitor]);
         let ws = &self.workspaces.list[self.workspaces.shown[monitor]];
         let mut placed = self.tiled.get(monitor).cloned().unwrap_or_default();

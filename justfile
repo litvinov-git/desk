@@ -6,6 +6,7 @@ mod player 'player/justfile'
 mod deskkit 'deskkit/justfile'
 mod lock 'lock/justfile'
 mod screenshot 'screenshot/justfile'
+mod hub 'hub/justfile'
 
 # Format check, clippy without warnings, tests, rustdoc without warnings: the whole workspace.
 check:
@@ -20,5 +21,6 @@ install:
     just player::pkg
     just lock::pkg
     just screenshot::pkg
+    just hub::pkg
     sudo pacman -U compositor/pkg/compositor-*.pkg.tar.zst player/pkg/mpdgrid-*.pkg.tar.zst \
-        lock/pkg/desk-lock-*.pkg.tar.zst screenshot/pkg/desk-screenshot-*.pkg.tar.zst
+        lock/pkg/desk-lock-*.pkg.tar.zst screenshot/pkg/desk-screenshot-*.pkg.tar.zst hub/pkg/hub-*.pkg.tar.zst

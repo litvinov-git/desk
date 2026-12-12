@@ -138,3 +138,12 @@ Done before with throwaway tools that are gone: inside the nested compositor,
 `gdbus` calls to CreateSession, SelectSources and Start, and a small PipeWire
 reader counting frames. Expect about 30 frames a second on a still screen, no
 protocol errors when the reader reconnects quickly, and `grim` still working.
+
+## The hub
+
+Build `hub` (`cargo build --release -p hub`) and put `target/release` and `hub/resources` on `PATH`; the nested
+compositor then starts it itself (`Config::autostart`: `hub-session`). With the script hook: `spawn:grim out.png` shows it
+on the empty workspace; `key:133` (a Super tap) hides the windows and gives it the keyboard, `key:27;key:31;key:32` types
+"rio", `key:36` launches the first result (the windows come back as the new one appears). The hub's single-instance lock is
+per `WAYLAND_DISPLAY`, so it never meets the session's hub. When the nested compositor quits, `hub` exits with 3 and
+`hub-session` ends.

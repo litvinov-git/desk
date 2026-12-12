@@ -11,6 +11,8 @@ use crate::{
 };
 
 const TERMINAL: &str = "rio";
+/// The hub daemon; `hub-session` starts it again a second after it dies.
+const HUB: &str = "hub-session";
 const MENU: &str = "pkill fuzzel || fuzzel";
 const CONFIG_MENU: &str = "zsh -c $HOME/.local/bin/menu.sh";
 /// The laptop's own screen.
@@ -85,6 +87,7 @@ pub const CONFIG: Config = Config {
         bind(SUPER, key::KEY_Up, Resize(Up)),
         bind(SUPER, key::KEY_Down, Resize(Down)),
         bind(CTRL_ALT, key::KEY_BackSpace, Quit),
+        bind(SUPER, key::KEY_space, ToggleHub),
         bind(SUPER, key::KEY_g, Spawn(CONFIG_MENU)),
         bind(SUPER, key::KEY_Escape, Spawn("makoctl dismiss -a")),
         bind(SUPER_CTRL, key::KEY_q, Spawn("hyprpicker -a")),
@@ -112,9 +115,9 @@ pub const CONFIG: Config = Config {
         media(key::KEY_XF86AudioNext, "playerctl next"),
         media(key::KEY_XF86AudioPrev, "playerctl previous"),
     ],
-    super_tap: Some(Spawn(MENU)),
+    super_tap: Some(ToggleHub),
     on_event,
-    autostart: &[],
+    autostart: &[HUB],
     tools: &[],
     launch_cooldown: Duration::from_secs(5),
     border: Border {
@@ -151,6 +154,10 @@ pub const CONFIG: Config = Config {
         hide_on_key_press: true,
     },
     lock_command: "desk-lock",
+    hub: Hub {
+        namespace: "hub",
+        fallback: Some(MENU),
+    },
     internal_output_prefix: "eDP",
 };
 

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Runs the hub for the session and starts it again if it dies. `hub` exits with 0 when another one already runs for
+# this display and with 3 when the compositor is gone; both end the loop.
+while :; do
+    hub "$@"
+    case $? in
+        0 | 3) exit 0 ;;
+    esac
+    sleep 1
+done

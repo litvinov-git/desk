@@ -73,6 +73,8 @@ pub struct State {
     pub popup_grab: Option<(WlSurface, PopupGrab<State>)>,
     /// Layer surface that took focus by being clicked.
     pub layer_focus: Option<WlSurface>,
+    /// The monitor whose windows are hidden to show the hub.
+    pub hub_monitor: Option<usize>,
 
     pub lock: Lock,
     /// The lock client this compositor started (`handlers/lock.rs`).
@@ -160,6 +162,7 @@ impl State {
             popups: PopupManager::default(),
             popup_grab: None,
             layer_focus: None,
+            hub_monitor: None,
             lock: Lock::default(),
             lock_client: None,
             ipc: Ipc::default(),

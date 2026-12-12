@@ -1,0 +1,240 @@
+//! The applications: XDG desktop entries, fuzzy search over them and launching.
+
+use std::{
+    collections::HashSet,
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+use nucleo_matcher::{
+    Config, Matcher, Utf32Str,
+    pattern::{CaseMatching, Normalization, Pattern},
+};
+
+/// One launchable application.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct App {
+    /// The desktop file's name without `.desktop`.
+    pub id: String,
+    pub name: String,
+    /// What it is: the comment, or else the generic name.
+    pub description: String,
+    pub keywords: String,
+    /// An icon name or an absolute path.
+    pub icon: String,
+    pub exec: String,
+    pub terminal: bool,
+}
+
+/// The directories applications are listed in, the user's first.
+pub fn directories() -> Vec<PathBuf> {
+    let home = env::var_os("HOME").map(PathBuf::from);
+    let data_home = env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| home.map(|h| h.join(".local/share")));
+    let data_dirs = env::var("XDG_DATA_DIRS").unwrap_or_default();
+    let data_dirs = if data_dirs.is_empty() { "/usr/local/share:/usr/share".to_string() } else { data_dirs };
+    data_home
+        .into_iter()
+        .chain(data_dirs.split(':').filter(|d| !d.is_empty()).map(PathBuf::from))
+        .map(|d| d.join("applications"))
+        .collect()
+}
+
+/// Every shown application, sorted by name. The first directory defining an id wins.
+pub fn load() -> Vec<App> {
+    let desktop = env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let mut seen = HashSet::new();
+    let mut apps = Vec::new();
+    for dir in directories() {
+        let mut files = Vec::new();
+        collect(&dir, &dir, &mut files);
+        files.sort();
+        for (id, path) in files {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            if let Some(app) = fs::read_to_string(&path).ok().and_then(|t| parse(&id, &t, &desktop)) {
+                apps.push(app);
+            }
+        }
+    }
+    apps.sort_by_key(|a| a.name.to_lowercase());
+    apps
+}
+
+/// The `.desktop` files under `dir`; a subdirectory is part of the id (`a/b.desktop` is `a-b`).
+fn collect(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for path in entries.flatten().map(|e| e.path()) {
+        if path.is_dir() {
+            collect(root, &path, out);
+        } else if path.extension().is_some_and(|e| e == "desktop")
+            && let Ok(relative) = path.strip_prefix(root)
+        {
+            let id = relative.with_extension("").to_string_lossy().replace('/', "-");
+            out.push((id, path));
+        }
+    }
+}
+
+/// The application a desktop entry describes, unless it is hidden, not an application, or not for this desktop.
+pub fn parse(id: &str, text: &str, desktop: &str) -> Option<App> {
+    let mut in_entry = false;
+    let mut fields = std::collections::HashMap::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_entry = line == "[Desktop Entry]";
+        } else if in_entry && let Some((key, value)) = line.split_once('=') {
+            // Keys with a locale (`Name[ru]`) are left out: the plain name is shown.
+            if !key.contains('[') {
+                fields.entry(key.trim().to_string()).or_insert_with(|| value.trim().to_string());
+            }
+        }
+    }
+    let field = |key: &str| fields.get(key).map(String::as_str).unwrap_or("");
+    let yes = |key: &str| field(key) == "true";
+    if field("Type") != "Application" || yes("NoDisplay") || yes("Hidden") || field("Exec").is_empty() {
+        return None;
+    }
+    let list = |key: &str| field(key).split(';').filter(|s| !s.is_empty()).map(str::to_string).collect::<Vec<_>>();
+    let current: Vec<&str> = desktop.split(':').collect();
+    let only = list("OnlyShowIn");
+    if !only.is_empty() && !only.iter().any(|d| current.contains(&d.as_str())) {
+        return None;
+    }
+    if list("NotShowIn").iter().any(|d| current.contains(&d.as_str())) {
+        return None;
+    }
+    let description = if field("Comment").is_empty() { field("GenericName") } else { field("Comment") };
+    Some(App {
+        id: id.to_string(),
+        name: field("Name").to_string(),
+        description: description.to_string(),
+        keywords: list("Keywords").join(" "),
+        icon: field("Icon").to_string(),
+        exec: field("Exec").to_string(),
+        terminal: yes("Terminal"),
+    })
+    .filter(|a| !a.name.is_empty())
+}
+
+impl App {
+    /// The command line to run: the `Exec` line without its field codes (`%f`, `%U`, ...), in a terminal if needed.
+    pub fn command(&self) -> String {
+        let exec = strip_codes(&self.exec);
+        if self.terminal {
+            let terminal = env::var("TERMINAL").unwrap_or_else(|_| "xterm".to_string());
+            format!("{terminal} -e {exec}")
+        } else {
+            exec
+        }
+    }
+
+    /// Starts it, detached: the shell goes to the background and exits, so no zombie is left.
+    pub fn launch(&self) {
+        let command = self.command();
+        if let Err(err) = Command::new("sh").arg("-c").arg(format!("{{ {command}; }} &")).status() {
+            eprintln!("hub: could not start {}: {err}", self.name);
+        }
+    }
+}
+
+/// Removes the field codes of an `Exec` line; `%%` is a percent sign.
+pub fn strip_codes(exec: &str) -> String {
+    let mut out = String::new();
+    let mut chars = exec.chars();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        // Any other code is dropped with its letter.
+        if chars.next() == Some('%') {
+            out.push('%');
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The indices of the apps matching `query`, best first. Without a query, all of them in their order.
+pub fn search(apps: &[App], query: &str) -> Vec<usize> {
+    let query = query.trim();
+    if query.is_empty() {
+        return (0..apps.len()).collect();
+    }
+    let mut matcher = Matcher::new(Config::DEFAULT);
+    let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
+    let mut buf = Vec::new();
+    let mut score = |text: &str| pattern.score(Utf32Str::new(text, &mut buf), &mut matcher).unwrap_or(0);
+    let mut scored: Vec<(u32, usize)> = apps
+        .iter()
+        .enumerate()
+        .filter_map(|(i, app)| {
+            // The name counts most, then keywords and the description, then the file's name.
+            let best =
+                (score(&app.name) * 4).max(score(&app.keywords) * 2).max(score(&app.description)).max(score(&app.id));
+            (best > 0).then_some((best, i))
+        })
+        .collect();
+    scored.sort_by_key(|&(s, i)| (std::cmp::Reverse(s), apps[i].name.to_lowercase()));
+    scored.into_iter().map(|(_, i)| i).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ENTRY: &str = "[Desktop Entry]\nType=Application\nName=Firefox\nName[ru]=Лиса\nComment=Web browser\n\
+        Exec=firefox %u\nIcon=firefox\nKeywords=internet;www;\n\n[Desktop Action new]\nName=New window\nExec=firefox --new\n";
+
+    fn app(name: &str, description: &str) -> App {
+        App {
+            id: name.to_lowercase(),
+            name: name.into(),
+            description: description.into(),
+            keywords: String::new(),
+            icon: String::new(),
+            exec: "true".into(),
+            terminal: false,
+        }
+    }
+
+    #[test]
+    fn an_entry_is_read_without_its_actions_or_locales() {
+        let app = parse("firefox", ENTRY, "").unwrap();
+        assert_eq!(
+            (app.name.as_str(), app.exec.as_str(), app.keywords.as_str()),
+            ("Firefox", "firefox %u", "internet www")
+        );
+        assert_eq!(app.command(), "firefox");
+    }
+
+    #[test]
+    fn hidden_and_foreign_entries_are_left_out() {
+        assert!(parse("x", &ENTRY.replace("Type=Application", "Type=Application\nNoDisplay=true"), "").is_none());
+        assert!(
+            parse("x", &ENTRY.replace("Type=Application", "Type=Application\nOnlyShowIn=GNOME;"), "desk").is_none()
+        );
+        assert!(parse("x", &ENTRY.replace("Type=Application", "Type=Link"), "").is_none());
+    }
+
+    #[test]
+    fn field_codes_go_and_percent_stays() {
+        assert_eq!(strip_codes("sh -c 'echo 100%%' %F"), "sh -c 'echo 100%'");
+    }
+
+    #[test]
+    fn search_is_fuzzy_and_the_name_wins() {
+        let apps =
+            [app("Files", "Browse the file system"), app("Firefox", "Web browser"), app("Calculator", "Do sums")];
+        assert_eq!(search(&apps, ""), vec![0, 1, 2]);
+        assert_eq!(search(&apps, "ffx"), vec![1]);
+        assert_eq!(search(&apps, "fi")[..2], [0, 1]);
+        assert_eq!(search(&apps, "web br"), vec![1]);
+        assert!(search(&apps, "zzzq").is_empty());
+    }
+}

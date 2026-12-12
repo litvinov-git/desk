@@ -13,3 +13,6 @@
 /screenshot/pkg/src/
 /screenshot/pkg/pkg/
 /screenshot/pkg/*.pkg.tar.*
+/hub/pkg/src/
+/hub/pkg/pkg/
+/hub/pkg/*.pkg.tar.*
