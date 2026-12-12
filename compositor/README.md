@@ -95,6 +95,8 @@ copy, without drawing it again.
 | Super+Ctrl+workspace key  | move window there and follow          |
 | Super+G                   | system menu                           |
 | Super+Escape              | dismiss notifications                 |
+| Super+Ctrl+Escape         | lock the screen (`desk-lock`)         |
+| Print, Shift+Print, Ctrl+Print | screenshot: region, screen, window (`desk-screenshot`) |
 | Super+Ctrl+Q              | color picker                          |
 | Super+Ctrl+Left, Right    | rotate monitor                        |
 | Super+Ctrl+M              | laptop panel off/on                   |
@@ -131,7 +133,7 @@ gestures, keyboard-shortcuts-inhibit, ext-image-copy-capture.
 
 ## Not implemented
 
-Monitor scaling and output management; a screenshot key submap; touch and
+Monitor scaling and output management; touch and
 tablets; input methods and virtual keyboards; idle notification and inhibit;
 presentation-time; fractional scale; gamma control. Screen capture is of whole
 outputs only; single windows cannot be shared.

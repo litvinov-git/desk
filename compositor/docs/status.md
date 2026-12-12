@@ -29,11 +29,21 @@ The lock screen:
     `litvinov-git/compositor` repo is no longer developed. Packaging recipes are
     `just compositor::pkg` and `just compositor::install`.
 
-14. Grants and control (overnight, unreviewed, not committed): the grant table,
+14. Grants and control (written unattended, merged 2026-12-12, never run on the user's session): the grant table,
     `grant`/`delegate`/`revoke`/`can`/`windows`/window control/`spawn`/`key`,
     startup tools, and `cctl` (`ctl/`). Tested in a nested compositor
     (`ipc_grants.py`); not on the user's real session. The password prompt is
     not built, so there runtime grants are refused. Details: `docs/control.md`.
+15. The lock screen became its own program, `desk-lock` (`lock/`); the compositor
+    keeps ext-session-lock and starts it (`lock_command`). Bind `Super+Ctrl+Escape`.
+16. The screenshot tool `desk-screenshot` (`screenshot/`), binds `Print`,
+    `Shift+Print`, `Ctrl+Print`; `cctl screenshot` runs it.
+17. The hub (`hub/`, first draft): a background layer-shell surface per output,
+    started by `hub-session` from `Config::autostart`; a Super tap or Super+Space
+    hides the windows of the monitor and focuses it (`wm/hub.rs`).
+    Items 14 to 17 were tested only in a nested compositor, then merged and
+    packaged (`cctl` is in the compositor package); the first real login with
+    them is still to come.
 
 ## Decisions from the start
 
@@ -49,7 +59,7 @@ The lock screen:
   download; version `0.1.0.r<commits>.g<hash>`). `just install` builds it as the
   user and runs `sudo pacman -U`; do not prefix it with `sudo`, or `target/`
   becomes root-owned. A new build is used at the next login.
-- The package installs `/usr/bin/compositor`, `/usr/bin/compositor-session`
+- The package installs `/usr/bin/compositor`, `/usr/bin/cctl`, `/usr/bin/compositor-session`
   (the SDDM session's wrapper: sets `TERMINAL`, `WINDOW_MANAGER` and
   `DESKTOP_LOCK="pkill -USR1 -x compositor"`, logs to
   `~/.local/state/compositor.log`), `/usr/share/wayland-sessions/compositor.desktop`
@@ -72,8 +82,9 @@ The lock screen:
 - On a TTY (the user may have since; ask): VT switching, touchpad, keyboard
   LEDs, monitor hotplug and turning the panel off, rotation direction, lid
   switch, media keys, color picker, device name matching, mouse drag resize.
-- Unlocking with the real password had not been reported back.
-- The lock screen with several monitors.
+- Unlocking with the real password had not been reported back (now with `desk-lock`, which must be installed or the screen cannot be locked).
+- The lock screen with several monitors, and with fractional scale.
+- The hub, the screenshot tool (region dragging above all) and the new binds on the real session; the hub's keyboard focus on an empty workspace, multi-monitor and hotplug.
 - Screen sharing from a real browser or call; battery cost of 30 fps repeats.
 
 ## Open items
@@ -81,12 +92,11 @@ The lock screen:
 - The direction, agreed with the user: a desktop of separate binaries (launcher,
   audio, Bluetooth, network, file picker, lock client) over IPC. Build order and
   security design in `docs/ipc.md`. Open: the password prompt, the grant
-  indicator and revoke key, a real `screenshot` command, pointer input
-  (`docs/control.md`), the launcher (startup grants for it exist, with an empty
-  `Config::tools`). Install `cctl` in the package once wanted (not yet in
-  `pkg/PKGBUILD`). Screenshots (grim/slurp or a built in tool) and
-  the keys for them are undecided; the control design gives the compositor
-  `screenshot` behind the `capture` scope.
+  indicator and revoke key, a real `screenshot` command in the compositor
+  (`cctl screenshot` only checks the `capture` scope, then runs `desk-screenshot`), pointer
+  input (`docs/control.md`), growing the hub from its first draft (settings
+  are flags and environment variables; startup grants exist, with an empty
+  `Config::tools`), true toplevel capture for window screenshots.
 - `Super+Ctrl+Escape` locks (the `Lock` action); the lock screen is `desk-lock` (`lock/`), no longer built in.
 - Possible: lock before suspend.
 - Missing features are listed under "Not implemented" in `README.md`.

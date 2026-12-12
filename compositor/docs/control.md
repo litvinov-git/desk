@@ -204,11 +204,11 @@ Grammar (plain words, no flags for the grant verbs):
 
 ## Claude
 
-Start it through the wrapper: `cctl allow control: claude`. A skill
-(`.claude/skills/compositor/SKILL.md` or `~/.claude/skills/`) should tell
+Start it through the wrapper: `cctl allow control: claude`. The skill
+(`.claude/skills/desktop/SKILL.md`, written) tells
 Claude the commands, `--json`, how to read a refusal, to check `cctl grants`,
 and to ask the user to approve a prompt, never to work around one. The skill
-only guides; the grant is what authorizes. Write it once the commands exist.
+only guides; the grant is what authorizes.
 For tests of the compositor itself, a debug-build-only flag may allow control on
 the nested `--winit` instance without a prompt (it must not exist in release
 builds; see "Care" in `CLAUDE.md`).
