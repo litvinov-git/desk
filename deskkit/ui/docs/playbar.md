@@ -15,3 +15,5 @@ total, name }` in, `Out { seek, prev, toggle, next, name }` out (what was clicke
 - The **time** is monospace, so it does not jitter as the digits change.
 - The time is measured each frame and the name gets the room that is left, so times with hours fit.
 - Constant: `ROW_H` (row height).
+
+`panel` puts the bar at the bottom of the window (no margin, no separator); `show` draws it where it is called.

@@ -20,6 +20,29 @@ pub fn fuzzy<S: AsRef<str>>(items: impl Iterator<Item = S>, query: &str) -> Vec<
     scored.into_iter().map(|(_, i)| i).collect()
 }
 
+/// `fuzzy` over items with several texts, each with a weight (a name counts more than a description): an item scores
+/// its best weighted match. Best first, equal ones in their order; without a query, all of them.
+pub fn weighted<'a, const N: usize>(items: impl Iterator<Item = [(&'a str, u32); N]>, query: &str) -> Vec<usize> {
+    let query = query.trim();
+    if query.is_empty() {
+        return (0..items.count()).collect();
+    }
+    let mut matcher = Matcher::new(Config::DEFAULT);
+    let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
+    let mut buf = Vec::new();
+    let mut scored: Vec<(u32, usize)> = items
+        .enumerate()
+        .filter_map(|(i, texts)| {
+            let score = |(text, weight): (&str, u32)| {
+                pattern.score(Utf32Str::new(text, &mut buf), &mut matcher).unwrap_or(0) * weight
+            };
+            texts.into_iter().map(score).max().filter(|&best| best > 0).map(|best| (best, i))
+        })
+        .collect();
+    scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    scored.into_iter().map(|(_, i)| i).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

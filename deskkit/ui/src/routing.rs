@@ -94,15 +94,7 @@ pub fn single_list<T>(ui: &egui::Ui, keys: &Keymap, prompt: &mut Prompt<T>, help
     }
     // Plain arrows move the highlight, not the text cursor. Under the keybinds list nothing is typed.
     let help = *help;
-    ui.input_mut(|i| {
-        i.events.retain(|e| match e {
-            Event::Key { key: Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight, modifiers, .. } => {
-                !modifiers.is_none()
-            }
-            Event::Text(_) => !help,
-            _ => true,
-        })
-    });
+    ui.input_mut(|i| i.events.retain(|e| !keyboard::plain_arrow(e) && !(help && matches!(e, Event::Text(_)))));
     sort
 }
 

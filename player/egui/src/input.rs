@@ -21,8 +21,7 @@ const SEEK: f64 = 5.0;
 impl App {
     /// Whether the pointer did something this frame and may take the focus or the highlight (config: `mouse_focus`).
     pub(crate) fn pointed(&self, ui: &egui::Ui) -> bool {
-        let used = |e: &Event| matches!(e, Event::PointerMoved(_) | Event::PointerButton { .. });
-        self.mouse_focus && ui.input(|i| i.events.iter().any(used))
+        self.mouse_focus && deskkit::focus::pointed(ui)
     }
 
     /// Moves the focus `way`: to the page that lies that way in the split view. The single view shows one page, so any
@@ -60,10 +59,7 @@ impl App {
         let naming = self.options.as_ref().is_some_and(|o| !o.swallows_keys());
         let swallow = self.help || self.options.as_ref().is_some_and(Options::swallows_keys);
         let ours = |e: &Event| match e {
-            // Plain arrows only: with Shift or Ctrl they still select and jump in a text field.
-            Event::Key { key: Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight, modifiers, .. } => {
-                modifiers.is_none() && !naming
-            }
+            _ if keyboard::plain_arrow(e) => !naming,
             Event::Text(_) => swallow,
             Event::Key { key, .. } => swallow && *key != Key::Escape,
             _ => false,
@@ -188,15 +184,7 @@ impl App {
 
     /// The pointer picks the focused page in the split view, only when it moves (or the focus keys would be undone).
     pub(crate) fn focus_under_pointer(&mut self, ui: &egui::Ui, pointed: bool) {
-        // Not while a search is being typed: the letters would turn into keybinds on the other page.
-        if self.prompt(true).takes_text() {
-            return;
-        }
-        if let Some(page) = deskkit::focus::under_pointer(ui, pointed, &self.regions)
-            && page != self.focus
-        {
-            self.focus = page;
-            ui.ctx().request_repaint();
-        }
+        let typing = self.prompt(true).takes_text();
+        deskkit::focus::follow_pointer(ui, pointed, typing, &self.regions, &mut self.focus);
     }
 }

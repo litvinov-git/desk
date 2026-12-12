@@ -43,6 +43,12 @@ pub struct Out {
     pub name: bool,
 }
 
+/// The bar as the bottom panel of the window, without a margin or a separator: its top edge is the progress line.
+pub fn panel(ui: &mut Ui, st: &mut State, data: &Data) -> Out {
+    let frame = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::ZERO);
+    egui::Panel::bottom("playbar").frame(frame).show_separator_line(false).show(ui, |ui| show(ui, st, data)).inner
+}
+
 /// Draws the bar: the progress line on its top edge, the controls and the name and time below.
 pub fn show(ui: &mut Ui, st: &mut State, data: &Data) -> Out {
     let mut out = Out::default();

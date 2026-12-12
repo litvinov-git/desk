@@ -1,11 +1,11 @@
 //! The options of an item (add to a playlist, queue, new playlist) and the pane that shows them: the pane takes the
 //! place of Now playing and shows the cover and the details of the album or song, with the options below.
 
-use super::{Env, cover_page, heading, text_size};
+use super::{Env, cover_page};
 use crate::covers::Covers;
 use deskkit::input::{self as keyboard, Pressed};
 use deskkit::keys::Bind;
-use deskkit::widgets::{entry, field, guide, list};
+use deskkit::widgets::{entry, field, guide, note};
 use egui::{Event, Id, Key, Ui};
 use fastframe_ui::Input;
 use mpdgrid_core::options::{Action, Item, MENU, Options, Stage, Step, item};
@@ -53,7 +53,7 @@ fn actions(ui: &mut Ui, options: &mut Options, playlists: &[String]) -> Option<A
     let entries: Vec<_> = match options.stage {
         Stage::Menu => MENU.map(|(key, name)| entry(key, name, false)).into(),
         Stage::Playlists if playlists.is_empty() => {
-            ui.vertical_centered(|ui| ui.label(egui::RichText::new("No playlists yet").weak()));
+            note(ui, "No playlists yet");
             return None;
         }
         // A playlist's name is shown as it is, not capitalized like the other entries.
@@ -84,11 +84,6 @@ pub fn show(ui: &mut Ui, options: &mut Options, env: &Env, covers: &mut Covers) 
 
 /// The heading, the options and, under them, the details as a list.
 fn details(ui: &mut Ui, item: &Item, options: &mut Options, env: &Env) -> Option<Action> {
-    let size = text_size(ui, env.np_scale);
-    heading(ui, env.np_scale, &item.title, &item.subtitle);
-    ui.add_space(size * 0.3);
-    let chosen = actions(ui, options, env.playlists);
-    ui.add_space(size * 0.3);
-    list(ui, &item.details, size, false);
-    chosen
+    let actions = |ui: &mut Ui| actions(ui, options, env.playlists);
+    deskkit::page::details(ui, env.np_scale, &item.title, &item.subtitle, actions, &item.details)
 }

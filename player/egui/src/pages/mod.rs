@@ -9,7 +9,7 @@ use crate::{
     library::Album,
     player::Track,
 };
-pub use deskkit::page::{heading, text_size};
+pub use deskkit::page::text_size;
 use egui::{Response, Sense, Ui};
 
 /// What the pages work from: the library, the queue, the stored playlists and what is playing.

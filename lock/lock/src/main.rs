@@ -5,15 +5,15 @@
 //! kill, a refused lock) the session is never unlocked: the compositor keeps it locked and starts this program again.
 //! See `lock/CLAUDE.md` and `lock/docs/`.
 
-mod ui;
-
-use std::{panic::AssertUnwindSafe, time::Duration};
+use std::{ffi::CStr, panic::AssertUnwindSafe, time::Duration};
 
 use authkit::Entry;
 use deskkit::{
+    lock::{self, Content},
     raster::Raster,
     system::{self, Battery},
     text::layout_names,
+    theme::Palette,
 };
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
@@ -47,8 +47,6 @@ use wayland_client::{
     globals::registry_queue_init,
     protocol::{wl_keyboard, wl_output, wl_seat, wl_surface},
 };
-
-use self::ui::{Content, Style, local_time};
 
 /// What the other threads tell the event loop.
 enum Message {
@@ -92,7 +90,7 @@ struct App {
 
     egui: egui::Context,
     raster: Raster,
-    style: Style,
+    palette: Palette,
     /// Set to leave the event loop with this exit status.
     exit: Option<i32>,
 }
@@ -144,7 +142,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         results: results.clone(),
         egui: egui::Context::default(),
         raster: Raster::default(),
-        style: Style::desk(),
+        palette: Palette::desk(),
         exit: None,
     };
 
@@ -248,15 +246,18 @@ impl App {
             ..Default::default()
         };
         let context = self.egui.clone();
-        let style = self.style.clone();
-        let mut output = context.run_ui(input, |_| ui::draw(&context, screen, content, &style));
+        let palette = self.palette.clone();
+        let mut output = context.run_ui(input, |_| {
+            let painter = context.layer_painter(egui::LayerId::background());
+            lock::draw(&painter, screen, content, &palette);
+        });
         self.raster.update(&mut output.textures_delta);
         let primitives = context.tessellate(output.shapes, output.pixels_per_point);
         self.raster.paint(
             canvas,
             (width as usize, height as usize),
             output.pixels_per_point,
-            style.background,
+            self.palette.window,
             &primitives,
         );
 
@@ -524,3 +525,16 @@ delegate_keyboard!(App);
 delegate_session_lock!(App);
 delegate_shm!(App);
 delegate_registry!(App);
+
+/// The local time in `strftime` notation.
+fn local_time(format: &CStr) -> String {
+    let mut buffer = [0u8; 64];
+    // Safety: the buffer's length is passed along with it.
+    let length = unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut local = std::mem::zeroed();
+        libc::localtime_r(&now, &mut local);
+        libc::strftime(buffer.as_mut_ptr().cast(), buffer.len(), format.as_ptr(), &local)
+    };
+    String::from_utf8_lossy(&buffer[..length]).into_owned()
+}

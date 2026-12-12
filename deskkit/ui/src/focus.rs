@@ -80,6 +80,23 @@ pub fn area(rect: Rect) -> Area {
     Area { left: rect.left(), top: rect.top(), right: rect.right(), bottom: rect.bottom() }
 }
 
+/// Whether the pointer moved or clicked this frame: it may then take the focus or the highlight.
+pub fn pointed(ui: &Ui) -> bool {
+    let used = |e: &Event| matches!(e, Event::PointerMoved(_) | Event::PointerButton { .. });
+    ui.input(|i| i.events.iter().any(used))
+}
+
+/// Gives the focus to the region the pointer moved into, and draws again when that changed it. Not while `typing` in a
+/// search: the letters would turn into keybinds of the other region.
+pub fn follow_pointer<R: Copy + PartialEq>(ui: &Ui, pointed: bool, typing: bool, regions: &Regions<R>, focus: &mut R) {
+    if let Some(region) = under_pointer(ui, pointed && !typing, regions)
+        && region != *focus
+    {
+        *focus = region;
+        ui.ctx().request_repaint();
+    }
+}
+
 /// The region the pointer moved into this frame, if `pointed` (the pointer did something; config `mouse_focus`).
 pub fn under_pointer<R: Copy + PartialEq>(ui: &Ui, pointed: bool, regions: &Regions<R>) -> Option<R> {
     let at = ui.input(|i| i.pointer.latest_pos()).filter(|_| pointed)?;

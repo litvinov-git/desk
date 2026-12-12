@@ -129,6 +129,16 @@ pub fn movement(keys: &Keymap, event: &Event, prompting: bool, typing: bool) -> 
     by_arrow.or_else(by_letter).map(Nav::Move)
 }
 
+/// An arrow key with no modifiers: the highlight's (or the app's), never egui's focus between widgets. With Shift or
+/// Ctrl an arrow still selects and jumps in a text field.
+pub fn plain_arrow(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Key { key: Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight, modifiers, .. }
+            if modifiers.is_none()
+    )
+}
+
 /// Whether `event` presses the fixed key `key` with no modifier at all.
 pub fn plain(event: &Event, key: Key) -> bool {
     press(event).is_some_and(|(got, _, held)| got == key && held.is_none())

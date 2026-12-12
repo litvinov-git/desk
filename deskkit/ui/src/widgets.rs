@@ -115,6 +115,16 @@ pub fn guide(ui: &mut Ui, entries: &[Entry], choice: bool) -> Option<usize> {
     chosen
 }
 
+/// A muted line in the middle where there is nothing to show ("No playlists yet").
+pub fn note(ui: &mut Ui, text: &str) {
+    ui.vertical_centered(|ui| ui.label(RichText::new(text).weak()));
+}
+
+/// What went wrong, in the error colour, wrapping.
+pub fn error(ui: &mut Ui, text: &str) {
+    ui.colored_label(ui.visuals().error_fg_color, text);
+}
+
 /// The text of a list's rows: softer than full brightness.
 pub fn soft(ui: &Ui) -> Color32 {
     ui.visuals().text_color().gamma_multiply(0.8)

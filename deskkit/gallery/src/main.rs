@@ -25,7 +25,7 @@ use deskkit::{
     widgets::{entry, list},
 };
 use deskkit::{keys::Keymap, nav::Nav};
-use egui::{Event, Key};
+use egui::Event;
 use specimens::{Ctx, State};
 use std::path::PathBuf;
 
@@ -262,16 +262,14 @@ impl eframe::App for Gallery {
 impl Gallery {
     /// One frame: the keys, then the sidebar and the page (or one of them), then the pointer's focus.
     fn draw(&mut self, ui: &mut egui::Ui) {
-        let pointed =
-            ui.input(|i| i.events.iter().any(|e| matches!(e, Event::PointerMoved(_) | Event::PointerButton { .. })));
+        let pointed = focus::pointed(ui);
         let events = ui.input(|i| i.events.clone());
         for event in &events {
             self.on_event(event);
         }
         // Plain arrows are the keys' (move), not egui's (focus between widgets), unless a field is being typed in.
         let typing = self.prompt().is_some_and(|p| p.takes_text());
-        let ours = |e: &Event| matches!(e, Event::Key { key: Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight, modifiers, .. } if modifiers.is_none() && !typing);
-        ui.input_mut(|i| i.events.retain(|e| !ours(e)));
+        ui.input_mut(|i| i.events.retain(|e| typing || !keyboard::plain_arrow(e)));
 
         self.regions.clear();
         let show_side = !self.single || self.focus == Region::Side;
@@ -293,14 +291,9 @@ impl Gallery {
             let shown = egui::CentralPanel::default().show(ui, |ui| self.page(ui, pointed));
             self.regions.add(Region::Page, focus::area(shown.response.rect));
         }
-        // The pointer moving over a region focuses it (not while a search is typed: its letters would become keys).
-        if !self.prompt().is_some_and(|p| p.takes_text())
-            && let Some(region) = focus::under_pointer(ui, pointed, &self.regions)
-            && region != self.focus
-        {
-            self.focus = region;
-            ui.ctx().request_repaint();
-        }
+        // The pointer moving over a region focuses it.
+        let typing = self.prompt().is_some_and(|p| p.takes_text());
+        focus::follow_pointer(ui, pointed, typing, &self.regions, &mut self.focus);
     }
 }
 
@@ -361,6 +354,7 @@ fn main() -> eframe::Result {
 mod tests {
     use super::*;
     use deskkit::{focus::Area, prompt::Mode};
+    use egui::Key;
     use egui::Modifiers;
 
     /// A key going down.

@@ -24,3 +24,5 @@ position on the US layout otherwise: Dvorak and AZERTY keep their letters, Russi
 Tests: exact modifiers, layouts, `?`, `typed`, every named key is an egui key.
 
 Text fields (search, playlist name) read the typed text as usual, so **no bind acts while one has the keyboard**.
+
+`plain_arrow(event)`: an arrow with no modifiers, which an app takes out of egui's events once it has used it.

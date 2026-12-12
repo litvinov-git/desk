@@ -8,11 +8,6 @@ use std::{
     process::Command,
 };
 
-use nucleo_matcher::{
-    Config, Matcher, Utf32Str,
-    pattern::{CaseMatching, Normalization, Pattern},
-};
-
 /// One launchable application.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct App {
@@ -237,28 +232,14 @@ pub fn strip_codes(exec: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The indices of the apps matching `query`, best first. Without a query, all of them in their order.
+/// What of an app is searched: the name counts most, then keywords and the description, then the file's name.
+fn texts(a: &App) -> [(&str, u32); 4] {
+    [(a.name.as_str(), 4), (a.keywords.as_str(), 2), (a.description.as_str(), 1), (a.id.as_str(), 1)]
+}
+
+/// The indices of the apps matching `query`, best first. Without a query, all of them in their order (by name).
 pub fn search(apps: &[App], query: &str) -> Vec<usize> {
-    let query = query.trim();
-    if query.is_empty() {
-        return (0..apps.len()).collect();
-    }
-    let mut matcher = Matcher::new(Config::DEFAULT);
-    let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
-    let mut buf = Vec::new();
-    let mut score = |text: &str| pattern.score(Utf32Str::new(text, &mut buf), &mut matcher).unwrap_or(0);
-    let mut scored: Vec<(u32, usize)> = apps
-        .iter()
-        .enumerate()
-        .filter_map(|(i, app)| {
-            // The name counts most, then keywords and the description, then the file's name.
-            let best =
-                (score(&app.name) * 4).max(score(&app.keywords) * 2).max(score(&app.description)).max(score(&app.id));
-            (best > 0).then_some((best, i))
-        })
-        .collect();
-    scored.sort_by_key(|&(s, i)| (std::cmp::Reverse(s), apps[i].name.to_lowercase()));
-    scored.into_iter().map(|(_, i)| i).collect()
+    deskkit::search::weighted(apps.iter().map(texts), query)
 }
 
 #[cfg(test)]

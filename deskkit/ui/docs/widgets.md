@@ -22,3 +22,6 @@ The pieces that look and behave alike wherever they appear. Use these rather tha
   cut with "…".
 - Sizes that were constants (the guide's line height and gap, a row's height as a multiple of its text) are the theme's
   `Metrics` (`deskkit/ui/docs/theme.md`), so they can be tuned live.
+
+`note(ui, text)` is the muted centred line where there is nothing to show; `error(ui, text)` what went wrong, in the
+error colour.

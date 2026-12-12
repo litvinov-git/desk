@@ -2,7 +2,7 @@
 //! Tall window: cover on top, tracks below. Search, sort and the options of a song open in place.
 
 use super::prompt::{INVERT, Out, Prompt};
-use super::{Env, cover_page, heading, text_size};
+use super::{Env, cover_page, text_size};
 use crate::{
     backend::Backend,
     config::Keys,
@@ -99,8 +99,7 @@ fn tracks(ui: &mut Ui, st: &mut State, focused: bool, env: &Env, current: &Track
     let queue = env.queue;
     let size = text_size(ui, env.np_scale);
     let album = current.tag("Album").unwrap_or("");
-    heading(ui, env.np_scale, album, current.artist.as_deref().unwrap_or(""));
-    ui.add_space(size * 1.15);
+    deskkit::page::list_heading(ui, env.np_scale, album, current.artist.as_deref().unwrap_or(""));
 
     let playing = env.playing;
     // The search field and the sort list are there only while open, above the songs.

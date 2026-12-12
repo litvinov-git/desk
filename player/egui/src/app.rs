@@ -120,13 +120,10 @@ impl eframe::App for App {
         self.input(ui, &env, two_pages);
         let focus = if two_pages { self.focus } else { Focus::Albums };
         // Panels first, so the page gets what is left. The playbar's top edge is its progress line.
-        if let (Some(song), Some(status)) = (current, &status) {
-            let frame = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::ZERO);
-            egui::Panel::bottom("playbar").frame(frame).show_separator_line(false).show(ui, |ui| {
-                if playbar::show(ui, &mut self.playbar, status, song, &self.backend) {
-                    self.focus = self.focus.toggled();
-                }
-            });
+        if let (Some(song), Some(status)) = (current, &status)
+            && playbar::show(ui, &mut self.playbar, status, song, &self.backend)
+        {
+            self.focus = self.focus.toggled();
         }
         // Remember the view for the next start.
         if self.state.view != Some(self.view) {
@@ -194,7 +191,7 @@ impl App {
         };
         let grid = |ui: &mut egui::Ui, st: &mut albums::State, covers: &mut Covers| {
             if let Some(e) = error {
-                ui.colored_label(ui.visuals().error_fg_color, e);
+                deskkit::widgets::error(ui, e);
             }
             albums::show(ui, st, st.prompt.item && focus == Focus::Albums, env, covers, backend)
         };

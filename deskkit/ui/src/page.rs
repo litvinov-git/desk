@@ -30,6 +30,31 @@ pub fn heading(ui: &mut Ui, scale: f32, title: &str, subtitle: &str) {
     });
 }
 
+/// The heading over a list: with the room that sets the list off.
+pub fn list_heading(ui: &mut Ui, scale: f32, title: &str, subtitle: &str) {
+    heading(ui, scale, title, subtitle);
+    ui.add_space(text_size(ui, scale) * 1.15);
+}
+
+/// What a detail pane has under its picture: the heading, the `actions` (a key guide, a field, a note) and the
+/// `pairs` as a list. Returns what `actions` did.
+pub fn details<R>(
+    ui: &mut Ui,
+    scale: f32,
+    title: &str,
+    subtitle: &str,
+    actions: impl FnOnce(&mut Ui) -> R,
+    pairs: &[(String, String)],
+) -> R {
+    let size = text_size(ui, scale);
+    heading(ui, scale, title, subtitle);
+    ui.add_space(size * 0.3);
+    let result = actions(ui);
+    ui.add_space(size * 0.3);
+    crate::widgets::list(ui, pairs, size, false);
+    result
+}
+
 /// A square cover `side` points wide, keeping its aspect ratio; an empty placeholder until the picture exists. A
 /// texture, `Option<&TextureHandle>` or a `Picture` all do.
 pub fn cover<'a>(ui: &mut Ui, picture: impl Into<Picture<'a>>, side: f32, sense: Sense) -> Response {

@@ -22,7 +22,7 @@ pub fn show(ui: &mut Ui, st: &mut State, status: &Status, song: &Track, backend:
         total: status.duration.as_secs_f32(),
         name: &song_name(song),
     };
-    let out = deskkit::playbar::show(ui, &mut st.bar, &data);
+    let out = deskkit::playbar::panel(ui, &mut st.bar, &data);
     for (clicked, cmd) in [(out.prev, Cmd::Prev), (out.toggle, Cmd::Toggle), (out.next, Cmd::Next)] {
         if clicked {
             backend.send(cmd);

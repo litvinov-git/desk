@@ -14,7 +14,6 @@ raw-window-handle = "0.6"
 smithay-client-toolkit = "0.20"
 wayland-backend = { version = "0.3", features = ["client_system"] }
 fastframe-ui = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
-nucleo-matcher = "0.3"
 resvg = { version = "0.45", default-features = false }
 png = "0.18"
 libc = "0.2"

@@ -11,3 +11,6 @@ them out.
 - `text_size(ui, scale)`: the size of the text under the cover: the body size times the page's scale.
 - `heading(ui, scale, title, subtitle)`: the centred title (`Metrics::title` times the body size, growing with the column's
   width) and a muted subtitle.
+
+`list_heading` is the heading over a list (the queue); `details` is a detail pane under its picture: heading, the
+actions the app passes (a key guide, a field, a note), and the pairs as a list.

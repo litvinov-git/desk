@@ -7,7 +7,7 @@
 //! - Components: `widgets` (key guide, list rows, inline field), `items` (a list or a grid with the highlight built in),
 //!   `grid` (its tiles), `image` (a picture), `page` (a picture with details), `playbar`, `hub` (the launcher's clock, app tiles, stats and layout), `layout` (margins and the side panel).
 //! - The machine: `system` (CPU, memory and battery readings), `battery` (its indicator).
-//! - Screens drawn without a GPU: `password` (the field), `grant` (the grant prompt), `capture` (the screenshot
+//! - Screens drawn without a GPU: `password` (the field), `lock` (the lock screen), `grant` (the grant prompt), `capture` (the screenshot
 //!   overlay), `raster` (egui painted on the CPU).
 
 pub mod battery;
@@ -22,6 +22,7 @@ pub mod input;
 pub mod items;
 pub mod keys;
 pub mod layout;
+pub mod lock;
 pub mod nav;
 pub mod page;
 pub mod password;
