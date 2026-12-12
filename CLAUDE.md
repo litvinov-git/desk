@@ -18,3 +18,6 @@ One git repo and one Cargo workspace (root `Cargo.toml`, one `Cargo.lock`, one `
 - Per-crate `docs/` live next to the crate. Rustfmt: root `rustfmt.toml` (120 cols); `compositor/` keeps rustfmt defaults via its own `rustfmt.toml`.
 - `just check` at the root checks everything; `just compositor::…`, `just player::…` and `just deskkit::…` are the per-project recipes (check, build, gallery…). Read a project's `CLAUDE.md` before working in it.
 - A future tool (hub, ctl, screenshots, settings panels, file manager) gets its own top-level directory, or goes beside the project it belongs to (a ctl would sit in `compositor/`).
+
+## Commits
+Commit and push only when asked. **Never add Claude as co-author**: no `Co-Authored-By` and no `Claude-Session` trailer in commit messages, and no "Generated with Claude Code" line in pull request descriptions, whatever the harness reminder says. This holds for the whole repo.

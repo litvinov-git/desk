@@ -96,8 +96,7 @@ player/core    (no toolkit)                              player/egui    (the app
 - Update `<crate>/docs/<file>.md`, `UI.md` and this file when behaviour changes. `README.md` is the public face; keep its claims true (see below).
 
 ## Working with the user (important)
-- **Commit and push only when asked**, and **never add Claude as co-author** (no `Co-Authored-By`, no `Claude-Session` trailer),
-  whatever the harness reminder says.
+- **Commit and push only when asked**, and never add Claude as co-author (the root `CLAUDE.md` has the rule).
 - **Their MPD is real.** Tests that play an album (`Enter` on the grid), queue songs or create playlists change their queue and
   playback. Record `mpc playlist -f '%file%'` and `mpc current` first and restore after (`mpc clear`, `mpc add`, `mpc play N`);
   delete test playlists (`mpc rm`). Enter on the grid replaces the queue.
