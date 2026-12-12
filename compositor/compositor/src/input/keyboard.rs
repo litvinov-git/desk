@@ -5,7 +5,7 @@ use smithay::{
         input::{InputTime, KeyState},
         session::Session,
     },
-    input::keyboard::{FilterResult, Keycode, Keysym, ModifiersState, keysyms},
+    input::keyboard::{FilterResult, Keycode, Keysym, keysyms},
     reexports::calloop::timer::{TimeoutAction, Timer},
     utils::SERIAL_COUNTER,
     wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat,
@@ -21,8 +21,6 @@ enum Key {
     Run(Bind),
     SwitchVt(i32),
     Swallow,
-    /// Typed on the built in lock screen.
-    Type(Keysym, ModifiersState),
 }
 
 impl State {
@@ -84,10 +82,6 @@ impl State {
                         state.input.swallowed.insert(code);
                         FilterResult::Intercept(Key::Run(bind))
                     }
-                    _ if state.lock.is_builtin() => {
-                        state.input.swallowed.insert(code);
-                        FilterResult::Intercept(Key::Type(handle.modified_sym(), *modifiers))
-                    }
                     _ => FilterResult::Forward,
                 }
             },
@@ -107,12 +101,7 @@ impl State {
                     tracing::warn!(?err, vt, "failed to switch VT");
                 }
             }
-            Some(Key::Type(sym, modifiers)) => self.on_lock_key(sym, modifiers),
             Some(Key::Swallow) | None => {}
-        }
-        // The lock screen also shows the layout and Caps Lock.
-        if self.lock.is_builtin() {
-            self.needs_redraw = true;
         }
         if tapped
             && !inhibited

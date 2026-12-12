@@ -25,8 +25,7 @@ struct Response {
     code: c_int,
 }
 
-type Converse =
-    unsafe extern "C" fn(c_int, *mut *const Message, *mut *mut Response, *mut c_void) -> c_int;
+type Converse = unsafe extern "C" fn(c_int, *mut *const Message, *mut *mut Response, *mut c_void) -> c_int;
 
 #[repr(C)]
 struct Conversation {
@@ -103,14 +102,8 @@ pub fn check(password: &str) -> Result<(), String> {
     let mut bytes = Vec::with_capacity(password.len() + 1);
     bytes.extend_from_slice(password.as_bytes());
     let password = CString::new(bytes).map_err(|_| "wrong password")?;
-    let mut answers = Answers {
-        password,
-        messages: Vec::new(),
-    };
-    let conversation = Conversation {
-        converse,
-        data: (&raw mut answers).cast(),
-    };
+    let mut answers = Answers { password, messages: Vec::new() };
+    let conversation = Conversation { converse, data: (&raw mut answers).cast() };
     let mut handle = std::ptr::null_mut();
     // Safety: everything passed outlives the transaction, which ends here.
     let status = unsafe {
@@ -121,9 +114,7 @@ pub fn check(password: &str) -> Result<(), String> {
         pam_end(handle, status);
         status
     };
-    std::mem::take(&mut answers.password)
-        .into_bytes_with_nul()
-        .zeroize();
+    std::mem::take(&mut answers.password).into_bytes_with_nul().zeroize();
 
     if status == SUCCESS {
         Ok(())

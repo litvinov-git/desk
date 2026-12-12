@@ -7,3 +7,9 @@
 /player/pkg/src/
 /player/pkg/pkg/
 /player/pkg/*.pkg.tar.*
+/lock/pkg/src/
+/lock/pkg/pkg/
+/lock/pkg/*.pkg.tar.*
+/screenshot/pkg/src/
+/screenshot/pkg/pkg/
+/screenshot/pkg/*.pkg.tar.*

@@ -1,0 +1,21 @@
+# Cargo is capped and niced so the machine stays usable while it builds.
+cargo := "systemd-run --user --scope -q -p CPUQuota=300% -p CPUWeight=20 nice -n 19 cargo"
+
+# Format check, clippy without warnings, tests, rustdoc without warnings (desk-lock).
+check:
+    cargo fmt --all --check
+    {{cargo}} clippy -p desk-lock --all-targets --release -j 3 -- -D warnings
+    {{cargo}} test -p desk-lock --release -j 3
+    RUSTDOCFLAGS="-D warnings" {{cargo}} doc -p desk-lock --release --no-deps --document-private-items -j 3
+
+# The release build: ../target/release/desk-lock.
+build:
+    {{cargo}} build --release -j 3 -p desk-lock
+
+# Build the package as you (no sudo), into pkg/.
+pkg:
+    cd pkg && rm -f desk-lock-*.pkg.tar.zst && makepkg -f
+
+# Build the package, then install it (asks for sudo for pacman only).
+install: pkg
+    sudo pacman -U pkg/desk-lock-*.pkg.tar.zst

@@ -30,10 +30,7 @@ fn read_from(supplies: &Path) -> Option<Battery> {
         count += 1;
         plugged &= read("status").trim() != "Discharging";
     }
-    (count > 0).then(|| Battery {
-        percent: (total / count) as u8,
-        plugged,
-    })
+    (count > 0).then(|| Battery { percent: (total / count) as u8, plugged })
 }
 
 #[cfg(test)]
@@ -51,27 +48,15 @@ mod tests {
             }
         };
         supply("AC", &[("type", "Mains\n")]);
-        supply(
-            "mouse",
-            &[("type", "Battery"), ("scope", "Device"), ("capacity", "5")],
-        );
+        supply("mouse", &[("type", "Battery"), ("scope", "Device"), ("capacity", "5")]);
         assert_eq!(read_from(&root), None);
 
-        let battery = |capacity, status| {
-            [
-                ("type", "Battery"),
-                ("capacity", capacity),
-                ("status", status),
-            ]
-        };
+        let battery = |capacity, status| [("type", "Battery"), ("capacity", capacity), ("status", status)];
         supply("BAT0", &battery("30\n", "Discharging\n"));
         supply("BAT1", &battery("50\n", "Not charging\n"));
         let found = read_from(&root);
         fs::remove_dir_all(&root).unwrap();
-        let expected = Battery {
-            percent: 40,
-            plugged: false,
-        };
+        let expected = Battery { percent: 40, plugged: false };
         assert_eq!(found, Some(expected));
     }
 }

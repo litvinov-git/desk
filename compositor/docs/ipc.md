@@ -115,5 +115,5 @@ for `target/`.
 3. The launcher as the first real client; then split the lock screen into its
    own client over `ext-session-lock-v1` (the compositor already speaks it), and
    a shared `ui` crate once two clients need the same egui and fastframe
-   glue. Do not delete the built in lock before the separate one has locked and
-   unlocked on the user's real session.
+   glue. The split is done (`lock/`); the built in lock is gone, so
+   the separate one must be installed (`just lock::install`) and tried on the real session.

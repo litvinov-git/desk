@@ -55,28 +55,18 @@ of changes in `State::refresh` and when events are dispatched.
 
 ## Lock screen
 
-| File | Role | Knows the compositor? |
-|---|---|---|
-| `lockscreen/prompt.rs` | typed password, checking, error; unit tested | no |
-| `lockscreen/auth.rs` | PAM `system-auth`, own FFI | no |
-| `lockscreen/battery.rs` | `/sys/class/power_supply` | no |
-| `lockscreen/ui.rs` | egui drawing and clock text | only `LockStyle` |
-| `lockscreen/mod.rs` | lock/unlock, PAM thread, one second timer | yes |
-| `render/lock.rs` | egui_glow into a texture per monitor | yes |
+The lock screen is the separate program `desk-lock` (`lock/`, see `lock/docs/design.md`). The compositor's part is
+`handlers/lock.rs`: ext-session-lock-v1 on the server side, and the starting of the client.
 
-- Locked means a live or dead lock client, or the built in lock
-  (`handlers/lock.rs`). Both are drawn instead of the session; if drawing the
-  built in one fails the monitor stays blank, never showing the session.
-- egui is told each monitor's scale per pass (`pass_input` in `render/lock.rs`).
-  Never change its zoom factor between monitors: egui answers by resizing the
-  previous pass's screen, which clips the next monitor's background (tested).
-- While it is up, `input/keyboard.rs` intercepts every key. Binds marked
-  `locked` and VT switching still work.
-- A living lock client cannot be taken over, and clients are refused while the
-  built in lock is up. A dead client's lock can be taken over by the built in
-  one, as a way back in.
-- fastframe supplies the system fonts and text rendering, looked up on a thread
-  because it asks the desktop portal. `fastframe-ui`'s password input was left
-  out: it keeps the text in egui's state where it cannot be wiped.
-- A move into a separate binary would reuse `prompt`, `auth`, `battery` and
-  `ui`. The session-lock client, surfaces and keyboard handling would be new.
+- `State::lock_screen` (the `Lock` action, the lid, `SIGUSR1`, IPC `lock`) starts `config.lock_command` with the
+  compositor's environment. It does nothing while a living client holds the lock or one is starting.
+- Locked means a client's lock object exists, even if the client has died. Locked, only the lock surfaces are drawn;
+  with no surface for a monitor it stays blank, never showing the session. Confirmation waits until every monitor has
+  been drawn without the session.
+- Safe failure: a dead client leaves the session locked, and a 2 s watchdog (`start_lock_watchdog`) starts the client
+  again; the new one takes the dead lock over. A living client cannot be taken over. If the client cannot be started
+  when the lock is asked for, nothing is locked (logged). A hung client is killed from a text console
+  (`pkill -x desk-lock`); VT switching works while locked.
+- While locked, `input/keyboard.rs` forwards keys to the lock surface; only binds marked `locked` (media keys) and VT
+  switching are acted on.
+- The IPC `lock` command only locks; no command unlocks (`docs/ipc.md`).

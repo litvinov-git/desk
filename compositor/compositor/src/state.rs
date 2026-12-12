@@ -30,9 +30,8 @@ use crate::{
     handlers::{Protocols, lock::Lock},
     input::{InputState, devices::xkb_config},
     ipc::Ipc,
-    lockscreen::Lockscreen,
     model::workspaces::Workspaces,
-    render::{capture::Captures, cursor::Cursor, lock::LockRenderer},
+    render::{capture::Captures, cursor::Cursor},
     settings::Config,
     wm::arrange::Placed,
 };
@@ -76,9 +75,9 @@ pub struct State {
     pub layer_focus: Option<WlSurface>,
 
     pub lock: Lock,
+    /// The lock client this compositor started (`handlers/lock.rs`).
+    pub lock_client: Option<Child>,
     pub ipc: Ipc,
-    pub lockscreen: Lockscreen,
-    pub lock_renderer: LockRenderer,
     pub cursor: Cursor,
     pub captures: Captures,
     pub input: InputState,
@@ -134,8 +133,6 @@ impl State {
             },
         )?;
 
-        let lockscreen = Lockscreen::new(&loop_handle)?;
-
         Ok(Self {
             workspaces: Workspaces::new(config.workspaces.iter().map(|ws| (ws.name, ws.mode))),
             cursor: Cursor::new(config.cursor.size),
@@ -164,9 +161,8 @@ impl State {
             popup_grab: None,
             layer_focus: None,
             lock: Lock::default(),
+            lock_client: None,
             ipc: Ipc::default(),
-            lockscreen,
-            lock_renderer: LockRenderer::new(),
             captures: Captures::default(),
             needs_redraw: true,
         })

@@ -4,7 +4,6 @@ mod config;
 mod handlers;
 mod input;
 mod ipc;
-mod lockscreen;
 mod model;
 mod render;
 mod settings;
@@ -71,6 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(socket = ?state.socket_name, "listening");
     state.start_ipc();
     handle.insert_source(lock_signal, |_, _, state| state.lock_screen())?;
+    state.start_lock_watchdog();
 
     state.start_xwayland();
     if !nested {

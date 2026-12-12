@@ -1,0 +1,30 @@
+# Local package: builds the checkout this file lives in (no download), so
+# `just screenshot::install` is the whole update. The checkout is the desk repository root.
+pkgname=desk-screenshot
+pkgver=0.1.0.r92.gf3b4aa0
+pkgrel=1
+pkgdesc='Screenshot tool for the desk desktop: region, screen and window, to a file and the clipboard'
+arch=(x86_64)
+url='https://github.com/litvinov-git/desk'
+license=(unknown)
+depends=(wayland wl-clipboard libxkbcommon)
+makedepends=(cargo git)
+options=(!lto !debug)
+
+pkgver() {
+    local root="$startdir/../.."
+    printf '0.1.0.r%s.g%s' \
+        "$(git -C "$root" rev-list --count HEAD)" \
+        "$(git -C "$root" rev-parse --short HEAD)"
+}
+
+build() {
+    cd "$startdir/../.."
+    cargo build --release --locked -p desk-screenshot
+}
+
+package() {
+    local root="$startdir/../.."
+    install -Dm755 "$root/target/release/desk-screenshot" "$pkgdir/usr/bin/desk-screenshot"
+    install -Dm644 "$root/screenshot/resources/desk-screenshot.desktop" "$pkgdir/usr/share/applications/desk-screenshot.desktop"
+}

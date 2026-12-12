@@ -1,6 +1,6 @@
 # Testing
 
-`cargo test` covers `model/`, `lockscreen/prompt.rs` and `battery.rs`.
+`cargo test` covers `model/`.
 Everything else is tried in a nested window (`--winit`), which briefly appears
 on the user's screen. The TTY backend cannot be exercised this way.
 
@@ -75,12 +75,20 @@ BackSpace 22, a 38, s 39, d 40, f 41, e 26, r 27, c 54, t 28, q 24.
 
 ## Lock screen
 
-Lock with `spawn:kill -USR1 $PPID` (only the nested compositor) or `lid`.
+The lock screen is `desk-lock` (`lock/`, see `lock/docs/design.md`). Build it (`cargo build -p desk-lock`) and put its
+directory in the nested compositor's `PATH`, because the compositor starts it by name:
 
-Don't test wrong passwords against real PAM: they count toward the account's
-lockout (three block it for 30 s, `sudo` included). Instead, temporarily swap
-`pam_start` in `lockscreen/auth.rs` for `pam_start_confdir`, which takes an
-extra last argument, a directory. Put in that directory a file `system-auth`:
+    PATH=$PWD/target/debug:$PATH target/debug/compositor --winit
+
+Lock with `spawn:kill -USR1 $PPID` in the script hook (only the nested compositor), or `lid`. The tests of
+`cargo test -p desk-lock` cover the typing logic, the battery and the drawing. Things to check by hand: the lock
+confirms and shows time, layout and battery; Caps Lock shows; a wrong password shows the PAM message (see below on how);
+killing the client by its pid (`kill <pid of desk-lock>`, never `pkill -x`) leaves the nested screen blank and brings
+a new client up within 2 s; running with an empty `PATH` (no `desk-lock`) locks nothing and logs an error.
+
+Don't test wrong passwords against real PAM: they count toward the account's lockout (three block it for 30 s, `sudo`
+included). Instead, temporarily swap `pam_start` in `lock/lock/src/auth.rs` for `pam_start_confdir`, which takes an
+extra argument, a directory, *before* the handle pointer: `(service, user, conv, dir, &mut handle)`. Put in that directory a file `system-auth`:
 
     auth required pam_exec.so quiet expose_authtok /abs/path/check.sh
 
@@ -90,11 +98,9 @@ and an executable `check.sh`:
     IFS= read -r -d "" password
     [ "$password" = secret ]
 
-Then type `secret` with `key:39;key:26;key:54;key:27;key:26;key:28;key:36`.
-Release builds must never contain this.
+Then type `secret` with `key:39;key:26;key:54;key:27;key:26;key:28;key:36`. Release builds must never contain this.
 
-For other battery states, temporarily make `battery::read` return a fixed
-`Battery`.
+For other battery states, temporarily make `battery::read` return a fixed `Battery`.
 
 ## IPC
 

@@ -37,6 +37,11 @@ const NONE: Mods = Mods {
     alt: false,
     shift: false,
 };
+const SHIFT: Mods = Mods {
+    shift: true,
+    ..NONE
+};
+const CTRL: Mods = Mods { ctrl: true, ..NONE };
 const CTRL_ALT: Mods = Mods {
     logo: false,
     ctrl: true,
@@ -83,6 +88,11 @@ pub const CONFIG: Config = Config {
         bind(SUPER, key::KEY_g, Spawn(CONFIG_MENU)),
         bind(SUPER, key::KEY_Escape, Spawn("makoctl dismiss -a")),
         bind(SUPER_CTRL, key::KEY_q, Spawn("hyprpicker -a")),
+        // The lock screen is `lock/`; the screenshot tool is `screenshot/`. Region, whole screen, active window.
+        bind(SUPER_CTRL, key::KEY_Escape, Lock),
+        bind(NONE, key::KEY_Print, Spawn("desk-screenshot region")),
+        bind(SHIFT, key::KEY_Print, Spawn("desk-screenshot screen")),
+        bind(CTRL, key::KEY_Print, Spawn("desk-screenshot window")),
         bind(SUPER_CTRL, key::KEY_Right, Custom(rotate_clockwise)),
         bind(SUPER_CTRL, key::KEY_Left, Custom(rotate_counterclockwise)),
         bind(SUPER_CTRL, key::KEY_m, Custom(toggle_panel)),
@@ -139,14 +149,7 @@ pub const CONFIG: Config = Config {
         hide_after: Some(Duration::from_secs(10)),
         hide_on_key_press: true,
     },
-    lock_screen: LockStyle {
-        background: 0x0a0a0bff,
-        field: 0x18181bff,
-        outline: 0x2a2a2fff,
-        text: 0xe4e4e7ff,
-        secondary: 0x8b8b94ff,
-        error: 0xe5646eff,
-    },
+    lock_command: "desk-lock",
     internal_output_prefix: "eDP",
 };
 

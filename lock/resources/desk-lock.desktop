@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Lock screen
+Comment=Lock the session (the compositor starts this itself; running it by hand locks too)
+Exec=desk-lock
+Icon=system-lock-screen
+Terminal=false
+NoDisplay=true
+Categories=System;

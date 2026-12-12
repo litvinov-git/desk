@@ -16,7 +16,7 @@ impl State {
         }
     }
 
-    fn set_client_env(&self, command: &mut Command) {
+    pub(crate) fn set_client_env(&self, command: &mut Command) {
         // The compositor blocks the signals it listens for; programs must not
         // inherit that.
         // Safety: only async-signal-safe functions run between fork and exec.

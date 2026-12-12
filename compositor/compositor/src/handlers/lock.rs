@@ -1,10 +1,19 @@
-//! Whether the session is locked, and the protocol for lock clients. As in
-//! niri, a client's lock is only confirmed once every monitor has stopped
-//! showing the session, and a live lock cannot be taken over.
+//! Whether the session is locked, the protocol for lock clients, and the starting of the lock client. The lock
+//! screen itself is a separate program (`lock/` in the desk repository) that speaks ext-session-lock-v1. As in
+//! niri, a client's lock is only confirmed once every monitor has stopped showing the session, and a live lock
+//! cannot be taken over.
+//!
+//! Safe failure: the lock is only ever released by the client asking for it. If the client dies, the session stays
+//! locked (the monitors show nothing) and the compositor starts the client again, which takes the dead lock over.
+//! If the client cannot be started at all when the screen is to be locked, nothing is locked, so that a missing
+//! program cannot lock the user out of a session that has no way back in. `VT` switching works throughout.
+
+use std::{process::Command, time::Duration};
 
 use smithay::{
     output::Output,
     reexports::{
+        calloop::timer::{TimeoutAction, Timer},
         wayland_protocols::ext::session_lock::v1::server::ext_session_lock_v1::ExtSessionLockV1,
         wayland_server::{Resource, protocol::wl_output::WlOutput},
     },
@@ -23,34 +32,11 @@ pub struct Lock {
     /// Waiting for these monitors before confirming.
     pending: Option<(SessionLocker, Vec<Output>)>,
     surfaces: Vec<(Output, LockSurface)>,
-    /// Locked by `crate::lockscreen`.
-    builtin: bool,
 }
 
 impl Lock {
     pub fn is_locked(&self) -> bool {
-        self.owner.is_some() || self.builtin
-    }
-
-    pub fn is_builtin(&self) -> bool {
-        self.builtin
-    }
-
-    /// Locks for the built in lock screen. False if the session is already
-    /// locked by it or by a living client.
-    pub fn engage(&mut self) -> bool {
-        if self.builtin || self.has_live_owner() {
-            return false;
-        }
-        *self = Lock {
-            builtin: true,
-            ..Lock::default()
-        };
-        true
-    }
-
-    pub fn release(&mut self) {
-        *self = Lock::default();
+        self.owner.is_some()
     }
 
     fn has_live_owner(&self) -> bool {
@@ -104,7 +90,7 @@ impl SessionLockHandler for State {
     }
 
     fn lock(&mut self, locker: SessionLocker) {
-        if self.lock.builtin || self.lock.has_live_owner() {
+        if self.lock.has_live_owner() {
             // Dropping the locker tells the newcomer that it failed.
             return;
         }
@@ -130,5 +116,68 @@ impl SessionLockHandler for State {
         configure(&surface, self.output_rect(&output));
         self.lock.surfaces.push((output, surface));
         self.refresh_focus();
+    }
+}
+
+/// How often a lock client that died is looked for.
+const WATCH: Duration = Duration::from_secs(2);
+
+impl State {
+    /// Locks the screen: starts the lock client, which asks for the lock itself. Nothing happens if a living client
+    /// holds the lock or one is starting. A dead client's lock is taken over by the new one.
+    pub fn lock_screen(&mut self) {
+        if self.lock.has_live_owner() || self.lock_client_running() {
+            return;
+        }
+        self.start_lock_client();
+    }
+
+    /// Starts the lock client again if the session is locked and its client is gone.
+    pub fn start_lock_watchdog(&mut self) {
+        let timer = Timer::from_duration(WATCH);
+        let inserted = self.loop_handle.insert_source(timer, |_, _, state| {
+            if state.lock.is_locked()
+                && !state.lock.has_live_owner()
+                && !state.lock_client_running()
+            {
+                tracing::warn!("the lock client is gone; starting it again");
+                state.start_lock_client();
+            } else {
+                // Only to not leave a zombie behind.
+                state.lock_client_running();
+            }
+            TimeoutAction::ToDuration(WATCH)
+        });
+        if let Err(err) = inserted {
+            tracing::warn!(?err, "a dead lock client will not be replaced");
+        }
+    }
+
+    /// Whether the process started for the lock is still there. A finished one is reaped.
+    fn lock_client_running(&mut self) -> bool {
+        match self.lock_client.as_mut().map(|child| child.try_wait()) {
+            Some(Ok(None)) => true,
+            Some(_) => {
+                self.lock_client = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    fn start_lock_client(&mut self) {
+        // The keys and the pointer must not carry on behind the lock.
+        self.end_popup_grab();
+        self.release_for_lock();
+        let mut command = Command::new(self.config.lock_command);
+        self.set_client_env(&mut command);
+        match command.spawn() {
+            Ok(child) => self.lock_client = Some(child),
+            Err(err) => tracing::error!(
+                ?err,
+                command = self.config.lock_command,
+                "cannot start the lock client; not locking"
+            ),
+        }
     }
 }

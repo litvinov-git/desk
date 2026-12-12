@@ -17,6 +17,8 @@ The paragraph above is the original brief. Read these before changing things:
 - `docs/ipc.md`: the IPC and tool architecture, and its security design.
 - `docs/control.md`: the agreed design for grants, the password prompt and
   desktop control (screenshots, input) for tools and Claude. Not built yet.
+- `../lock/CLAUDE.md`: the lock screen is its own program, `desk-lock`; the compositor only speaks ext-session-lock and
+  starts it. `../screenshot/CLAUDE.md`: the screenshot tool.
 - `docs/status.md`: history, decisions, the installed state and open items.
 
 ### How the user likes to work
@@ -47,7 +49,7 @@ Formatting here keeps rustfmt defaults (`rustfmt.toml` in this directory); the r
 - `just compositor::pkg` builds `pkg/PKGBUILD` (it builds the checkout, no download); `just compositor::install` installs it.
 - The installed binary is the user's login session. Never install, or run
   `sudo`, for them; give them the command.
-- Never leave test code (the script hook, a stand-in PAM rule, forced battery
+- Never leave test code (the script hook, a stand-in PAM rule in `lock/`, forced battery
   values) in the tree, and never build a release with it.
 - `pkill -x compositor` matches the user's real session too. Signal only
   processes you started, by their id.

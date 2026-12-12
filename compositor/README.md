@@ -32,17 +32,14 @@ laptop panel off while an external monitor is connected:
 
 ## Lock screen
 
-The compositor has its own lock screen: the time, a password field, the
-keyboard layout, a Caps Lock warning and the battery level. It locks when the
-lid closes, from a bind with the `Lock` action, and on `SIGUSR1`, for scripts and menus:
+The lock screen is a separate program, `desk-lock` (`lock/` in the desk repository), a client of ext-session-lock-v1.
+The compositor only implements the protocol and starts the client (`lock_command` in `config.rs`, found in `PATH`):
+when the lid closes, from the `Lock` action (`Super+Ctrl+Escape`), on `SIGUSR1` for scripts and menus
+(`kill -USR1 $(pidof compositor)`), and for `lock` over the IPC socket. The client checks the password with PAM and
+asks for the session back; nothing else can unlock it. If the client dies while the screen is locked, the session stays
+locked and the compositor starts it again. If it cannot be started at all, nothing is locked. See `lock/docs/design.md`.
 
-    pkill -USR1 -x compositor
-
-The password is checked with PAM's `system-auth` rules, so nothing needs to be
-installed. Escape clears the field. Colors are in `Config::lock_screen`.
-
-Lock clients such as `waylock` still work. If one dies and leaves the screen
-locked, `SIGUSR1` from another TTY brings up the built in lock to get back in.
+Other lock clients such as `waylock` also work (start them yourself).
 
 ## Input devices
 
@@ -122,7 +119,6 @@ exchange (see `docs/ipc.md`); the binary itself is the `compositor/` crate:
 | `render/`     | drawing, cursor, screenshots, frame callbacks             |
 | `handlers/`   | Wayland protocols                                         |
 | `backend/`    | TTY (`udev.rs`) and nested (`winit.rs`)                   |
-| `lockscreen/` | the built in lock: typing, PAM and its look             |
 | `ipc/`        | the socket for tools and scripts (`docs/ipc.md`)        |
 
 ## Protocols

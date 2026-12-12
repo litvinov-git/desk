@@ -3,7 +3,6 @@
 pub mod capture;
 pub mod cursor;
 mod frames;
-pub mod lock;
 
 use smithay::{
     backend::renderer::{
@@ -104,14 +103,10 @@ impl State {
         let mut elements = Vec::new();
         let screen = self.output_rect(output);
 
-        if cursor && !self.lock.is_builtin() {
+        if cursor {
             self.cursor_elements(renderer, screen, &mut elements);
         }
 
-        if self.lock.is_builtin() {
-            elements.extend(self.lock_element(renderer, output).map(Element::Texture));
-            return elements;
-        }
         if self.lock.is_locked() {
             if let Some(lock) = self.lock.surface(output) {
                 elements.extend(surface_tree::<Element>(

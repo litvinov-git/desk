@@ -181,12 +181,23 @@ impl State {
     }
 
     fn ipc_focused(&self) -> Option<Focused> {
-        self.focused_window()?;
+        let window = self.focused_window()?;
+        let current = self.workspaces.current();
+        let shown = self.workspaces.monitor_of(current);
+        let placed = shown.and_then(|monitor| {
+            let placed = self
+                .visible(monitor)
+                .into_iter()
+                .find(|p| p.window == window)?;
+            let origin = self.output_rect(&self.outputs[monitor]).loc;
+            let (loc, size) = (placed.rect.loc - origin, placed.rect.size);
+            Some((self.outputs[monitor].name(), [loc.x, loc.y, size.w, size.h]))
+        });
         Some(Focused {
-            workspace: self.workspaces.list[self.workspaces.current()]
-                .name
-                .to_string(),
+            workspace: self.workspaces.list[current].name.to_string(),
             app_id: self.focused_app_id(),
+            monitor: placed.as_ref().map(|(name, _)| name.clone()),
+            area: placed.map(|(_, area)| area),
         })
     }
 
