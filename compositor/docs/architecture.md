@@ -53,6 +53,12 @@ event loop's token: from inside its own callback return `PostAction::Remove`,
 from anywhere else `loop_handle.remove(token)` (`ipc_drop`). Subscribers are told
 of changes in `State::refresh` and when events are dispatched.
 
+The password prompt for a grant (`ipc/prompt.rs`) is the one request answered later: `ipc_command` returns `None` and
+the reply is sent when the helper (`prompt/`) answers or the prompt is taken down. While `State::prompting()` it is
+modal, much like the lock: `focus_target`, `hit` and `elements` show and reach only its surface (identified by the
+helper's private Wayland connection), and binds other than media keys and locking are off. Anything that would hide it
+or make it moot calls `cancel_prompt`.
+
 ## The hub
 
 The hub (`hub/` in the repository) is an ordinary layer-shell client on `Layer::Background`; the compositor only

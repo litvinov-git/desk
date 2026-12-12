@@ -11,4 +11,10 @@ What a key event means to an app with a focused page that has a `Prompt`: the ro
   playback keys are tried by the app before `Other`/`Leave` act. `Prompt::bring_back` (a move key first brings a lost
   highlight back; Enter then does no more) and `Prompt::go` (record the move, not in the sort list) are the shared halves.
 
+## A page that is one list
+
+`single_list(ui, keys, prompt, help) -> Option<char>`, called before drawing, gives the page the desktop's keys (moves,
+Enter, search, sort, Esc, the keybinds list) and returns the sort letter picked. It takes the events it used out of the
+input. `single_list_help(keys, sorts)` is that page's keybinds list, `closes_help` closes it. The hub uses it.
+
 Tests: keys are sorted into commands, a typed search leaves only moves and Esc to the prompt, a page without a prompt.

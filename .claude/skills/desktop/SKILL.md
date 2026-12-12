@@ -47,10 +47,11 @@ right window first and check.
   not make).
 - Ask the user to start you under a grant: `cctl allow control: claude` (rings:
   `observe` = inspect, `interact` = inspect, windows, input, `control` = all;
-  a duration such as `30m:` limits it). Runtime grants need a password prompt
-  drawn by the compositor; if it is not built yet, `cctl allow` is refused and
-  the user must set the access up another way. Do not try to obtain a grant
-  yourself.
+  a duration such as `30m:` limits it). A runtime grant puts up a password
+  prompt that only the user answers (an installed compositor older than the
+  prompt refuses with "not built yet"). Do not try to obtain a grant yourself,
+  and do not run `cctl allow` or `cctl grant` to make a prompt appear unless
+  the user asked you to.
 - Everything privileged is refused while the session is locked. Do not try to
   get past the lock. Unlocking, quitting and changing the configuration do not
   exist in the protocol and must not be attempted.

@@ -211,9 +211,9 @@ Grammar (plain words, no flags for the grant verbs):
     cctl grants
     cctl revoke [all]
 
-- `allow` starts the command under the ring: the compositor shows the prompt,
-  then `cctl` delegates to the child with `descendants` (keyword `alone`
-  turns that off).
+- `allow` starts the command under the ring: `cctl` forks it, stopped, asks for
+  the grant for that child (with `descendants`; keyword `alone` turns that
+  off), and lets it run once the prompt is answered with the password.
 - The first `cctl` word that **ends in `:`** closes the keywords; everything
   after it is the command and its arguments, passed on untouched (a program
   named `alone`, or an argument starting with `-`, is fine). The colon is
@@ -225,8 +225,8 @@ Grammar (plain words, no flags for the grant verbs):
   matching). It has no command, so no colon.
 - `cctl` never uses `sh -c`: the command is an argument list. It looks the
   command up in the user's `PATH`, opens the file it found, runs that open file
-  (`fexecve`; for scripts the prompt shows the interpreter), and the prompt
-  shows the resolved path. Aliases and functions do not exist outside the
+  (`fexecve`; a script by its path), and sends the resolved path and arguments
+  for the prompt to show as its claim. Aliases and functions do not exist outside the
   shell: wrap them, e.g. `alias claude='cctl allow control: claude'`. `cctl
   allow control claude` (no colon) is an error.
 - Tested in zsh and bash: a word ending in `:` (also `$ring:`, `"$ring":`)

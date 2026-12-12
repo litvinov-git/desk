@@ -30,6 +30,19 @@ laptop panel off while an external monitor is connected:
         api.lock();
     }
 
+## Access for tools
+
+Tools talk to the compositor over a socket (`docs/ipc.md`), with `cctl` as the client. Queries and layout commands are
+open to every process of the user. Seeing windows, keys, window control, starting programs and `cctl screenshot` need a
+grant, which you allow by typing your password:
+
+    cctl allow control: claude     # runs the command with the grant
+    cctl grants                    # what is live
+    cctl revoke                    # end your own
+
+The prompt is `desk-prompt`, which the compositor runs from `/usr/bin` only (`prompt_command`). `docs/control.md` has
+the design and its limits.
+
 ## Lock screen
 
 The lock screen is a separate program, `desk-lock` (`lock/` in the desk repository), a client of ext-session-lock-v1.
@@ -107,7 +120,8 @@ copy, without drawing it again.
 ## Layout of the source
 
 `protocol/` is the messages tools and the compositor
-exchange (see `docs/ipc.md`); the binary itself is the `compositor/` crate:
+exchange (see `docs/ipc.md`), `ctl/` the client `cctl`, `prompt/` the password prompt `desk-prompt`; the binary itself
+is the `compositor/` crate:
 
 | Path (in `src/`)        | Contents                                    |
 |---------------|-----------------------------------------------------------|
