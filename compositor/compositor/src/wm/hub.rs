@@ -2,7 +2,8 @@
 //! (Super tapped), or when its workspace is empty.
 
 use smithay::{
-    desktop::layer_map_for_output, reexports::wayland_server::protocol::wl_surface::WlSurface,
+    desktop::{LayerSurface, layer_map_for_output},
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
     wayland::shell::wlr_layer::Layer,
 };
 
@@ -22,6 +23,13 @@ impl State {
                     && is_mapped(l.wl_surface())
             })
             .map(|l| l.wl_surface().clone())
+    }
+
+    /// Whether a layer surface is neither drawn nor hit on a monitor: the hub, while there are windows over it
+    /// (unless `Hub::under_windows`).
+    pub fn leaves_out(&self, layer: &LayerSurface, has_windows: bool) -> bool {
+        let hub = &self.config.hub;
+        has_windows && !hub.under_windows && layer.namespace() == hub.namespace
     }
 
     /// Hides the focused monitor's windows and gives the hub the keyboard; or brings the windows back.

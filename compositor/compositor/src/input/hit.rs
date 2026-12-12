@@ -49,7 +49,11 @@ impl State {
         let map = layer_map_for_output(output);
         let layer_hit = |layers: [Layer; 2]| {
             layers.into_iter().find_map(|layer| {
-                map.layers_on(layer).rev().find_map(|surface| {
+                let mut surfaces = map.layers_on(layer).rev();
+                surfaces.find_map(|surface| {
+                    if self.leaves_out(surface, !windows.is_empty()) {
+                        return None;
+                    }
                     let at = screen + map.layer_geometry(surface)?.loc.to_f64();
                     let (s, p) = surface.surface_under(location - at, WindowSurfaceType::ALL)?;
                     Some(Hit {

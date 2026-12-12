@@ -159,6 +159,7 @@ pub const CONFIG: Config = Config {
     hub: Hub {
         namespace: "hub",
         fallback: Some(MENU),
+        under_windows: false,
     },
     internal_output_prefix: "eDP",
 };

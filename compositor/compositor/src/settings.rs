@@ -129,6 +129,9 @@ pub struct Hub {
     pub namespace: &'static str,
     /// Run instead when no hub surface exists on the monitor.
     pub fallback: Option<&'static str>,
+    /// Keep the hub drawn under the windows, so that it shows through gaps and translucent parts. Showing it is then
+    /// marginally quicker. Off, it is there only when a monitor shows no window.
+    pub under_windows: bool,
 }
 
 pub struct Border {

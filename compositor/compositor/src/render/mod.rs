@@ -140,9 +140,13 @@ impl State {
         // Before the layer map is locked: finding the windows needs it too.
         let mut windows = Vec::new();
         self.window_elements(renderer, monitor, screen.loc, &mut windows);
+        let has_windows = !self.visible(monitor).is_empty();
         let map = layer_map_for_output(output);
         let layers = |renderer: &mut GlesRenderer, layer: Layer, elements: &mut Vec<Element>| {
             for surface in map.layers_on(layer).rev() {
+                if self.leaves_out(surface, has_windows) {
+                    continue;
+                }
                 if let Some(geometry) = map.layer_geometry(surface) {
                     elements.extend(AsRenderElements::render_elements::<Element>(
                         surface,
