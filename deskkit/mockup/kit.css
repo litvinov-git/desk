@@ -1,0 +1,50 @@
+/* The font egui draws with (FastFrame bundles it, SIL OFL: fonts/Inter-LICENSE.txt); the mono is egui's own, Hack. */
+@font-face { font-family:Inter; src:url(fonts/InterVariable.ttf); font-weight:100 900; }
+/* Tokens = deskkit/ui/src/theme.rs (Palette, radius, Metrics). Sizes are egui points at scale 1.0 (1pt = 1px). */
+:root {
+  --window:#0a0a0b; --panel:#111113; --surface:#18181b; --surface_hover:#232327; --surface_active:#2d2d32;
+  --outline:#2a2a2f; --text:#e4e4e7; --secondary:#8b8b94; --accent:#e4e4e7; --accent_hover:#ffffff; --on_accent:#0a0a0b;
+  --radius:0px; --line_h:28px; --gap:20px; --row:2; --title:1.2; --body:13px;
+  --font:"Inter", system-ui, sans-serif; --mono:"Hack", ui-monospace, monospace;
+}
+* { box-sizing:border-box; margin:0; padding:0; border-radius:var(--radius); }
+body { background:var(--window); color:var(--text); font:var(--body)/1.25 var(--font); }
+body.tool { display:flex; height:100vh; }
+#tweak { width:290px; flex:none; background:var(--panel); border-right:1px solid var(--outline); padding:12px; overflow:auto; font:12px var(--font); }
+#tweak h3 { font-size:11px; color:var(--secondary); text-transform:uppercase; margin:14px 0 6px; font-weight:600; }
+#tweak label { display:grid; grid-template-columns:96px 1fr 44px; gap:6px; align-items:center; margin:3px 0; }
+#tweak input[type=color] { width:100%; height:20px; padding:0; border:1px solid var(--outline); background:none; }
+#tweak input[type=range] { width:100%; }
+#tweak button { background:var(--surface); color:var(--text); border:1px solid var(--outline); padding:6px 10px; margin:4px 4px 0 0; cursor:pointer; font:inherit; }
+#tweak button:hover { background:var(--surface_hover); }
+#stage { flex:1; overflow:auto; padding:24px; display:flex; flex-direction:column; gap:28px; }
+.draft > h2 { font:600 11px var(--font); color:var(--secondary); text-transform:uppercase; margin-bottom:8px; }
+
+/* The gallery's window: black, then the window colour inset 8 with 8 of margin. Coordinates in a spec are the window's. */
+.win { position:relative; background:#000; width:900px; height:420px; padding:8px; overflow:hidden; }
+.win > .page { background:var(--window); width:100%; height:100%; padding:8px; position:relative; overflow:hidden; }
+/* egui stacks widgets with item_spacing 8x3: children of a .page are 3px apart */
+.win > .page { display:flex; flex-direction:column; gap:3px; }
+body.only { overflow:hidden; } body.only .win { width:100vw; height:100vh; }
+
+/* The egui vocabulary. */
+.weak { color:var(--secondary); }                         /* weak_text_color */
+.soft { color:color-mix(in srgb, var(--text) 80%, transparent); } /* a list row's text: 0.8 of full */
+.strong { color:var(--accent_hover); }
+.mono { font-family:var(--mono); }
+.label { height:18px; display:flex; align-items:center; color:var(--secondary); }
+.fill-hover { background:color-mix(in srgb, var(--surface_hover) 88%, var(--window)); } /* measured: egui draws #232327 as #202024 */ .fill-active { background:var(--surface_active); }
+.cover { background:linear-gradient(135deg,#c9a09a,#98c49c); }  /* a stand-in picture: only its size matters */
+
+/* key guide: entries on centred lines, first letter of the name underlined */
+.guide { display:flex; justify-content:center; gap:var(--gap); height:var(--line_h); align-items:center; }
+.guide .e { white-space:nowrap; padding-right:2px; }  /* egui adds 2 to each entry's width */
+.guide .e { white-space:nowrap; } .guide .dim { color:var(--secondary); } .guide .cur { text-decoration:underline; }
+.guide u { text-underline-offset:2px; }
+
+/* a list row: lead column, text, trailing mono text; height = row x body */
+.row { height:calc(var(--row) * var(--body)); display:flex; align-items:center; padding:0 calc(var(--body) * 0.6); gap:0; }
+.row .lead { width:calc(var(--body) * 2); flex:none; color:var(--secondary); }
+.row .text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.row .trail { font-family:var(--mono); color:var(--secondary); text-align:right; flex:none; }
+.pairs .row .lead { width:calc(var(--body) * 8); }

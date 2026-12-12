@@ -2,47 +2,11 @@
 <meta charset="utf-8">
 <title>deskkit mockup</title>
 <!--
-  Draft deskkit elements here, then port them to egui. Rules that keep the port mechanical:
-  - Only what egui draws: rectangles, 1px strokes, text. No shadows, blur, gradients, transitions.
-  - Every colour and size comes from the tokens below (they ARE deskkit/ui/src/theme.rs: Palette, radius, Metrics).
-  - Put each new element in its own <section class="draft"> with data-el names on the parts: "Copy layout spec"
-    measures them (x, y, w, h, font size, colour as a token name) and that is what gets ported.
-  - Controls on the left change the tokens live. "Export theme.toml" gives the file deskkit reloads while running.
-  Open this file directly in a browser; no server, no build.
+  Draft deskkit elements here, then port them to egui. See ../../CLAUDE.md ("Drafting UI") and drafts/_template.js.
+  Open this file directly in a browser (no server, no build). ?only=<draft id> shows one draft at gallery size.
 -->
-<style>
-  :root {
-    --window:#0a0a0b; --panel:#111113; --surface:#18181b; --surface_hover:#232327; --surface_active:#2d2d32;
-    --outline:#2a2a2f; --text:#e4e4e7; --secondary:#8b8b94; --accent:#e4e4e7; --accent_hover:#ffffff; --on_accent:#0a0a0b;
-    --radius:0px; --line_h:28px; --gap:20px; --row:2; --title:1.2; --body:14px;
-  }
-  * { box-sizing:border-box; margin:0; border-radius:var(--radius); }
-  body { background:var(--window); color:var(--text); font:var(--body)/1.2 system-ui,sans-serif; display:flex; height:100vh; }
-  #tweak { width:290px; flex:none; background:var(--panel); border-right:1px solid var(--outline); padding:12px; overflow:auto; font-size:12px; }
-  #tweak h3 { font-size:11px; color:var(--secondary); text-transform:uppercase; margin:14px 0 6px; font-weight:600; }
-  #tweak label { display:grid; grid-template-columns:96px 1fr 44px; gap:6px; align-items:center; margin:3px 0; }
-  #tweak input[type=color] { width:100%; height:20px; padding:0; border:1px solid var(--outline); background:none; }
-  #tweak input[type=range] { width:100%; }
-  #tweak button { background:var(--surface); color:var(--text); border:1px solid var(--outline); padding:6px 10px; margin:4px 4px 0 0; cursor:pointer; font:inherit; }
-  #tweak button:hover { background:var(--surface_hover); }
-  #stage { flex:1; overflow:auto; padding:24px; display:flex; flex-direction:column; gap:28px; }
-  .draft { position:relative; }
-  .draft > h2 { font-size:11px; color:var(--secondary); text-transform:uppercase; font-weight:600; margin-bottom:8px; }
-  .frame { background:var(--panel); border:1px solid var(--outline); }
-  /* the egui vocabulary: surface, outline, row, key chip */
-  .keyguide { display:flex; gap:var(--gap); padding:0 12px; height:var(--line_h); align-items:center; }
-  .keyguide span { display:flex; gap:6px; align-items:center; }
-  .chip { background:var(--surface); border:1px solid var(--outline); padding:1px 6px; }
-  .secondary { color:var(--secondary); }
-  .rows .row { height:calc(var(--row) * var(--body)); display:flex; align-items:center; gap:12px; padding:0 12px; }
-  .rows .row.hl { background:var(--surface_hover); }
-  .rows .row .grow { flex:1; }
-  .playbar { position:relative; height:calc(var(--row) * var(--body)); display:flex; align-items:center; gap:12px; padding:0 12px; }
-  .playbar .progress { position:absolute; left:0; top:0; height:2px; width:38%; background:var(--accent); }
-  .playbar button { background:none; border:none; color:var(--text); font-size:1.2em; }
-  .title { font-size:calc(var(--title) * var(--body)); }
-</style>
-
+<link rel="stylesheet" href="kit.css">
+<body>
 <aside id="tweak">
   <h3>Palette</h3><div id="palette"></div>
   <h3>Shape and metrics</h3><div id="metrics"></div>
@@ -50,117 +14,18 @@
   <h3>Hand-off</h3>
   <button id="exp">Export theme.toml</button><button id="imp">Import theme.toml</button>
   <button id="spec">Copy layout spec</button><button id="reset">Reset</button>
-  <p id="msg" class="secondary" style="margin-top:8px"></p>
+  <p id="msg" class="weak" style="margin-top:8px"></p>
 </aside>
-
-<main id="stage">
-  <section class="draft" id="d-keyguide">
-    <h2>Key guide</h2>
-    <div class="frame"><div class="keyguide" data-el="line">
-      <span data-el="entry"><b class="chip" data-el="key">f</b><i style="font-style:normal" class="secondary" data-el="label">search</i></span>
-      <span data-el="entry"><b class="chip" data-el="key">s</b><i style="font-style:normal" class="secondary" data-el="label">sort</i></span>
-      <span data-el="entry"><b class="chip" data-el="key">v</b><i style="font-style:normal" class="secondary" data-el="label">view</i></span>
-      <span data-el="entry"><b class="chip" data-el="key">?</b><i style="font-style:normal" class="secondary" data-el="label">help</i></span>
-    </div></div>
-  </section>
-
-  <section class="draft" id="d-rows">
-    <h2>Queue rows</h2>
-    <div class="frame rows" style="width:420px">
-      <div class="row" data-el="row"><span class="secondary" data-el="number">1</span><span class="grow" data-el="name">Opening</span><span class="secondary" data-el="time">3:07</span></div>
-      <div class="row hl" data-el="row-highlighted"><span class="secondary" data-el="number">2</span><span class="grow" data-el="name">Second movement</span><span class="secondary" data-el="time">1:12:30</span></div>
-      <div class="row" data-el="row"><span class="secondary" data-el="number">3</span><span class="grow" data-el="name">Finale</span><span class="secondary" data-el="time">4:41</span></div>
-    </div>
-  </section>
-
-  <section class="draft" id="d-playbar">
-    <h2>Playbar</h2>
-    <div class="frame"><div class="playbar" data-el="bar">
-      <div class="progress" data-el="progress"></div>
-      <button data-el="prev">⏮</button><button data-el="play">⏯</button><button data-el="next">⏭</button>
-      <span style="flex:1" data-el="song">Second movement</span><span class="secondary" data-el="time">0:58 / 3:07</span>
-    </div></div>
-  </section>
-</main>
-
-<script>
-const root = document.documentElement.style;
-const DEFAULTS = {
-  palette: { window:'#0a0a0b', panel:'#111113', surface:'#18181b', surface_hover:'#232327', surface_active:'#2d2d32',
-             outline:'#2a2a2f', text:'#e4e4e7', secondary:'#8b8b94', accent:'#e4e4e7', accent_hover:'#ffffff', on_accent:'#0a0a0b' },
-  radius: 0, metrics: { line_h:28, gap:20, row:2, title:1.2 }, body: 14,
-};
-// [name, min, max, step, unit applied to the CSS variable]
-const SLIDERS = { radius:[0,16,1,'px'], line_h:[16,48,1,'px'], gap:[4,48,1,'px'], row:[1,3.5,0.05,''], title:[1,2,0.05,''] };
-let S = structuredClone(DEFAULTS);
-
-function apply() {
-  for (const [k,v] of Object.entries(S.palette)) root.setProperty('--'+k, v);
-  root.setProperty('--radius', S.radius+'px');
-  for (const [k,v] of Object.entries(S.metrics)) root.setProperty('--'+k, v + (k==='line_h'||k==='gap' ? 'px' : ''));
-  root.setProperty('--body', S.body+'px');
-}
-function build() {
-  const pal = document.getElementById('palette'), met = document.getElementById('metrics'), dr = document.getElementById('draftonly');
-  pal.innerHTML = met.innerHTML = dr.innerHTML = '';
-  for (const k in S.palette) {
-    const l = document.createElement('label'); l.innerHTML = `<span>${k}</span><input type=color value="${S.palette[k]}"><code>${S.palette[k]}</code>`;
-    const i = l.querySelector('input'), c = l.querySelector('code');
-    i.oninput = () => { S.palette[k] = i.value; c.textContent = i.value; apply(); };
-    pal.append(l);
-  }
-  const slider = (host, label, get, set, [min,max,step]) => {
-    const l = document.createElement('label'); l.innerHTML = `<span>${label}</span><input type=range min=${min} max=${max} step=${step} value="${get()}"><code>${get()}</code>`;
-    const i = l.querySelector('input'), c = l.querySelector('code');
-    i.oninput = () => { set(+i.value); c.textContent = i.value; apply(); };
-    host.append(l);
-  };
-  slider(met, 'radius', () => S.radius, v => S.radius = v, SLIDERS.radius);
-  for (const k in S.metrics) slider(met, k, () => S.metrics[k], v => S.metrics[k] = v, SLIDERS[k]);
-  slider(dr, 'body size', () => S.body, v => S.body = v, [10,22,1]);
-}
-const f = n => +(+n).toFixed(3);
-function toml() {
-  const p = Object.entries(S.palette).map(([k,v]) => `${k} = "${v}"`).join('\n');
-  const m = Object.entries(S.metrics).map(([k,v]) => `${k} = ${Number.isInteger(+v) ? v + '.0' : f(v)}`).join('\n');
-  return `name = "desk"\nradius = ${S.radius}.0\n\n[palette]\n${p}\n\n[metrics]\n${m}\n`;
-}
-function parse(text) {  // the small subset deskkit writes: key = "#rrggbb" | number, under [palette] / [metrics]
-  let sec = '';
-  for (const line of text.split('\n')) {
-    const t = line.trim(); if (!t || t[0]==='#') continue;
-    const h = t.match(/^\[(\w+)\]$/); if (h) { sec = h[1]; continue; }
-    const m = t.match(/^(\w+)\s*=\s*"?([^"]+)"?$/); if (!m) continue;
-    const [,k,v] = m;
-    if (sec==='palette' && k in S.palette) S.palette[k] = v.startsWith('#') ? v : '#'+v;
-    else if (sec==='metrics' && k in S.metrics) S.metrics[k] = +v;
-    else if (!sec && k==='radius') S.radius = +v;
-  }
-}
-const say = t => document.getElementById('msg').textContent = t;
-const copy = async (text, ok) => { try { await navigator.clipboard.writeText(text); say(ok); } catch { prompt('Copy this:', text); } };
-document.getElementById('exp').onclick = () => copy(toml(), 'theme.toml copied: save it as ~/.config/desk/theme.toml');
-document.getElementById('imp').onclick = () => { const t = prompt('Paste theme.toml'); if (t) { parse(t); build(); apply(); say('imported'); } };
-document.getElementById('reset').onclick = () => { S = structuredClone(DEFAULTS); build(); apply(); say('reset'); };
-
-// Layout spec: what to port. Positions are relative to the draft's frame, colours are token names where they match.
-document.getElementById('spec').onclick = () => {
-  const names = Object.fromEntries(Object.entries(S.palette).reverse().map(([k,v]) => [v.toLowerCase(), k]))  // first name wins on equal colours;
-  const hex = c => '#' + c.match(/\d+/g).slice(0,3).map(n => (+n).toString(16).padStart(2,'0')).join('');
-  const tok = c => c === 'rgba(0, 0, 0, 0)' ? null : (names[hex(c)] ?? hex(c));
-  const out = { tokens: JSON.parse(JSON.stringify({ radius:S.radius, metrics:S.metrics, body:S.body })), drafts:{} };
-  document.querySelectorAll('.draft').forEach(d => {
-    const base = d.querySelector('.frame').getBoundingClientRect(), list = [];
-    d.querySelectorAll('[data-el]').forEach(e => {
-      const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
-      list.push({ el: e.dataset.el, x:f(r.left-base.left), y:f(r.top-base.top), w:f(r.width), h:f(r.height),
-        font: cs.fontSize, text: e.children.length ? undefined : tok(cs.color), fill: tok(cs.backgroundColor),
-        stroke: parseFloat(cs.borderTopWidth) ? tok(cs.borderTopColor) : undefined,
-        pad: cs.padding !== '0px' ? cs.padding : undefined, gap: cs.columnGap !== 'normal' ? cs.columnGap : undefined });
-    });
-    out.drafts[d.id] = { size: [f(base.width), f(base.height)], parts: list };
-  });
-  copy(JSON.stringify(out, null, 1), 'layout spec copied: paste it to the agent with the draft name');
-};
-build(); apply();
-</script>
+<main id="stage"></main>
+<script src="kit.js"></script>
+<!-- one file per draft; add yours here -->
+<script src="drafts/key-guide.js"></script>
+<script src="drafts/search-field.js"></script>
+<script src="drafts/playbar.js"></script>
+<script src="drafts/item-list.js"></script>
+<script src="drafts/pair-list.js"></script>
+<script src="drafts/item-grid.js"></script>
+<script src="drafts/cover-page.js"></script>
+<script src="drafts/split-layout.js"></script>
+<script src="drafts/detail-pane.js"></script>
+<script>start();</script>

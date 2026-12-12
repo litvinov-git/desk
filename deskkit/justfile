@@ -19,3 +19,9 @@ shot name out scale="1.0" size="900x500":
 # Draft elements in the browser (deskkit/mockup), then port them to egui. Opens the page; no server, no build.
 mockup:
     xdg-open mockup/index.html
+
+# Mockup vs the real egui specimen: egui on top, the draft in the middle, the difference below, as one PNG.
+# just deskkit::compare "item list" /abs/out.png   (needs `just deskkit::gallery` or `shot` built once, and Chrome)
+compare name out size="900x420":
+    {{cargo}} build --release -j 3 -p gallery
+    python3 -I -W ignore mockup/compare.py "{{name}}" "{{out}}" "{{size}}"
