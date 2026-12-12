@@ -68,7 +68,8 @@ The hub (`hub/` in the repository) is an ordinary layer-shell client on `Layer::
 knows its namespace (`Config::hub`, in `config.rs`). `wm/hub.rs` holds the behaviour:
 
 - With `Hub::under_windows` off (the default) the hub is neither drawn nor hit while its monitor shows a window
-  (`State::leaves_out`), so gaps and translucent windows show the plain background. It stays mapped and keeps drawing.
+  (`State::leaves_out`), so gaps and translucent windows show the plain background. It stays mapped, but gets no frame callbacks then, so it stops
+  drawing and reading the machine.
 - `State::hub_monitor` is the monitor whose windows are hidden. `State::visible(monitor)` returns nothing for it, which
   is all that drawing, hit testing and directional focus need: the windows are neither drawn nor hit, only the layers.
 - `Action::ToggleHub` (Super tapped alone, `Config::super_tap`; also Super+Space) shows the hub on the focused monitor

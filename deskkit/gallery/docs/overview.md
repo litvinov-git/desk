@@ -21,14 +21,19 @@ It uses `file::install_watched`, so editing `~/.config/desk/theme.toml` restyles
 at 320, 560 and 900 pt side by side.
 
 ## Specimens (`specimens.rs`)
-`ALL`, named for the component, not for the player: **item grid** (search, sort, highlight, Enter, tiles that fill the width;
-here albums with generated covers, an app launcher's icons would be the same code), **cover page** (a picture and a list with a
-heading), **split layout** (side panel and grid as the player lays them out), **detail pane**, **item list**, **playbar** (a fake player:
-play, seek, next, previous), **key guide** (a choice, actions, many entries that wrap: all one component), **pair list**
-(details and keybinds: one component), **search field**, and the hub: **clock**, **system stats** and **hub**, its whole page (clock, search or sort, app tiles, stats; `deskkit::hub`), and **capture overlay** (the screenshot tool choosing a
-region over a stand-in picture; `deskkit::capture`). Specimens with a list or a grid have `keys` (`Keys { prompt,
-sort }`) so the window can route the keys to them; they use the same code as the player's pages (`items`, `Prompt`, `grid`,
-`page`, `numbered_row`). Fake data and generated covers are in `fake.rs`.
+`ALL` holds every component, and every screen and state the apps have, named for what is shown, not for the app:
+- lists and pages: **item grid** (search, sort, highlight, Enter; albums with generated covers), **item list**, **cover
+  page**, **split layout**, **playbar** (a fake player: play, seek, next, previous);
+- detail pane: **detail pane**, **detail empty** (nothing to add to), **detail name** (naming a playlist);
+- pieces: **key guide** (a choice, actions, entries that wrap), **pair list** (details and keybinds), **search field**,
+  **password field**, **pictures**, **battery**, **notes** (nothing to show, an error);
+- the hub: **clock**, **system stats** (its machine panel), **hub** (the whole page), **hub keys**;
+- full screens: **grant prompt**, **grant failed**, **lock screen**, **lock failed**, **capture overlay** (a region),
+  **capture start**, **capture window**.
+
+A new component or state in an app gets a specimen here, drawn by the same code (the rules in the `deskkit` skill). A
+test draws every specimen at a small, a wide and a tall size. Specimens with a list or a grid have `keys` (`Keys {
+prompt, sort }`) so the window can route the keys to them. Fake data and generated covers are in `fake.rs`.
 
 ## Other files
 - **`tweak.rs`**: colour pickers and sliders for the palette, radius and metrics, applied as they move; Save writes the
@@ -36,4 +41,4 @@ sort }`) so the window can route the keys to them; they use the same code as the
 - **`shot.rs`**: `egui_kittest` with its wgpu renderer renders a specimen (or `window`) at a given size and
   pixels-per-point to a PNG (the fractional scales are where text sharpness differs). It renders through wgpu, not glow like
   the apps, so the pixels may differ slightly from a real window.
-- Tests (`main.rs`): the focus keys, the single view, the panes and the sidebar's search and sort, driven by key events.
+- Tests (`specimens.rs`: every specimen draws; `main.rs`): the focus keys, the single view, the panes and the sidebar's search and sort, driven by key events.

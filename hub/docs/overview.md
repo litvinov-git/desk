@@ -28,9 +28,9 @@ EGL. Source in `hub/src/`:
   apps. The compositor brings the windows back when the new window appears. `Exec` runs through `sh -c '{ ... ; } &'` so the hub never collects zombies.
   `Terminal=true` apps run with `$TERMINAL -e` (xterm if unset).
 - The clock is looked at once a second and redraws on the minute. The machine is read every 2 s, and only when a frame
-  callback comes: the hub asks for one when a reading is due, so nothing is read while the compositor does not draw it.
-  The compositor today sends callbacks to the hub while windows cover it too (`render/frames.rs`); only a locked screen
-  stops the readings. The graphs hold the last 60 readings and have no gap marks.
+  callback comes: the hub asks for one when a reading is due, so nothing is read while the compositor does not draw it
+  (the screen is locked, or windows cover the hub: `render/frames.rs`). The graphs hold the last 60 readings and have
+  no gap marks.
 - The pointer highlights the tile it moves over, scrolls the grid with the wheel or a touchpad and shows the hand over a
   tile. Where it rests when it arrives (the windows were hidden under it) does not take the highlight.
 - Icons are loaded when a tile is first drawn and cached as textures per icon name, rendered for the sharpest output's

@@ -1,7 +1,7 @@
 # IPC between the compositor and its tools
 
 The plan is a desktop made of small separate binaries (launcher, audio,
-Bluetooth, network, file picker, the lock screen, `compositorctl`) that talk to
+Bluetooth, network, file picker, the lock screen, `cctl`) that talk to
 the compositor, which is the one authority on session state. Tools never talk to
 each other.
 
@@ -67,7 +67,7 @@ screen, injecting keys or pointer input, changing the configuration. `run` takes
 named actions only (workspaces by name), never `Spawn` or `Custom`. Tools start
 apps themselves. Adding any of these is an explicit decision.
 
-## Security design (agreed, not built)
+## Security design
 
 The trust boundary is the user's uid. Nothing local stops a hostile process of
 the same user outright; the goal is to keep out other users and sandboxes, to
@@ -75,8 +75,7 @@ make the worst a same-user process can do harmless, and to stop impersonation of
 the desktop's own tools. niri and Hyprland both treat their socket as fully
 trusted and leave sandboxing to the user.
 
-Two tiers of connection (the first is built; the second was redesigned, see
-`docs/control.md`):
+Two tiers of connection (both built; the second as redesigned in `docs/control.md`):
 
 1. **The socket**, `$XDG_RUNTIME_DIR/compositor-$WAYLAND_DISPLAY.sock` (named
    after the Wayland socket so the nested `--winit` instance never replaces the

@@ -1,4 +1,4 @@
-# Status, as of 2026-12-11
+# Status, as of 2026-12-12
 
 ## History
 
@@ -47,6 +47,9 @@ The lock screen:
     packaged (`cctl` is in the compositor package); the first real login with
     them is still to come.
 
+18. Pointer control under the `input` scope (`cctl pointer`, `click`, `scroll`, `drag`), and no frame callbacks to a
+    hub under windows. Tested in a nested compositor only.
+
 ## Decisions from the start
 
 - Workspaces are global; picking one shown on another monitor swaps them.
@@ -93,6 +96,7 @@ decision 7). Tested nested: `tests/ipc_prompt.py` with a stand-in helper, and th
 - The grant prompt on the real session with the real password (needs the compositor package installed and a new login).
 - Unlocking with the real password had not been reported back (now with `desk-lock`, which must be installed or the screen cannot be locked).
 - The lock screen with several monitors, and with fractional scale.
+- Pointer control: stopping a drag on physical input, a lock or a prompt; several monitors; the real session.
 - The hub, the screenshot tool (its overlay above all) and the new binds on the real session; the hub's keyboard focus on an empty workspace, multi-monitor and hotplug.
 - Screen sharing from a real browser or call; battery cost of 30 fps repeats.
 
@@ -102,8 +106,7 @@ decision 7). Tested nested: `tests/ipc_prompt.py` with a stand-in helper, and th
   audio, Bluetooth, network, file picker, lock client) over IPC. Build order and
   security design in `docs/ipc.md`. Open: the grant
   indicator and revoke key, a real `screenshot` command in the compositor
-  (`cctl screenshot` only checks the `capture` scope, then runs `desk-screenshot`), pointer
-  input (`docs/control.md`), growing the hub from its first draft (settings
+  (`cctl screenshot` only checks the `capture` scope, then runs `desk-screenshot`), growing the hub from its first draft (settings
   are flags and environment variables; startup grants exist, with an empty
   `Config::tools`), true toplevel capture for window screenshots.
 - **Open question: who restarts the hub.** Today the compositor autostarts `hub-session`

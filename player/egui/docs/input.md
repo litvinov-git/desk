@@ -8,8 +8,8 @@ focused.
 - `input(ui, env, two_pages)`: notes whether a space was typed (`spaced`) and gives every event to `on_event`; then the
   events that are ours are removed from egui's input (plain arrows, except while naming a playlist; every key but Esc
   while the keybinds or the options are open without a text field) so widgets behind do not react.
-- `pointed(ui)`: the pointer did something this frame and `mouse_focus` is on (goes into `Env`).
-- `focus_under_pointer`: focuses the page the pointer moves over, by `App::regions` (the pages' rectangles, recorded when the split view is drawn); nothing while a search is being typed.
+- `pointed(ui)`: the pointer did something this frame (`deskkit::focus::pointed`) and `mouse_focus` is on (goes into `Env`).
+- `focus_under_pointer`: focuses the page the pointer moves over (`deskkit::focus::follow_pointer`), by `App::regions` (the pages' rectangles, recorded when the split view is drawn); nothing while a search is being typed.
 - `move_focus` (the Shift + motion binds): in the split view the page that lies that way (`Regions::towards`; nothing if none does), in the single view the other page.
 - `playback` (next, previous, seek, Space), `movement` (what counts as a move).
 

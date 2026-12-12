@@ -33,7 +33,7 @@ laptop panel off while an external monitor is connected:
 ## Access for tools
 
 Tools talk to the compositor over a socket (`docs/ipc.md`), with `cctl` as the client. Queries and layout commands are
-open to every process of the user. Seeing windows, keys, window control, starting programs and `cctl screenshot` need a
+open to every process of the user. Seeing windows, keys and the pointer, window control, starting programs and `cctl screenshot` need a
 grant, which you allow by typing your password:
 
     cctl allow control: claude     # runs the command with the grant

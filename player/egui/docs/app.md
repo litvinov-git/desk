@@ -21,7 +21,7 @@ It implements `eframe::App`. What the keyboard and the pointer do is in
 2. Snapshot of the player (`Backend::shared`): albums, queue, status, error, stored playlists. Build the `Env`.
 3. Without a song there is only the album grid, so the focus is Albums.
 4. `input` (`input.md`): routes this frame's key events, before anything is drawn.
-5. The playbar (bottom panel, no margin, no separator: its progress line is its top edge).
+5. The playbar (`deskkit::playbar::panel`: the bottom panel, its progress line its top edge).
 6. `pages`: lays out the page(s) or the pane and returns what a click on an option chose.
 7. Carry out a chosen option (`run_option`); if a page answered an options request, open the options pane.
 

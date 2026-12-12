@@ -34,7 +34,8 @@ session) or log in again.
 
 ## Visual design
 
-Kept from the old lock screen: the time (136 pt), the date, a 400 px password field with dots, the keyboard layout name
+The picture is `deskkit::lock` (`deskkit/ui/docs/lock.md`; gallery specimens `lock screen`, `lock failed`); this
+program fills in what it shows. Kept from the old lock screen: the time (136 pt), the date, a 400 px password field with dots, the keyboard layout name
 under the left edge of the field, the battery (gauge, percentage, bolt when plugged in; red at 15 % or less while
 discharging) under the right edge, `Caps Lock` between them, and the error under the field. Colours are deskkit's
 palette (`Palette::desk()`) plus a red for errors; the font is deskkit's, set up on a thread because FastFrame asks the
