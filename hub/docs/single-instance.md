@@ -6,6 +6,21 @@ tiles, moves and closes. The file manager, compositor, lock and grant prompt sta
 
 The only reason to do this is memory, so it is gated on a measurement (phase 1).
 
+## Result of the experiment (2026-12-12): no-go
+
+The one-window experiment (phase 1) saved about 39 MiB, under the 80 MiB threshold, so the rest of this plan is not to be
+built unless something changes. Headless sway, 1920x1080, i915, the grid scrolled to its end, three runs each:
+
+| | RAM | Graphics | Total (MiB) |
+|---|---|---|---|
+| A: hub and `mpdgrid` | ~137 | ~137 | 271–281 |
+| B: hub with the player's window | ~90 | ~146 | 231–242 |
+| C: B after closing the window | ~76 | ~135 | 209–214 |
+| Plain hub | ~65 | ~55 | ~119 |
+
+Only RAM was saved; graphics memory did not shrink. Closing the window gave little of it back within 6 s. The second
+context loaded its own fonts. The experiment is kept as `target/experiment/one-window.patch` (not in git).
+
 ## Starting point
 
 One snapshot, 2026-12-12, i915: PSS plus GPU buffers from `/proc/<pid>/fdinfo`.
