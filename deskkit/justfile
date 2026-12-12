@@ -15,3 +15,7 @@ gallery:
 # One gallery specimen as a PNG, headless: just deskkit::shot "details list" /abs/out.png [scale] [WxH]
 shot name out scale="1.0" size="900x500":
     {{cargo}} run --release -j 3 -p gallery -- --shot "{{name}}" "{{out}}" --scale {{scale}} --size {{size}}
+
+# Draft elements in the browser (deskkit/mockup), then port them to egui. Opens the page; no server, no build.
+mockup:
+    xdg-open mockup/index.html

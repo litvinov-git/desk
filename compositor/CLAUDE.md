@@ -44,7 +44,7 @@ Formatting here keeps rustfmt defaults (`rustfmt.toml` in this directory); the r
 
 ### Care
 
-- `just compositor::install` builds `pkg/PKGBUILD` from the repository root (it builds the checkout, no download).
+- `just compositor::pkg` builds `pkg/PKGBUILD` (it builds the checkout, no download); `just compositor::install` installs it.
 - The installed binary is the user's login session. Never install, or run
   `sudo`, for them; give them the command.
 - Never leave test code (the script hook, a stand-in PAM rule, forced battery

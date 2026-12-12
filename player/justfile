@@ -15,3 +15,11 @@ docs:
 # The release build of the egui app: ../target/release/mpdgrid.
 build:
     {{cargo}} build --release -j 3 -p mpdgrid
+
+# Build the package as you (no sudo), into pkg/.
+pkg:
+    cd pkg && rm -f mpdgrid-*.pkg.tar.zst && makepkg -f
+
+# Build the package, then install it (asks for sudo for pacman only).
+install: pkg
+    sudo pacman -U pkg/mpdgrid-*.pkg.tar.zst

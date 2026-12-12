@@ -4,3 +4,6 @@
 /compositor/pkg/src/
 /compositor/pkg/pkg/
 /compositor/pkg/*.pkg.tar.*
+/player/pkg/src/
+/player/pkg/pkg/
+/player/pkg/*.pkg.tar.*

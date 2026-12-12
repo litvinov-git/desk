@@ -11,3 +11,9 @@ check:
     {{cargo}} clippy --workspace --all-targets --release -j 3 -- -D warnings
     {{cargo}} test --workspace --release -j 3
     RUSTDOCFLAGS="-D warnings" {{cargo}} doc --workspace --release --no-deps --document-private-items -j 3
+
+# Build every app's package as you, then install them all with one sudo pacman call.
+install:
+    just compositor::pkg
+    just player::pkg
+    sudo pacman -U compositor/pkg/compositor-*.pkg.tar.zst player/pkg/mpdgrid-*.pkg.tar.zst

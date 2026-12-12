@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=mpdgrid
+GenericName=Music Player
+Comment=Album-focused MPD frontend
+Exec=mpdgrid
+Icon=multimedia-audio-player
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=mpdgrid

@@ -1,0 +1,31 @@
+# Local package: builds the checkout this file lives in (no download), so
+# `just player::install` is the whole update. The checkout is the desk repository root.
+pkgname=mpdgrid
+pkgver=0.1.0.r88.g9105b07
+pkgrel=1
+pkgdesc='Album-focused MPD frontend (egui)'
+arch=(x86_64)
+url='https://github.com/litvinov-git/mpdgrid'
+license=(unknown)
+depends=(libxkbcommon mesa wayland)
+makedepends=(cargo git)
+options=(!lto !debug)
+
+pkgver() {
+    local root="$startdir/../.."
+    printf '0.1.0.r%s.g%s' \
+        "$(git -C "$root" rev-list --count HEAD)" \
+        "$(git -C "$root" rev-parse --short HEAD)"
+}
+
+build() {
+    cd "$startdir/../.."
+    cargo build --release --locked -p mpdgrid
+}
+
+package() {
+    local root="$startdir/../.."
+    install -Dm755 "$root/target/release/mpdgrid" "$pkgdir/usr/bin/mpdgrid"
+    install -Dm644 "$root/player/resources/mpdgrid.desktop" \
+        "$pkgdir/usr/share/applications/mpdgrid.desktop"
+}

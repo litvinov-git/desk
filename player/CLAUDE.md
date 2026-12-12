@@ -28,8 +28,7 @@ cargo fmt --all                # root rustfmt.toml: 120 columns, compact style
 ```
 - Needs Rust 1.98+ (FastFrame). FastFrame is not on crates.io: git dependencies pinned to tag `v0.20.0`
   (`fastframe-ui`, `-fonts`, `-dirs`, `-scroll`, `-text`, `-now-playing`).
-- `~/.local/bin/mpdgrid` is a symlink to the release binary (it must point at `~/desk/target/release/mpdgrid`, the monorepo's target dir) and `~/.local/share/applications/mpdgrid.desktop` launches it
-  (both outside the repo). A rebuild is enough; restart the app to see it.
+- Installed as a local pacman package, like the compositor: `just player::install` (builds `pkg/PKGBUILD`, then `sudo pacman -U`; `resources/mpdgrid.desktop` is the launcher). Give the user the command, do not run it. The binary is then `/usr/bin/mpdgrid`; a plain `just player::build` is enough to try a change (`target/release/mpdgrid`).
 - Files: config `~/.config/mpdgrid/config.toml` (created on first run, commented), state `~/.local/state/mpdgrid/state.toml`
   (`ui_scale`, `view`), cover cache `~/.cache/mpdgrid/covers/`.
 - CLI: `mpdgrid [CONFIG] [--help|-h] [--version|-V]`; unknown flags are rejected.
