@@ -28,5 +28,4 @@ package() {
     install -Dm755 "$root/target/release/hub" "$pkgdir/usr/bin/hub"
     install -Dm755 "$root/hub/resources/hub-session" "$pkgdir/usr/bin/hub-session"
     install -Dm644 "$root/hub/resources/hub.desktop" "$pkgdir/usr/share/applications/hub.desktop"
-    install -Dm644 "$root/hub/resources/hub-autostart.desktop" "$pkgdir/etc/xdg/autostart/hub.desktop"
 }

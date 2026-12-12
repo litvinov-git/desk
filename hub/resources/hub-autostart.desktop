@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Hub
-Comment=Launcher, clock and system stats on the desktop background
-Exec=hub-session
-Terminal=false
-NoDisplay=true
-X-GNOME-Autostart-enabled=true
