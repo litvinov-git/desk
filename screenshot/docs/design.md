@@ -16,7 +16,8 @@
 
 There are no modes to enter for the common pictures: what is lit is the whole screen, a window or a region, and the
 pointer or a key goes to it directly. It starts on the whole screen of the focused monitor. The key guide is at the top,
-in larger text, with a light crossing it once as it opens (0.7 s; after that nothing is redrawn without input).
+in larger text, with a light passing through the text once as it opens (0.7 s; after that nothing is redrawn without
+input).
 
 | Key | Screen lit | Window lit | Region lit |
 |---|---|---|---|

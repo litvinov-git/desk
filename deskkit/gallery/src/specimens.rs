@@ -506,7 +506,7 @@ fn capture_overlay(ui: &mut Ui, _: &mut State, _: &Ctx) {
     capture::draw(ui, area, Some(lit), &entries, &palette, capture::Bar { avoid: true, shimmer: None });
 }
 
-/// The overlay as it opens: the whole screen lit, the light half way across the bar.
+/// The overlay as it opens: the whole screen lit, the light half way through the guide's text.
 fn capture_start(ui: &mut Ui, _: &mut State, _: &Ctx) {
     let palette = deskkit::theme::Palette::desk();
     let area = ui.max_rect();

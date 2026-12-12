@@ -1,7 +1,9 @@
 //! The screenshot overlay's look: the frozen picture dimmed except what would be taken, a one point frame around that,
 //! and a bar with the key guide, at the top. Used by `desk-screenshot` (drawn on the CPU) and the gallery.
 
-use egui::{Color32, FontId, Painter, Rect, TextStyle, Ui, UiBuilder, pos2, vec2};
+use std::sync::Arc;
+
+use egui::{Color32, FontId, Painter, Rect, Shape, TextStyle, Ui, UiBuilder, layers::ShapeIdx, pos2, vec2};
 
 use crate::{
     keys::{Bind, Keymap},
@@ -15,10 +17,10 @@ const DIM: u8 = 153;
 const BAR_PAD: f32 = 10.0;
 /// The guide's text size, larger than the body's: it is read once, over a picture.
 const TEXT: f32 = 17.0;
-/// How long the light crossing the bar as it appears takes, in seconds.
+/// How long the light crossing the guide's text as it appears takes, in seconds.
 pub const SHIMMER: f32 = 0.7;
-/// The light's width, its strips, and the alpha of the middle one.
-const LIGHT: (f32, usize, u8) = (240.0, 30, 40);
+/// Half the light's width.
+const LIGHT: f32 = 90.0;
 
 /// What the overlay is choosing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -157,7 +159,7 @@ pub struct Bar {
     /// Move to the bottom if `lit` reaches under the bar at the top and not under one at the bottom: for a region being
     /// adjusted, whose edges must be seen. Otherwise the bar stays at the top, however what is lit changes.
     pub avoid: bool,
-    /// How far the light has crossed the bar, 0 to 1; `None` once it has.
+    /// How far the light has crossed the guide's text, 0 to 1; `None` once it has.
     pub shimmer: Option<f32>,
 }
 
@@ -181,29 +183,59 @@ pub fn draw(ui: &mut Ui, screen: Rect, lit: Option<Rect>, entries: &[Entry], pal
     let covered = |at: Rect| lit.is_some_and(|lit| lit.intersects(at));
     let at = if bar.avoid && covered(top) && !covered(bottom) { bottom } else { top };
     ui.painter().rect_filled(at, 0.0, palette.panel);
-    if let Some(progress) = bar.shimmer {
-        light(ui.painter(), at, progress, palette);
-    }
     let place = at.shrink2(vec2(f32::from(crate::layout::MARGIN), BAR_PAD));
     let mut child = ui.new_child(UiBuilder::new().max_rect(place));
     large(&mut child);
+    let first = child.painter().add(Shape::Noop);
     let clicked = widgets::guide(&mut child, entries, false);
+    if let Some(progress) = bar.shimmer {
+        light(&child, first, progress, palette);
+    }
     Drawn { bar: at, clicked }
 }
 
-/// A soft upright band of light on its way from the left of `bar` to the right, made of flat strips.
-fn light(painter: &Painter, bar: Rect, progress: f32, palette: &Palette) {
-    let (width, strips, peak) = LIGHT;
-    let left = bar.left() - width + (bar.width() + width) * progress.clamp(0.0, 1.0);
-    let strip = width / strips as f32;
-    let [r, g, b, _] = palette.text.to_array();
-    for i in 0..strips {
-        let from_middle = ((i as f32 + 0.5) / strips as f32 - 0.5).abs() * 2.0;
-        let alpha = (f32::from(peak) * (1.0 - from_middle)).round() as u8;
-        let x = (left + strip * i as f32).round();
-        let part = Rect::from_min_max(pos2(x, bar.top()), pos2((x + strip).round(), bar.bottom())).intersect(bar);
-        if part.is_positive() {
-            painter.rect_filled(part, 0.0, Color32::from_rgba_unmultiplied(r, g, b, alpha));
+/// A light on its way through the text painted in `ui`'s layer since `first`, from left of it to right of it: the glyphs
+/// it has not reached are dim, those under it bright, those it has passed as they were. Only glyphs and underlines
+/// change, so nothing else is repainted differently.
+fn light(ui: &Ui, first: ShapeIdx, progress: f32, palette: &Palette) {
+    let end = ui.painter().add(Shape::Noop);
+    let layer = ui.layer_id();
+    ui.ctx().graphics_mut(|graphics| {
+        let list = graphics.entry(layer);
+        let (mut left, mut right) = (f32::INFINITY, f32::NEG_INFINITY);
+        for i in first.0..end.0 {
+            list.mutate_shape(ShapeIdx(i), |clipped| {
+                if let Shape::Text(text) = &clipped.shape {
+                    let bounds = text.galley.mesh_bounds;
+                    left = left.min(text.pos.x + bounds.left());
+                    right = right.max(text.pos.x + bounds.right());
+                }
+            });
         }
+        let middle = left - LIGHT + (right - left + 2.0 * LIGHT) * progress.clamp(0.0, 1.0);
+        for i in first.0..end.0 {
+            list.mutate_shape(ShapeIdx(i), |clipped| {
+                let Shape::Text(text) = &mut clipped.shape else { return };
+                for placed in &mut Arc::make_mut(&mut text.galley).rows {
+                    let x = text.pos.x + placed.pos.x;
+                    for vertex in &mut Arc::make_mut(&mut placed.row).visuals.mesh.vertices {
+                        let from_middle = (x + vertex.pos.x - middle) / LIGHT;
+                        vertex.color = lit_color(vertex.color, from_middle, palette);
+                    }
+                }
+            });
+        }
+    });
+}
+
+/// A text colour `from_middle` of the light's half widths away from it: behind it below -1, ahead of it above 1.
+fn lit_color(color: Color32, from_middle: f32, palette: &Palette) -> Color32 {
+    if from_middle <= -1.0 {
+        return color;
     }
+    // The soft edges of an underline are partly transparent, and stay so.
+    let faded = |to: Color32| to.gamma_multiply_u8(color.a());
+    let near = (1.0 - from_middle.abs()).max(0.0);
+    let base = if from_middle > 0.0 { faded(palette.secondary) } else { color };
+    base.lerp_to_gamma(faded(palette.accent_hover), near)
 }

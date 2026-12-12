@@ -128,7 +128,7 @@ struct Overlay {
     /// The left button went down on the bar.
     on_bar: bool,
     started: Instant,
-    /// The light is still crossing the guide's bar, which began at `lit_up` (the first draw).
+    /// The light is still crossing the guide's text, which began at `lit_up` (the first draw).
     shimmering: bool,
     lit_up: Option<Instant>,
     outcome: Outcome,
