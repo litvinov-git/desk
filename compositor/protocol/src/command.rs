@@ -39,6 +39,10 @@ pub enum Command {
     Workspaces,
     /// The focused window, or `null`.
     Focused,
+    /// Where the windows that are shown are, as a list of [`crate::WindowArea`]:
+    /// rectangles only, for choosing one on the screen. Which program or title
+    /// each is stays with `windows`.
+    WindowAreas,
     Locked,
     Run {
         action: Action,
@@ -127,11 +131,12 @@ pub enum Command {
 
 impl Command {
     /// Every `cmd` value, to tell an unknown command from bad arguments.
-    pub(crate) const NAMES: [&str; 21] = [
+    pub(crate) const NAMES: [&str; 22] = [
         "hello",
         "monitors",
         "workspaces",
         "focused",
+        "window-areas",
         "locked",
         "run",
         "lock",

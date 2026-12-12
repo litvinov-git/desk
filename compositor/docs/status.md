@@ -37,7 +37,9 @@ The lock screen:
 15. The lock screen became its own program, `desk-lock` (`lock/`); the compositor
     keeps ext-session-lock and starts it (`lock_command`). Bind `Super+Ctrl+Escape`.
 16. The screenshot tool `desk-screenshot` (`screenshot/`), binds `Print`,
-    `Shift+Print`, `Ctrl+Print`; `cctl screenshot` runs it.
+    `Shift+Print`, `Ctrl+Print`; `cctl screenshot` runs it. `Print` opens a
+    keyboard driven overlay (screen, window, region); its window choice uses the
+    `window-areas` IPC command.
 17. The hub (`hub/`, first draft): a background layer-shell surface per output,
     started by `hub-session` from `Config::autostart`; a Super tap or Super+Space
     hides the windows of the monitor and focuses it (`wm/hub.rs`).
@@ -90,7 +92,7 @@ decision 7). Tested nested: `tests/ipc_prompt.py` with a stand-in helper, and th
 - The grant prompt on the real session with the real password (needs the compositor package installed and a new login).
 - Unlocking with the real password had not been reported back (now with `desk-lock`, which must be installed or the screen cannot be locked).
 - The lock screen with several monitors, and with fractional scale.
-- The hub, the screenshot tool (region dragging above all) and the new binds on the real session; the hub's keyboard focus on an empty workspace, multi-monitor and hotplug.
+- The hub, the screenshot tool (its overlay above all) and the new binds on the real session; the hub's keyboard focus on an empty workspace, multi-monitor and hotplug.
 - Screen sharing from a real browser or call; battery cost of 30 fps repeats.
 
 ## Open items

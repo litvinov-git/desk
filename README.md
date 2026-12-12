@@ -10,7 +10,7 @@ not depend on a particular system. One repository and one Cargo workspace; each 
 | `hub/` | `hub`: the launcher daemon on a background layer surface (app search with icons, clock, CPU, RAM and battery). First draft. |
 | `authkit/` | The typed password and its PAM check, shared by the lock screen and the grant prompt. |
 | `lock/` | `desk-lock`: the lock screen, an ext-session-lock client with PAM unlocking. |
-| `screenshot/` | `desk-screenshot`: region, screen and window screenshots to a file and the clipboard. |
+| `screenshot/` | `desk-screenshot`: screen, window and region screenshots, chosen on a keyboard-driven overlay, to a file and the clipboard. |
 | `deskkit/` | The shared UI kit (theme, keybinds, focus, lists, grids, widgets) in `ui/`, a widget `gallery/` with headless screenshots, and `mockup/`, the browser drafting kit that mirrors the gallery. |
 
 Planned: the hub grown out of its first draft, the grants' indicator and revoke key, a bundled font for the password prompt (the desktop's fonts can be changed by any process of the user, which could make its text mislead), a notification daemon with popups and a notification center, sound and network panels, a file manager. Each becomes a new top-level directory, or goes beside the project it belongs to.

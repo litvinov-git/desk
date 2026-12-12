@@ -45,13 +45,26 @@ fn hint(key: &str, name: &str, current: bool, color: Color32, size: f32) -> Layo
     job
 }
 
-/// A key guide: the entries on a centred line, wrapping where the width ends. In a `choice` (the sorts) all but the
-/// current entries are dimmed. Returns the entry that was clicked.
-pub fn guide(ui: &mut Ui, entries: &[Entry], choice: bool) -> Option<usize> {
-    let (line_h, gap) = {
-        let m = metrics(ui.ctx());
-        (m.line_h, m.gap)
-    };
+/// A guide laid out for a width: each entry's text, the columns' widths (their count is the entries on a line) and the
+/// gap between them.
+struct Layouted {
+    jobs: Vec<LayoutJob>,
+    columns: Vec<f32>,
+    gap: f32,
+}
+
+impl Layouted {
+    fn width(columns: &[f32], gap: f32) -> f32 {
+        columns.iter().sum::<f32>() + gap * columns.len().saturating_sub(1) as f32
+    }
+
+    fn lines(&self) -> usize {
+        self.jobs.len().div_ceil(self.columns.len().max(1))
+    }
+}
+
+fn lay_out(ui: &Ui, entries: &[Entry], choice: bool) -> Layouted {
+    let gap = metrics(ui.ctx()).gap;
     let avail = ui.available_width();
     let (full, dim) = (ui.visuals().text_color(), ui.visuals().weak_text_color());
     let size = TextStyle::Body.resolve(ui.style()).size;
@@ -67,13 +80,27 @@ pub fn guide(ui: &mut Ui, entries: &[Entry], choice: bool) -> Option<usize> {
         let per_line = count.div_ceil(lines.max(1));
         (0..per_line).map(|c| widths.iter().skip(c).step_by(per_line).copied().fold(0.0, f32::max)).collect()
     };
-    let total = |columns: &[f32]| columns.iter().sum::<f32>() + gap * columns.len().saturating_sub(1) as f32;
-    let lines = (1..count).find(|&lines| total(&columns(lines)) <= avail).unwrap_or(count);
-    let columns = columns(lines.max(1));
+    let lines = (1..count).find(|&lines| Layouted::width(&columns(lines), gap) <= avail).unwrap_or(count);
+    Layouted { columns: columns(lines.max(1)), jobs, gap }
+}
+
+/// The height `guide` will take in this `ui`, for whoever has to make room for it first.
+pub fn guide_height(ui: &Ui, entries: &[Entry]) -> f32 {
+    let lines = lay_out(ui, entries, false).lines();
+    lines as f32 * metrics(ui.ctx()).line_h + lines.saturating_sub(1) as f32 * ui.spacing().item_spacing.y
+}
+
+/// A key guide: the entries on a centred line, wrapping where the width ends. In a `choice` (the sorts) all but the
+/// current entries are dimmed. Returns the entry that was clicked.
+pub fn guide(ui: &mut Ui, entries: &[Entry], choice: bool) -> Option<usize> {
+    let line_h = metrics(ui.ctx()).line_h;
+    let avail = ui.available_width();
+    let Layouted { jobs, columns, gap } = lay_out(ui, entries, choice);
+    let count = entries.len();
     let mut chosen = None;
     for first in (0..count).step_by(columns.len().max(1)) {
         let (row, _) = ui.allocate_exact_size(vec2(avail, line_h), Sense::hover());
-        let mut x = row.center().x - total(&columns) / 2.0;
+        let mut x = row.center().x - Layouted::width(&columns, gap) / 2.0;
         for (n, column) in (first..count).zip(&columns) {
             let rect = Rect::from_min_size(egui::pos2(x, row.top()), vec2(*column, line_h));
             x += column + gap;

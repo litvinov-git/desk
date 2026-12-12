@@ -91,9 +91,10 @@ pub const CONFIG: Config = Config {
         bind(SUPER, key::KEY_g, Spawn(CONFIG_MENU)),
         bind(SUPER, key::KEY_Escape, Spawn("makoctl dismiss -a")),
         bind(SUPER_CTRL, key::KEY_q, Spawn("hyprpicker -a")),
-        // The lock screen is `lock/`; the screenshot tool is `screenshot/`. Region, whole screen, active window.
+        // The lock screen is `lock/`; the screenshot tool is `screenshot/`. Its overlay (screen, window or region,
+        // picked there), and straight to the whole screen or the active window.
         bind(SUPER_CTRL, key::KEY_Escape, Lock),
-        bind(NONE, key::KEY_Print, Spawn("desk-screenshot region")),
+        bind(NONE, key::KEY_Print, Spawn("desk-screenshot")),
         bind(SHIFT, key::KEY_Print, Spawn("desk-screenshot screen")),
         bind(CTRL, key::KEY_Print, Spawn("desk-screenshot window")),
         bind(SUPER_CTRL, key::KEY_Right, Custom(rotate_clockwise)),

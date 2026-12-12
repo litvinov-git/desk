@@ -53,6 +53,58 @@ pub fn drop_tab(raw: &mut egui::RawInput) {
     raw.events.retain(|e| !matches!(e, Event::Key { key: Key::Tab, .. }));
 }
 
+/// The egui key of an xkb keysym, for the screens that read Wayland themselves. `character` is what the keysym types,
+/// if anything; only a Latin one names a key.
+fn keysym_key(keysym: u32, character: Option<char>) -> Option<Key> {
+    Some(match keysym {
+        // Return and the keypad's Enter.
+        0xff0d | 0xff8d => Key::Enter,
+        0xff1b => Key::Escape,
+        0xff52 => Key::ArrowUp,
+        0xff54 => Key::ArrowDown,
+        0xff51 => Key::ArrowLeft,
+        0xff53 => Key::ArrowRight,
+        0xff50 => Key::Home,
+        0xff57 => Key::End,
+        0xff55 => Key::PageUp,
+        0xff56 => Key::PageDown,
+        0xff08 => Key::Backspace,
+        0xffff => Key::Delete,
+        0xff09 | 0xfe20 => Key::Tab,
+        0x20 => Key::Space,
+        _ => Key::from_name(&character.filter(char::is_ascii_graphic)?.to_ascii_uppercase().to_string())?,
+    })
+}
+
+/// The key at an evdev code on a US layout, for the letters and the punctuation shortcuts use. It stands in where the
+/// layout types something egui has no key for (a Cyrillic letter), as egui's own window backend does.
+fn position_key(code: u32) -> Option<Key> {
+    let (first, row) = match code {
+        16..=25 => (16, "QWERTYUIOP"),
+        30..=39 => (30, "ASDFGHJKL;"),
+        44..=53 => (44, "ZXCVBNM,./"),
+        _ => return None,
+    };
+    let at = (code - first) as usize;
+    Key::from_name(row.get(at..=at)?)
+}
+
+/// The egui event of a Wayland key, for the screens that read Wayland themselves: the keysym, what it types, the evdev
+/// code, and the modifiers held. Named by the layout's Latin character, else by the position, so that binds work on any
+/// layout. `None` for a key egui has no name for.
+pub fn key_event(
+    (keysym, character, code): (u32, Option<char>, u32),
+    pressed: bool,
+    repeat: bool,
+    mut modifiers: Modifiers,
+) -> Option<Event> {
+    // A Shift+Tab arrives as its own keysym; egui wants Tab with Shift held.
+    modifiers.shift |= keysym == 0xfe20;
+    let physical_key = position_key(code);
+    let key = keysym_key(keysym, character).or(physical_key)?;
+    Some(Event::Key { key, physical_key, pressed, repeat, modifiers })
+}
+
 /// The arrow key that points `way`.
 pub fn arrow(way: Direction) -> Key {
     match way {
@@ -136,6 +188,20 @@ mod tests {
         assert!(bind("?").pressed(&pressed(Key::Questionmark, Key::Slash, Modifiers::SHIFT)));
         assert!(bind("?").pressed(&pressed(Key::Comma, Key::Slash, Modifiers::SHIFT)));
         assert!(!bind("?").pressed(&pressed(Key::Slash, Key::Slash, Modifiers::NONE)));
+    }
+
+    #[test]
+    fn wayland_keys_follow_the_layout_and_fall_back_to_the_position() {
+        let key = |keysym, character, code| match key_event((keysym, character, code), true, false, Modifiers::NONE) {
+            Some(Event::Key { key, .. }) => Some(key),
+            _ => None,
+        };
+        assert_eq!(key(0x66, Some('f'), 33), Some(Key::F));
+        // Cyrillic: the position.
+        assert_eq!(key(0x6c1, Some('а'), 33), Some(Key::F));
+        assert_eq!(key(0x6c3, Some('ц'), 17), Some(Key::W));
+        assert_eq!(key(0xff1b, Some('\u{1b}'), 1), Some(Key::Escape));
+        assert_eq!(key(0xffe1, None, 42), None);
     }
 
     #[test]

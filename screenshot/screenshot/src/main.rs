@@ -4,6 +4,7 @@
 mod app;
 mod image;
 mod ipc;
+mod select;
 
 use std::{
     ffi::CStr,
@@ -11,13 +12,20 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
+    thread,
 };
 
+use deskkit::{
+    capture,
+    theme::{self, Theme},
+};
+use smithay_client_toolkit::reexports::calloop::EventLoop;
 use wayland_client::{Connection, globals::registry_queue_init};
 
 use self::{
-    app::{App, Shot},
+    app::{App, Shot, Start},
     image::{Image, Rect},
+    select::Window,
 };
 
 type Error = Box<dyn std::error::Error>;
@@ -25,7 +33,9 @@ type Error = Box<dyn std::error::Error>;
 const USAGE: &str = "usage: desk-screenshot [region|screen|window] [--all] [--dir DIR] [--file PATH] [--no-save] \
                      [--no-copy] [--no-notify]
 
-  region   drag a rectangle on a frozen picture of the screen (the default); Escape or the right button cancels
+  (none)   an overlay on a frozen picture of the screen, with a key guide: Enter takes the screen, w chooses a
+           window, r (or dragging) a region; Space or Enter takes it, Escape or the right button steps back
+  region   the same overlay, starting with a region
   screen   the monitor that has the focus; with --all, every monitor side by side
   window   the focused window
   --dir    where the PNG goes (default ~/Pictures/Screenshots, named by date and time)
@@ -34,6 +44,8 @@ const USAGE: &str = "usage: desk-screenshot [region|screen|window] [--all] [--di
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Mode {
+    /// The overlay, choosing there.
+    Pick,
     Region,
     Screen,
     Window,
@@ -51,7 +63,7 @@ struct Options {
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut options =
-        Options { mode: Mode::Region, all: false, dir: None, file: None, save: true, copy: true, notify: true };
+        Options { mode: Mode::Pick, all: false, dir: None, file: None, save: true, copy: true, notify: true };
     let mut args = args;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -100,23 +112,40 @@ fn main() -> ExitCode {
 fn run(options: &Options) -> Result<Option<String>, Error> {
     let conn = Connection::connect_to_env()?;
     let (globals, mut queue) = registry_queue_init(&conn)?;
-    let mut app = App::new(&globals, &queue.handle())?;
+    let event_loop: EventLoop<App> = EventLoop::try_new()?;
+    let mut app = App::new(&globals, &queue.handle(), event_loop.handle())?;
     // Output names and sizes arrive after the first round.
     queue.roundtrip(&mut app)?;
     queue.roundtrip(&mut app)?;
 
+    // The overlay's look, on the side: looking the fonts up can take a moment.
+    let look = matches!(options.mode, Mode::Pick | Mode::Region).then(|| thread::spawn(look));
     let shots = app.capture(&mut queue)?;
+    let active = || {
+        let name = ipc::active_monitor();
+        shots.iter().position(|s| Some(&s.name) == name.as_ref()).unwrap_or(0)
+    };
     let picture = match options.mode {
-        Mode::Region => match app.select_region(&mut queue, &shots)? {
-            Some((index, region)) => cut(&shots[index], region)?,
-            None => return Ok(None),
-        },
-        Mode::Screen if options.all => stitch(&shots),
-        Mode::Screen => {
-            let active = ipc::active_monitor();
-            let shot = shots.iter().find(|s| Some(&s.name) == active.as_ref()).unwrap_or(&shots[0]);
-            shot.image.clone()
+        Mode::Pick | Mode::Region => {
+            let windows = ipc::window_areas()
+                .into_iter()
+                .filter_map(|w| {
+                    let monitor = shots.iter().position(|s| s.name == w.monitor)?;
+                    let [x, y, width, height] = w.area;
+                    Some(Window { monitor, rect: Rect::new(x, y, width, height), focused: w.focused })
+                })
+                .collect();
+            let (egui, palette) = look.ok_or("no look")?.join().map_err(|_| "the look could not be set up")?;
+            let action = (options.mode == Mode::Region).then_some(capture::Action::Region);
+            let start = Start { active: active(), windows, action, egui, palette };
+            match app.choose(&conn, queue, event_loop, &shots, start)? {
+                Some((index, Some(area))) => cut(&shots[index], area)?,
+                Some((index, None)) => shots[index].image.clone(),
+                None => return Ok(None),
+            }
         }
+        Mode::Screen if options.all => stitch(&shots),
+        Mode::Screen => shots[active()].image.clone(),
         Mode::Window => {
             let (monitor, [x, y, w, h]) = ipc::focused_window().ok_or("no focused window (or no compositor socket)")?;
             let shot = shots.iter().find(|s| s.name == monitor).ok_or("the window's monitor was not captured")?;
@@ -146,6 +175,16 @@ fn run(options: &Options) -> Result<Option<String>, Error> {
         }
     }
     Ok(Some(done.join(", ")))
+}
+
+/// The desktop's theme and fonts, on a context of its own.
+fn look() -> (egui::Context, deskkit::theme::Palette) {
+    let theme = deskkit::file::default_path()
+        .and_then(|path| deskkit::file::load(&path).map_err(|err| eprintln!("theme: {err}")).ok())
+        .unwrap_or_else(Theme::desk);
+    let egui = egui::Context::default();
+    theme::install(&egui, &theme);
+    (egui, theme.palette)
 }
 
 /// A region of a monitor given in logical pixels, from the monitor's picture.
@@ -232,8 +271,9 @@ mod tests {
     }
 
     #[test]
-    fn region_is_the_default_and_nothing_to_do_is_refused() {
-        assert!(options(&[]).unwrap().mode == Mode::Region);
+    fn the_overlay_is_the_default_and_nothing_to_do_is_refused() {
+        assert!(options(&[]).unwrap().mode == Mode::Pick);
+        assert!(options(&["region"]).unwrap().mode == Mode::Region);
         assert!(options(&["screen", "--all"]).unwrap().all);
         assert!(options(&["--no-save", "--no-copy"]).is_err());
         assert!(options(&["bogus"]).is_err());

@@ -109,7 +109,8 @@ copy, without drawing it again.
 | Super+G                   | system menu                           |
 | Super+Escape              | dismiss notifications                 |
 | Super+Ctrl+Escape         | lock the screen (`desk-lock`)         |
-| Print, Shift+Print, Ctrl+Print | screenshot: region, screen, window (`desk-screenshot`) |
+| Print | screenshot overlay: choose screen, window or region (`desk-screenshot`) |
+| Shift+Print, Ctrl+Print | screenshot of the screen, of the focused window |
 | Super+Ctrl+Q              | color picker                          |
 | Super+Ctrl+Left, Right    | rotate monitor                        |
 | Super+Ctrl+M              | laptop panel off/on                   |

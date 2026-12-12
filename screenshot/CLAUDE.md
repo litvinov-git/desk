@@ -6,16 +6,18 @@ relative to this directory; shell commands run from the repository root.
 
     desk-screenshot [region|screen|window] [--all] [--dir DIR] [--file PATH] [--no-save] [--no-copy] [--no-notify]
 
+Without a mode it opens the overlay, where the screen, a window or a region is chosen by key or pointer.
 Read `docs/design.md` for how it works and what is missing.
 
 ## Layout
 
 | File | Role |
 |---|---|
-| `screenshot/src/main.rs` | arguments, the three modes, saving (default `~/Pictures/Screenshots/DATE_TIME.png`), `wl-copy`, `notify-send` |
-| `screenshot/src/app.rs` | Wayland: capture sessions of every output, the layer-shell overlay for dragging a region |
+| `screenshot/src/main.rs` | arguments, the modes, saving (default `~/Pictures/Screenshots/DATE_TIME.png`), `wl-copy`, `notify-send` |
+| `screenshot/src/app.rs` | Wayland: capture sessions of every output, the layer-shell overlays, their drawing (`deskkit::capture`) |
+| `screenshot/src/select.rs` | what is chosen and how keys and the pointer change it; no Wayland, unit tested |
 | `screenshot/src/image.rs` | pixels: cut, turn, join, scale, PNG; unit tested |
-| `screenshot/src/ipc.rs` | the compositor's socket: the active monitor, the focused window's area |
+| `screenshot/src/ipc.rs` | the compositor's socket: the active monitor, the focused window's area, all shown windows' areas |
 
 ## Checks
 

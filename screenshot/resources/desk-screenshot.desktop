@@ -2,12 +2,16 @@
 Type=Application
 Name=Screenshot
 GenericName=Screenshot tool
-Comment=Take a screenshot of a region
-Exec=desk-screenshot region
+Comment=Take a screenshot of the screen, a window or a region
+Exec=desk-screenshot
 Icon=applets-screenshooter
 Terminal=false
 Categories=Utility;
-Actions=Screen;Window;
+Actions=Region;Screen;Window;
+
+[Desktop Action Region]
+Name=Region
+Exec=desk-screenshot region
 
 [Desktop Action Screen]
 Name=Whole screen

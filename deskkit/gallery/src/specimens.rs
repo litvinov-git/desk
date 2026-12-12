@@ -5,7 +5,7 @@
 use crate::fake::{self, Album, Song};
 use deskkit::text::fmt_time;
 use deskkit::{
-    grant, grid,
+    capture, grant, grid,
     hub::{self, Stat},
     items, layout, page,
     playbar::{self, Data},
@@ -193,6 +193,7 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "system stats", show: system_stats, keys: None },
     Specimen { name: "hub", show: hub_page, keys: Some(APPS_KEYS) },
     Specimen { name: "grant prompt", show: grant_prompt, keys: None },
+    Specimen { name: "capture overlay", show: capture_overlay, keys: None },
 ];
 
 /// The grid's keys.
@@ -480,4 +481,22 @@ fn hub_page(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     if picked.is_some() {
         st.apps.close_after_play();
     }
+}
+
+/// The screenshot overlay choosing a region, over a stand-in for the frozen picture: two windows.
+fn capture_overlay(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let palette = deskkit::theme::Palette::desk();
+    let area = ui.max_rect();
+    let at = |x: f32, y: f32, w: f32, h: f32| {
+        egui::Rect::from_min_size(area.min + egui::vec2(x, y), egui::vec2(w, h)).intersect(area)
+    };
+    let painter = ui.painter().clone();
+    painter.rect_filled(area, 0.0, egui::Color32::from_rgb(0x40, 0x48, 0x58));
+    painter.rect_filled(at(20.0, 20.0, 420.0, 340.0), 0.0, egui::Color32::from_rgb(0xc9, 0xa0, 0x9a));
+    painter.rect_filled(at(460.0, 20.0, 380.0, 340.0), 0.0, egui::Color32::from_rgb(0x98, 0xc4, 0x9c));
+    let lit = at(200.0, 90.0, 440.0, 200.0);
+    capture::shade(&painter, area, Some(lit), &palette);
+    let entries = capture::entries(&Default::default(), &Default::default(), capture::Target::Region, true, false);
+    let entries: Vec<_> = entries.into_iter().map(|(entry, _)| entry).collect();
+    capture::draw(ui, area, Some(lit), &entries, &palette);
 }

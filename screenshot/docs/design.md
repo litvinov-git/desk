@@ -2,16 +2,46 @@
 
 ## Modes
 
-- `region` (default): captures every monitor, shows each one dimmed on a wlr-layer-shell overlay (layer `overlay`,
-  exclusive keyboard, anchored on all sides), and lets the user drag a rectangle with the left button; the rectangle
-  shows undimmed with a one pixel frame. The region is taken from the frozen picture, so what moves meanwhile does not
-  matter. Escape, `q` or the right button cancels (exit status 1, nothing is saved). A click without a drag does nothing.
-  A region lives on one monitor: it is clipped to the monitor the drag started on.
+- No mode (`Print`, the desktop entry): the overlay. Every monitor is captured first, then shown frozen on a
+  wlr-layer-shell overlay (layer `overlay`, exclusive keyboard, anchored on all sides), dimmed except for what would be
+  taken, with a key guide bar (`deskkit::capture`).
+- `region`: the same overlay, starting with a region (as after `r`).
 - `screen`: the monitor with the focus (the compositor's IPC `monitors`, the first monitor without it). `--all` joins
   all monitors by their logical positions, at the finest scale among them.
 - `window`: the focused window. The compositor reports its monitor and area in the IPC `focused` reply (`monitor`,
   `area`); the monitor's picture is cut to it, borders included. The picture is of the screen, so a window covered by
   another one is shown covered. Needs `COMPOSITOR_SOCKET`, which the compositor sets for what it starts.
+
+## The overlay
+
+It has three targets. It starts on the whole screen: the focused monitor.
+
+| Key | Screen | Window | Region |
+|---|---|---|---|
+| Enter, Space | take the screen | take the window | take the region |
+| `w` | choose a window | | choose a window |
+| `r` | choose a region | choose a region | |
+| `i j k l`, arrows | the monitor that way | the window that way | move by 20 |
+| Shift + those | | | resize by 20: right and down grow, left and up shrink |
+| Ctrl, with or without Shift | | | by 1 instead of 20 |
+| Esc | cancel | back to the screen | back to the screen |
+
+- Pointer: moving lights the monitor or window under it; a click takes what is lit under the pointer; dragging with the
+  left button makes a region from any target, which stays to be adjusted and confirmed; the right button is Esc; the
+  guide's entries can be clicked.
+- A region lives on one monitor and is kept inside it; it starts centred, half the monitor's size. Growing against an
+  edge extends the other side. It is remembered while stepping back.
+- A window is taken from the frozen picture: its rectangle, border included. Covered windows show what covers them. The
+  list comes from the compositor's `window-areas` (shown windows, no titles); a compositor without that command gives
+  only the focused window, and without the socket there is no window choice.
+- Binds are matched by `deskkit::input`, so they work on any keyboard layout, with exact modifiers. Only the motions
+  repeat while held. The guide is the list of keys, so there is no `?`.
+- The motion keys come from `deskkit::keys::Keymap` (the defaults), `w` and `r` from `capture::Binds`; there is no
+  config file.
+- Cancelling exits with status 1 and saves nothing.
+- Drawing is on the CPU (`deskkit::raster`): a bright and a dimmed copy of each monitor's picture, the lit rows copied
+  from the bright one, then egui's frame and guide on the lit monitor. Only monitors whose content changed are redrawn.
+  A whole buffer scale is rendered at the monitor's pixels; a fractional one at logical size.
 
 ## Output
 
@@ -25,16 +55,17 @@ so.
 
 ext-image-capture-source-v1 (output sources), ext-image-copy-capture-v1 (shared memory buffers `Xrgb8888`/`Argb8888`),
 wlr-layer-shell, wl_seat. The compositor's capture support (`compositor/compositor/src/render/capture.rs`) already
-existed for `grim` and the portal; the only compositor change for this tool is the `monitor` and `area` fields of
-`Focused` in `compositor/protocol`.
+existed for `grim` and the portal; its changes for this tool are the `monitor` and `area` fields of `Focused` and the
+`window-areas` command in `compositor/protocol`. The latter is open without a grant: rectangles only, which `focused`
+and `run` focus already let any client of the socket collect one by one.
 
-## Suggested keybinds
+## Keybinds
 
 They are in the compositor's `config.rs`:
 
 | Key | Command |
 |---|---|
-| `Print` | `desk-screenshot region` |
+| `Print` | `desk-screenshot` (the overlay) |
 | `Shift+Print` | `desk-screenshot screen` |
 | `Ctrl+Print` | `desk-screenshot window` |
 
@@ -42,10 +73,13 @@ Other possibilities: `desk-screenshot region --no-save` (clipboard only), `desk-
 
 ## Not done
 
-- Toplevel capture (ext-foreign-toplevel-list and the toplevel capture source): the window mode crops the screen, so
+- Toplevel capture (ext-foreign-toplevel-list and the toplevel capture source): windows are cropped from the screen, so
   covered or off-screen windows cannot be captured. It would need compositor work in `render/capture.rs`.
-- A region across monitors; a size readout while dragging; adjusting or moving the region after the drag; a cursor
-  shape (the default arrow is shown); annotation.
+- A region across monitors; every monitor at once from the overlay (`screen --all`); a size readout; dragging an
+  existing region or its edges; a cursor shape (the default arrow is shown); annotation.
+- Nothing stops a second overlay from being started over the first (`Print` while it is open).
+- Only `Xrgb8888` and `Argb8888` capture buffers are read; a compositor offering only other shared memory formats
+  (headless sway with its GLES renderer does) is refused.
 - Rotated monitors: the picture is turned by the frame's `transform` (counter-clockwise quarter turns) and the area is
   taken in the rotated space; this was not tried on a rotated monitor.
 - Buffer scale other than the ratio of the picture to the logical size; fractional scales are cut with rounding.

@@ -7,7 +7,8 @@ The pieces that look and behave alike wherever they appear. Use these rather tha
   `Entry = (key, name, current)`; the current entry is underlined as a whole, and in a `choice` (the sorts, not the
   options' actions) the others are dimmed. Names are body size, like the search field's text. When one line
   is not enough, the entries are shared evenly between as few lines as they fit on, as a centred grid whose entries
-  line up. Returns the clicked entry.
+  line up. Returns the clicked entry. `guide_height(ui, entries)` is the height it will take, for a bar that has to be
+  made room for first.
 - `entry(key, name, current)`: an entry with its name capitalized.
 - `rows(ui, len, size)`, `row(ui, size, lead, text, trail_w, background)`, `soft(ui)`: the one row every list is made of: a
   muted lead column, the text, and room at the right. The queue, the details and the keybinds all use it.

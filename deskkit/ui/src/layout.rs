@@ -5,7 +5,7 @@ use crate::{grid::SPARE, page::tall_cover};
 use egui::{Frame, Margin, Panel, Style, Vec2};
 
 /// The space around the pages and between the two of them, in points.
-const MARGIN: i8 = 15;
+pub(crate) const MARGIN: i8 = 15;
 
 /// The narrowest a side panel gets when it is fitted to its cover: room for the song titles.
 const MIN_SIDE_PANEL: f32 = 300.0;

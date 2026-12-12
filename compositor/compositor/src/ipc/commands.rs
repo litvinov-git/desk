@@ -3,7 +3,7 @@
 
 use protocol::{
     Action as Wire, Command, Direction as WireDirection, ErrorCode, Focused, Hello,
-    Mode as WireMode, Monitor, Reply, Request, VERSION, Workspace,
+    Mode as WireMode, Monitor, Reply, Request, VERSION, WindowArea, Workspace,
 };
 
 use super::snapshot::Snapshot;
@@ -66,6 +66,7 @@ impl State {
             Command::Monitors => Reply::ok(id, &self.ipc_monitors()),
             Command::Workspaces => Reply::ok(id, &self.ipc_workspaces()),
             Command::Focused => Reply::ok(id, &self.ipc_focused()),
+            Command::WindowAreas => Reply::ok(id, &self.ipc_window_areas()),
             Command::Locked => Reply::ok(id, &self.lock.is_locked()),
             Command::Run { action } => self.ipc_run(id, action),
             Command::Lock => {
@@ -224,6 +225,24 @@ impl State {
             monitor: placed.as_ref().map(|(name, _)| name.clone()),
             area: placed.map(|(_, area)| area),
         })
+    }
+
+    /// Every shown window's rectangle, each monitor's from bottom to top.
+    fn ipc_window_areas(&self) -> Vec<WindowArea> {
+        let focused = self.focused_window();
+        let mut areas = Vec::new();
+        for (monitor, output) in self.outputs.iter().enumerate() {
+            let origin = self.output_rect(output).loc;
+            for placed in self.visible(monitor) {
+                let (loc, size) = (placed.rect.loc - origin, placed.rect.size);
+                areas.push(WindowArea {
+                    monitor: output.name(),
+                    area: [loc.x, loc.y, size.w, size.h],
+                    focused: focused.as_ref() == Some(&placed.window),
+                });
+            }
+        }
+        areas
     }
 
     pub(super) fn ipc_snapshot(&self) -> Snapshot {

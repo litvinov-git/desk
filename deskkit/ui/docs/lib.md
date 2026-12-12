@@ -9,6 +9,7 @@
   (its tiles), `image` (a picture: texture, loaded image or blank), `page` (a picture with details), `playbar`, `hub` (the hub's clock, app tile, stats and layout), `layout` (margins and
   the side panel).
 - The machine: `system` (CPU, memory and battery readings), `battery` (its indicator).
-- Screens drawn without a GPU: `password` (the field), `grant` (the grant prompt), `raster` (egui painted on the CPU).
+- Screens drawn without a GPU: `password` (the field), `grant` (the grant prompt), `capture` (the screenshot overlay),
+  `raster` (egui painted on the CPU).
 
 The player's `mpdgrid-core` uses `keys`, `nav`, `search` and `text` directly (no re-exports). The `gallery` crate (`deskkit/gallery/docs/overview.md`) shows all of them on fake data and is navigated with the same keys. The

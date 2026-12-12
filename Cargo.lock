@@ -873,6 +873,8 @@ dependencies = [
 name = "desk-screenshot"
 version = "0.1.0"
 dependencies = [
+ "deskkit",
+ "egui",
  "libc",
  "png 0.18.1",
  "protocol",

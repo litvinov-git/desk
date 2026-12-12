@@ -23,6 +23,7 @@ fn every_command_survives_the_wire() {
         Command::Monitors,
         Command::Workspaces,
         Command::Focused,
+        Command::WindowAreas,
         Command::Locked,
         Command::Run {
             action: Action::Show("S".into()),

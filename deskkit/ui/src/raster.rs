@@ -1,6 +1,6 @@
-//! Paints egui on the CPU into a `Xrgb8888` buffer. The lock screen and the grant prompt are a few rectangles and
-//! some text, drawn when they change; software rendering keeps them free of GPU and EGL setup, which is one less thing
-//! that can fail while the session is locked.
+//! Paints egui on the CPU into a `Xrgb8888` buffer. The lock screen, the grant prompt and the screenshot overlay are a
+//! few rectangles and some text, drawn when they change; software rendering keeps them free of GPU and EGL setup, which
+//! is one less thing that can fail while the session is locked.
 
 use std::collections::HashMap;
 
@@ -67,6 +67,20 @@ impl Raster {
         for pixel in canvas.as_chunks_mut::<4>().0.iter_mut().take(width * height) {
             pixel.copy_from_slice(&[b, g, r, 255]);
         }
+        self.draw(canvas, (width, height), scale, primitives);
+    }
+
+    /// Draws the primitives over what `canvas` already holds (a picture, say); otherwise as `paint`.
+    pub fn draw(
+        &self,
+        canvas: &mut [u8],
+        (width, height): (usize, usize),
+        scale: f32,
+        primitives: &[ClippedPrimitive],
+    ) {
+        if canvas.len() < width * height * 4 {
+            return;
+        }
         for primitive in primitives {
             let Primitive::Mesh(mesh) = &primitive.primitive else { continue };
             let Some(texture) = self.textures.get(&mesh.texture_id) else { continue };
@@ -84,6 +98,13 @@ impl Raster {
                 }
             }
         }
+    }
+}
+
+/// Blends `color` over every pixel of `canvas`, as a rectangle of that colour covering it would; much faster.
+pub fn shade(canvas: &mut [u8], color: Color32) {
+    for pixel in canvas.as_chunks_mut::<4>().0 {
+        blend(pixel, color);
     }
 }
 

@@ -20,7 +20,7 @@ pub use grant::{Geometry, GrantInfo, Ring, Scope, WindowInfo};
 pub use line::{Line, Lines, MAX_LINE};
 pub use prompt::{PROMPT_GRANTED, PromptProcess, PromptRequest};
 pub use reply::{Error, ErrorCode, Outcome, Reply, parse_request};
-pub use types::{Focused, Hello, Mode, Monitor, Workspace};
+pub use types::{Focused, Hello, Mode, Monitor, WindowArea, Workspace};
 
 /// Bumped when a message changes in a way older clients cannot ignore.
 pub const VERSION: u32 = 1;

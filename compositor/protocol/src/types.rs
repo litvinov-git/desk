@@ -41,6 +41,17 @@ pub struct Focused {
     pub area: Option<[i32; 4]>,
 }
 
+/// A shown window's place, as `window-areas` lists it, bottom to top.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowArea {
+    pub monitor: String,
+    /// `[x, y, width, height]`, logical pixels from the monitor's top left
+    /// corner, border included.
+    pub area: [i32; 4],
+    /// The window `focused` describes.
+    pub focused: bool,
+}
+
 /// The reply to `hello`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {

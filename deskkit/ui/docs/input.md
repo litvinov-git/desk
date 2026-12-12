@@ -17,6 +17,10 @@ position on the US layout otherwise: Dvorak and AZERTY keep their letters, Russi
   Super+Space, whose Super egui does not report.
 - Super cannot be used in a bind, and Super+letter, if the compositor lets it through, looks like the letter.
 
+- `key_event((keysym, character, evdev code), pressed, repeat, modifiers)`: the egui event of a Wayland key, for the
+  clients that read Wayland themselves (the hub, the screenshot overlay): the layout's Latin character, else the US
+  position.
+
 Tests: exact modifiers, layouts, `?`, `typed`, every named key is an egui key.
 
 Text fields (search, playlist name) read the typed text as usual, so **no bind acts while one has the keyboard**.

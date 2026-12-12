@@ -1,11 +1,24 @@
 //! The Wayland side: the connection, taking a picture of every monitor with ext-image-copy-capture, and the overlay on
-//! which a region is dragged.
+//! which what to take is chosen (`select.rs` decides, `deskkit::capture` draws).
+
+use std::time::Instant;
+
+use deskkit::{
+    capture::{self, Binds},
+    keys::Keymap,
+    raster::{self, Raster},
+    theme::Palette,
+};
 
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
     delegate_seat, delegate_shm,
     output::{OutputHandler, OutputState},
+    reexports::{
+        calloop::{EventLoop, LoopHandle},
+        calloop_wayland_source::WaylandSource,
+    },
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     seat::{
@@ -42,7 +55,10 @@ use wayland_protocols::ext::{
     },
 };
 
-use crate::image::{Image, Rect};
+use crate::{
+    image::{Image, Rect},
+    select::{Monitor, Outcome, Select, Window},
+};
 
 type Error = Box<dyn std::error::Error>;
 
@@ -78,33 +94,63 @@ struct Cap {
     memory: Option<(RawPool, wl_buffer::WlBuffer, wl_shm::Format)>,
 }
 
-/// One monitor's overlay while a region is dragged.
+/// One monitor's overlay.
 struct Screen {
     layer: LayerSurface,
+    /// The surface's size once configured, in logical pixels.
     size: Option<(u32, u32)>,
-    /// The monitor's picture at the overlay's size, bright and dimmed, as `Xrgb8888`.
+    /// Buffer pixels to a logical one.
+    scale: u32,
+    /// The monitor's picture at the buffer's size, bright and dimmed, as `Xrgb8888`.
     bright: Vec<u8>,
     dim: Vec<u8>,
     pool: SlotPool,
     buffer: Option<Buffer>,
     picture: Image,
+    /// What was lit when it was last drawn, and whether the guide was on it.
+    drawn: Option<(Option<Rect>, bool, capture::Target)>,
 }
 
-/// Where a drag started and where it is.
-struct Drag {
-    screen: usize,
-    from: (f64, f64),
-    to: (f64, f64),
-}
-
-#[derive(Default)]
-struct Select {
+/// The overlay while something is being chosen.
+struct Overlay {
     screens: Vec<Screen>,
-    drag: Option<Drag>,
-    /// The monitor's index and the region on it in logical pixels, once chosen.
-    chosen: Option<(usize, Rect)>,
-    cancelled: bool,
+    select: Select,
+    egui: egui::Context,
+    raster: Raster,
+    palette: Palette,
+    keys: Keymap,
+    binds: Binds,
+    modifiers: egui::Modifiers,
+    /// Pointer events for egui (the guide's clicks) since the last draw.
+    events: Vec<egui::Event>,
+    /// Where the guide's bar is, on the lit monitor.
+    bar: egui::Rect,
+    /// The left button went down on the bar.
+    on_bar: bool,
+    started: Instant,
+    outcome: Outcome,
     dirty: bool,
+}
+
+impl Overlay {
+    fn decide(&mut self, outcome: Outcome) {
+        if outcome != Outcome::Choosing {
+            self.outcome = outcome;
+        }
+        self.dirty = true;
+    }
+}
+
+/// What the overlay starts with.
+pub struct Start {
+    /// The monitor that has the focus, as an index into the pictures.
+    pub active: usize,
+    pub windows: Vec<Window>,
+    /// Done before the first key, as `region` does.
+    pub action: Option<capture::Action>,
+    /// With the desktop's look installed.
+    pub egui: egui::Context,
+    pub palette: Palette,
 }
 
 pub struct App {
@@ -117,13 +163,19 @@ pub struct App {
     copy_manager: ExtImageCopyCaptureManagerV1,
     source_manager: ExtOutputImageCaptureSourceManagerV1,
     caps: Vec<Cap>,
-    select: Select,
+    overlay: Option<Overlay>,
+    /// For the keyboard's repeat, and the overlay's event loop.
+    loop_handle: LoopHandle<'static, App>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
 }
 
 impl App {
-    pub fn new(globals: &GlobalList, qh: &QueueHandle<Self>) -> Result<Self, Error> {
+    pub fn new(
+        globals: &GlobalList,
+        qh: &QueueHandle<Self>,
+        loop_handle: LoopHandle<'static, App>,
+    ) -> Result<Self, Error> {
         let copy_manager =
             globals.bind(qh, 1..=1, ()).map_err(|_| "the compositor has no ext-image-copy-capture-v1")?;
         let source_manager =
@@ -138,7 +190,8 @@ impl App {
             copy_manager,
             source_manager,
             caps: Vec::new(),
-            select: Select::default(),
+            overlay: None,
+            loop_handle,
             keyboard: None,
             pointer: None,
         })
@@ -225,18 +278,27 @@ impl App {
         Ok(shots)
     }
 
-    /// Shows every monitor's picture dimmed, and lets the user drag a region on one of them. The result is the
-    /// monitor's index (as in `shots`) and the region in its logical pixels; `None` when it is cancelled.
-    pub fn select_region(
+    /// Shows every monitor's picture on an overlay and lets the user choose what to take: the monitor's index (as in
+    /// `shots`) and the part of it in logical pixels (`None`: all of it); `None` when it is cancelled.
+    pub fn choose(
         &mut self,
-        queue: &mut EventQueue<Self>,
+        conn: &Connection,
+        queue: EventQueue<Self>,
+        mut event_loop: EventLoop<'static, Self>,
         shots: &[Shot],
-    ) -> Result<Option<(usize, Rect)>, Error> {
+        start: Start,
+    ) -> Result<Option<(usize, Option<Rect>)>, Error> {
         let qh = queue.handle();
         if self.layer_shell.is_none() {
             return Err("the compositor has no wlr-layer-shell".into());
         }
+        let monitors = shots.iter().map(|s| Monitor { position: s.position, size: s.logical }).collect();
+        let mut select = Select::new(monitors, start.windows, start.active);
+        if let Some(action) = start.action {
+            select.act(action);
+        }
         let outputs: Vec<_> = self.output_state.outputs().collect();
+        let mut screens = Vec::new();
         for shot in shots {
             let wl_output = outputs
                 .iter()
@@ -256,113 +318,186 @@ impl App {
             layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
             layer.set_size(0, 0);
             layer.commit();
-            self.select.screens.push(Screen {
+            screens.push(Screen {
                 layer,
                 size: None,
+                // Whole factors only; a fractional one is left to the compositor to scale.
+                scale: if shot.scale().fract() == 0.0 { shot.scale().max(1.0) as u32 } else { 1 },
                 bright: Vec::new(),
                 dim: Vec::new(),
                 pool: SlotPool::new(1 << 20, &self.shm)?,
                 buffer: None,
                 picture: shot.image.clone(),
+                drawn: None,
             });
         }
-        while self.select.chosen.is_none() && !self.select.cancelled {
-            queue.blocking_dispatch(self)?;
-            if std::mem::take(&mut self.select.dirty) {
-                self.draw_all();
-            }
+        self.overlay = Some(Overlay {
+            screens,
+            select,
+            egui: start.egui,
+            raster: Raster::default(),
+            palette: start.palette,
+            keys: Keymap::default(),
+            binds: Binds::default(),
+            modifiers: egui::Modifiers::NONE,
+            events: Vec::new(),
+            bar: egui::Rect::NOTHING,
+            on_bar: false,
+            started: Instant::now(),
+            outcome: Outcome::Choosing,
+            dirty: true,
+        });
+        WaylandSource::new(conn.clone(), queue).insert(event_loop.handle())?;
+        while self.overlay.as_ref().is_some_and(|o| o.outcome == Outcome::Choosing) {
+            event_loop.dispatch(None, self)?;
+            self.draw();
         }
-        let chosen = self.select.chosen.take();
         // Dropping the layer surfaces takes the overlay away.
-        self.select.screens.clear();
-        queue.roundtrip(self)?;
-        Ok(chosen)
+        let outcome = self.overlay.take().map(|o| o.outcome);
+        conn.roundtrip()?;
+        Ok(match outcome {
+            Some(Outcome::Take(monitor, rect)) => Some((monitor, rect)),
+            _ => None,
+        })
     }
 
-    fn draw_all(&mut self) {
-        for index in 0..self.select.screens.len() {
-            self.draw(index);
+    /// Draws the monitors whose picture changed.
+    fn draw(&mut self) {
+        let Some(overlay) = &mut self.overlay else { return };
+        if !std::mem::take(&mut overlay.dirty) || overlay.outcome != Outcome::Choosing {
+            return;
         }
-    }
-
-    fn draw(&mut self, index: usize) {
-        let drag = self.select.drag.as_ref().filter(|d| d.screen == index);
-        let screen = &mut self.select.screens[index];
-        let Some((width, height)) = screen.size else { return };
-        let (w, h) = (width as i32, height as i32);
-        let Ok((buffer, canvas)) = screen.pool.create_buffer(w, h, w * 4, wl_shm::Format::Xrgb8888) else { return };
-        canvas.copy_from_slice(&screen.dim);
-        if let Some(drag) = drag {
-            let region = region_of(drag.from, drag.to, w, h);
-            if let Some(r) = region {
+        let guide_on = overlay.select.lit_monitor();
+        let many = overlay.screens.len() > 1;
+        let mut clicked = None;
+        for index in 0..overlay.screens.len() {
+            let lit = overlay.select.lit(index);
+            let guide = index == guide_on;
+            let screen = &mut overlay.screens[index];
+            let Some((width, height)) = screen.size else { continue };
+            let wanted = (lit, guide, overlay.select.target());
+            if screen.drawn == Some(wanted) && !(guide && !overlay.events.is_empty()) {
+                continue;
+            }
+            let s = screen.scale as i32;
+            let (w, h) = (width as i32 * s, height as i32 * s);
+            let Ok((buffer, canvas)) = screen.pool.create_buffer(w, h, w * 4, wl_shm::Format::Xrgb8888) else {
+                continue;
+            };
+            canvas[..screen.dim.len()].copy_from_slice(&screen.dim);
+            if let Some(r) = lit.and_then(|r| Rect::new(r.x * s, r.y * s, r.w * s, r.h * s).clipped(w, h)) {
                 for y in r.y..r.y + r.h {
                     let at = ((y * w + r.x) * 4) as usize;
                     let len = (r.w * 4) as usize;
                     canvas[at..at + len].copy_from_slice(&screen.bright[at..at + len]);
                 }
-                // A one pixel frame around it.
-                let paint = |canvas: &mut [u8], x: i32, y: i32| {
-                    if x >= 0 && y >= 0 && x < w && y < h {
-                        canvas[((y * w + x) * 4) as usize..][..4].copy_from_slice(&[0xe4, 0xe4, 0xe4, 0xff].map(|v| v));
-                    }
-                };
-                for x in r.x - 1..=r.x + r.w {
-                    paint(canvas, x, r.y - 1);
-                    paint(canvas, x, r.y + r.h);
+            }
+
+            let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width as f32, height as f32));
+            let lit = lit.map(|r| {
+                egui::Rect::from_min_size(egui::pos2(r.x as f32, r.y as f32), egui::vec2(r.w as f32, r.h as f32))
+            });
+            let entries = if guide {
+                let windows = overlay.select.has_windows();
+                capture::entries(&overlay.keys, &overlay.binds, overlay.select.target(), windows, many)
+            } else {
+                Vec::new()
+            };
+            let shown: Vec<_> = entries.iter().map(|(entry, _)| entry.clone()).collect();
+            let viewport = egui::ViewportInfo { native_pixels_per_point: Some(s as f32), ..Default::default() };
+            let input = egui::RawInput {
+                screen_rect: Some(area),
+                viewports: std::iter::once((egui::ViewportId::ROOT, viewport)).collect(),
+                time: Some(overlay.started.elapsed().as_secs_f64()),
+                events: if guide { std::mem::take(&mut overlay.events) } else { Vec::new() },
+                ..Default::default()
+            };
+            let palette = &overlay.palette;
+            let mut drawn = None;
+            let mut output = overlay.egui.run_ui(input, |ui| {
+                // Only the lit monitor has anything to draw over its picture.
+                if guide {
+                    drawn = Some(capture::draw(ui, area, lit, &shown, palette));
                 }
-                for y in r.y - 1..=r.y + r.h {
-                    paint(canvas, r.x - 1, y);
-                    paint(canvas, r.x + r.w, y);
-                }
+            });
+            overlay.raster.update(&mut output.textures_delta);
+            let primitives = overlay.egui.tessellate(output.shapes, output.pixels_per_point);
+            overlay.raster.draw(canvas, (w as usize, h as usize), output.pixels_per_point, &primitives);
+            if let Some(drawn) = drawn {
+                overlay.bar = drawn.bar;
+                clicked = drawn.clicked.and_then(|i| entries[i].1);
+            }
+
+            let surface = screen.layer.wl_surface();
+            surface.set_buffer_scale(s);
+            if buffer.attach_to(surface).is_ok() {
+                surface.damage_buffer(0, 0, w, h);
+                surface.commit();
+                screen.buffer = Some(buffer);
+                screen.drawn = Some(wanted);
             }
         }
-        let surface = screen.layer.wl_surface();
-        if buffer.attach_to(surface).is_ok() {
-            surface.damage_buffer(0, 0, w, h);
-            surface.commit();
-            screen.buffer = Some(buffer);
+        if let Some(action) = clicked {
+            let outcome = overlay.select.act(action);
+            overlay.decide(outcome);
+            self.draw();
         }
     }
 
-    fn screen_of(&self, surface: &wl_surface::WlSurface) -> Option<usize> {
-        self.select.screens.iter().position(|s| s.layer.wl_surface() == surface)
+    fn key(&mut self, event: &KeyEvent, repeat: bool) {
+        let Some(overlay) = &mut self.overlay else { return };
+        let key = (event.keysym.raw(), event.keysym.key_char(), event.raw_code);
+        let Some(event) = deskkit::input::key_event(key, true, repeat, overlay.modifiers) else { return };
+        let outcome = overlay.select.key(&event, &overlay.keys, &overlay.binds);
+        overlay.decide(outcome);
     }
 
     fn pointer_event(&mut self, event: &PointerEvent) {
-        let Some(index) = self.screen_of(&event.surface) else { return };
+        let Some(overlay) = &mut self.overlay else { return };
+        let Some(index) = overlay.screens.iter().position(|s| s.layer.wl_surface() == &event.surface) else {
+            return;
+        };
+        let at = event.position;
+        let pos = egui::pos2(at.0 as f32, at.1 as f32);
+        let over_bar = index == overlay.select.lit_monitor() && overlay.bar.contains(pos);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
         match event.kind {
-            PointerEventKind::Press { button: 0x110, .. } => {
-                self.select.drag = Some(Drag { screen: index, from: event.position, to: event.position });
-                self.select.dirty = true;
+            PointerEventKind::Press { button: 0x110, .. } if over_bar => {
+                overlay.on_bar = true;
+                overlay.events.extend([egui::Event::PointerMoved(pos), button(true)]);
+                overlay.dirty = true;
             }
-            PointerEventKind::Press { button: 0x111, .. } => self.select.cancelled = true,
+            PointerEventKind::Press { button: 0x110, .. } => {
+                overlay.select.press(index, at);
+                overlay.dirty = true;
+            }
+            PointerEventKind::Press { button: 0x111, .. } => {
+                let outcome = overlay.select.act(capture::Action::Back);
+                overlay.decide(outcome);
+            }
             PointerEventKind::Motion { .. } => {
-                if let Some(drag) = self.select.drag.as_mut().filter(|d| d.screen == index) {
-                    drag.to = event.position;
-                    self.select.dirty = true;
+                if !overlay.on_bar {
+                    overlay.select.pointer_moved(index, at);
+                    overlay.dirty = true;
                 }
             }
             PointerEventKind::Release { button: 0x110, .. } => {
-                let Some(drag) = self.select.drag.take() else { return };
-                let Some((w, h)) = self.select.screens[drag.screen].size else { return };
-                // A click is not a region.
-                if let Some(rect) =
-                    region_of(drag.from, event.position, w as i32, h as i32).filter(|r| r.w >= 2 && r.h >= 2)
-                {
-                    self.select.chosen = Some((drag.screen, rect));
+                if std::mem::take(&mut overlay.on_bar) {
+                    overlay.events.push(button(false));
+                    overlay.dirty = true;
+                } else {
+                    let outcome = overlay.select.release(at);
+                    overlay.decide(outcome);
                 }
-                self.select.dirty = true;
             }
             _ => {}
         }
     }
-}
-
-/// The rectangle between two points, kept inside `w` by `h`.
-fn region_of(from: (f64, f64), to: (f64, f64), w: i32, h: i32) -> Option<Rect> {
-    let (x0, x1) = (from.0.min(to.0).floor() as i32, from.0.max(to.0).ceil() as i32);
-    let (y0, y1) = (from.1.min(to.1).floor() as i32, from.1.max(to.1).ceil() as i32);
-    Rect::new(x0, y0, x1 - x0, y1 - y0).clipped(w, h)
 }
 
 impl Dispatch<ExtImageCopyCaptureSessionV1, usize> for App {
@@ -410,7 +545,9 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, usize> for App {
 
 impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface) {
-        self.select.cancelled = true;
+        if let Some(overlay) = &mut self.overlay {
+            overlay.decide(Outcome::Cancel);
+        }
     }
 
     fn configure(
@@ -422,24 +559,26 @@ impl LayerShellHandler for App {
         _: u32,
     ) {
         let (width, height) = configure.new_size;
+        let Some(overlay) = &mut self.overlay else { return };
         if width == 0 || height == 0 {
             return;
         }
-        if let Some(screen) = self.select.screens.iter_mut().find(|s| s.layer.wl_surface() == layer.wl_surface()) {
-            if screen.size != Some((width, height)) {
-                let scaled = screen.picture.scaled(width, height);
-                screen.bright = Vec::with_capacity(scaled.rgb.len() / 3 * 4);
-                screen.dim = Vec::with_capacity(screen.bright.capacity());
-                for pixel in scaled.rgb.as_chunks::<3>().0 {
-                    screen.bright.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 0xff]);
-                    let dim = |v: u8| (v as u16 * 2 / 5) as u8;
-                    screen.dim.extend_from_slice(&[dim(pixel[2]), dim(pixel[1]), dim(pixel[0]), 0xff]);
-                }
-                screen.size = Some((width, height));
+        let dim = capture::dim(&overlay.palette);
+        let Some(screen) = overlay.screens.iter_mut().find(|s| s.layer.wl_surface() == layer.wl_surface()) else {
+            return;
+        };
+        if screen.size != Some((width, height)) {
+            let scaled = screen.picture.scaled(width * screen.scale, height * screen.scale);
+            screen.bright = Vec::with_capacity(scaled.rgb.len() / 3 * 4);
+            for pixel in scaled.rgb.as_chunks::<3>().0 {
+                screen.bright.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 0xff]);
             }
-            self.select.dirty = true;
+            screen.dim = screen.bright.clone();
+            raster::shade(&mut screen.dim, dim);
+            screen.size = Some((width, height));
         }
-        self.draw_all();
+        screen.drawn = None;
+        overlay.dirty = true;
     }
 }
 
@@ -474,9 +613,7 @@ impl KeyboardHandler for App {
         _: u32,
         event: KeyEvent,
     ) {
-        if event.keysym == Keysym::Escape || event.keysym == Keysym::q {
-            self.select.cancelled = true;
-        }
+        self.key(&event, false);
     }
 
     fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
@@ -490,10 +627,14 @@ impl KeyboardHandler for App {
         _: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
         _: u32,
-        _: Modifiers,
+        m: Modifiers,
         _: RawModifiers,
         _: u32,
     ) {
+        if let Some(overlay) = &mut self.overlay {
+            overlay.modifiers =
+                egui::Modifiers { alt: m.alt, ctrl: m.ctrl, shift: m.shift, mac_cmd: false, command: m.ctrl };
+        }
     }
 }
 
@@ -527,7 +668,13 @@ impl SeatHandler for App {
     ) {
         match capability {
             Capability::Keyboard if self.keyboard.is_none() => {
-                self.keyboard = self.seat_state.get_keyboard(qh, &seat, None).ok()
+                let repeat =
+                    Box::new(|app: &mut App, _: &wl_keyboard::WlKeyboard, event: KeyEvent| app.key(&event, true));
+                let handle = self.loop_handle.clone();
+                match self.seat_state.get_keyboard_with_repeat(qh, &seat, None, handle, repeat) {
+                    Ok(keyboard) => self.keyboard = Some(keyboard),
+                    Err(err) => eprintln!("desk-screenshot: no keyboard: {err}"),
+                }
             }
             Capability::Pointer if self.pointer.is_none() => self.pointer = self.seat_state.get_pointer(qh, &seat).ok(),
             _ => {}

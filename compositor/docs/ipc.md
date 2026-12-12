@@ -25,9 +25,11 @@ each other.
 - `Lines` cuts a byte stream into lines and drops any longer than `MAX_LINE`
   (64 KiB) without buffering it. `Lines::is_partial` is for timing out a client
   that stops halfway.
+- `window-areas` lists where the shown windows are (monitor, `[x, y, w, h]`, which one is focused), bottom to top,
+  with nothing that says what they are; for the screenshot tool. Titles and app ids of all windows need `inspect`.
 - `hello` is optional; `VERSION` is bumped when an older client cannot ignore a
   change.
-- Commands: `hello monitors workspaces focused locked run lock monitor-enable
+- Commands: `hello monitors workspaces focused window-areas locked run lock monitor-enable
   monitor-rotate subscribe grants`, and those that need a grant: `grant delegate
   revoke can windows focus-window close-window move-window spawn key`. Events: `monitor-added monitor-removed switch
   workspace layout focus lock`. These mirror `compositor/src/api.rs`.
