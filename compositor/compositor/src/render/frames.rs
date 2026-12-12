@@ -33,7 +33,12 @@ impl State {
                     .with_surfaces(|surface, _| output.enter(surface));
                 placed.window.send_frame(output, time, throttle, on_output);
             }
+            // A hub under windows is not drawn, so it gets no frames: it reads the machine only when asked for one.
+            let has_windows = !self.visible(monitor).is_empty();
             for layer in layer_map_for_output(output).layers() {
+                if self.leaves_out(layer, has_windows) {
+                    continue;
+                }
                 layer.send_frame(output, time, throttle, on_output);
             }
         }
