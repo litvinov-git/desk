@@ -31,3 +31,7 @@ Packaging follows the root convention: `just hub::pkg` builds `pkg/PKGBUILD` as 
 - The hub draws only when something changed (a key, the pointer, the minute, a stats reading). Do not add a frame loop.
 - Swap interval is 0: the surface is below other windows and may never get a frame callback; a blocking swap
   would freeze the daemon.
+
+## Open
+
+- Who restarts the hub when it dies (the `hub-session` loop today, or the compositor itself): see "Open items" in `compositor/docs/status.md`.

@@ -97,6 +97,15 @@ The lock screen:
   input (`docs/control.md`), growing the hub from its first draft (settings
   are flags and environment variables; startup grants exist, with an empty
   `Config::tools`), true toplevel capture for window screenshots.
+- **Open question: who restarts the hub.** Today the compositor autostarts `hub-session`
+  (`hub/resources/hub-session`, a shell loop that reruns `hub` after a second; it ends on exit 0 or 3).
+  Nothing watches the wrapper itself, so if it is killed the hub stays down until the next login. The
+  package no longer ships an XDG autostart entry, so no other session starts a hub. Options:
+  (a) the compositor supervises the hub itself (spawn `hub` directly, respawn on exit with a delay and a
+  cap on crash loops), which keeps the desktop independent of systemd and drops `hub-session`;
+  (b) a systemd user unit with `Restart=on-failure` (journald logs, start limits), which needs
+  `WAYLAND_DISPLAY` imported into the user manager and only works on systemd machines.
+  Leaning to (a); not decided or built. It would also apply to other tools started with the session.
 - `Super+Ctrl+Escape` locks (the `Lock` action); the lock screen is `desk-lock` (`lock/`), no longer built in.
 - Possible: lock before suspend.
 - Missing features are listed under "Not implemented" in `README.md`.
