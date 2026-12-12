@@ -115,8 +115,7 @@ for `target/`.
 
 1. The grant indicator and revoke key (`docs/control.md`), then a real
    `screenshot` command. The password prompt is built.
-2. The launcher as the first real client; then split the lock screen into its
-   own client over `ext-session-lock-v1` (the compositor already speaks it), and
-   a shared `ui` crate once two clients need the same egui and fastframe
-   glue. The split is done (`lock/`); the built in lock is gone, so
-   the separate one must be installed (`just lock::install`) and tried on the real session.
+2. The lock screen is its own client over `ext-session-lock-v1` (`lock/`) and
+   the built in one is gone, so it must be installed (`just lock::install`) and
+   tried on the real session. The shared UI crate is `deskkit`. The hub does not
+   use the socket yet.

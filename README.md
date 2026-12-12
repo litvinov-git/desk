@@ -7,7 +7,7 @@ not depend on a particular system. One repository and one Cargo workspace; each 
 |---|---|
 | `compositor/` | A minimal Smithay compositor in the spirit of dwl: named workspaces, dwindle and monocle layouts, the hub toggle on Super, an IPC socket with grants. Crates `compositor`, `protocol` (the IPC wire format), `ctl` (`cctl`, the command line client) and `prompt` (`desk-prompt`, the password prompt for grants). |
 | `player/` | `mpdgrid`, an album-focused MPD frontend (egui). Crates `core` (no toolkit) and `egui`. |
-| `hub/` | `hub`: the launcher daemon on a background layer surface (app search with icons, clock, CPU, RAM and battery). First draft. |
+| `hub/` | `hub`: the launcher daemon on a background layer surface: a large clock, the apps as a searchable, sortable icon grid, CPU, RAM and battery. First draft. |
 | `authkit/` | The typed password and its PAM check, shared by the lock screen and the grant prompt. |
 | `lock/` | `desk-lock`: the lock screen, an ext-session-lock client with PAM unlocking. |
 | `screenshot/` | `desk-screenshot`: screen, window and region screenshots, chosen on a keyboard-driven overlay, to a file and the clipboard. |
