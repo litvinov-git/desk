@@ -1,0 +1,158 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hub: focus-box</title>
+<!-- A generic modern dark desktop widget page in monochrome (but for the app icons), in the colours of the OLED
+     Firefox theme: cards, rounded corners, rings, sliders; the left column is open, with no boxes. The hub's three
+     columns and keys, none of its look. Fake data. -->
+<style>
+  :root { --bg:#000000; --card:#000000; --raise:#1d1b1f; --line:#312f33; --edge:#3f3e42; --ink:#d6d5da; --mute:#949297; --soft:#b4b3b8; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { background:var(--bg); overflow:hidden; }
+  body { color:var(--ink); font:14px/1.35 Inter, "Inter Variable", system-ui, sans-serif; font-variant-numeric:tabular-nums; }
+  #stage { width:1920px; height:1080px; transform-origin:0 0; padding:24px; display:grid; grid-template-columns:repeat(3,1fr); gap:20px; }
+  .col { display:flex; flex-direction:column; gap:12px; min-height:0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:15px 20px; }
+  .panel { flex:1; min-height:0; display:flex; flex-direction:column; padding:16px 16px 0; }
+  .panel.focus { border-color:#817f84; }
+  h2 { font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--mute); display:flex; gap:8px; align-items:center; }
+  h2 span { margin-left:auto; letter-spacing:0; text-transform:none; font-weight:500; }
+  svg.i { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .mute { color:var(--mute); } .row { display:flex; align-items:center; gap:12px; } .grow { flex:1; min-width:0; }
+  .pill { display:inline-flex; gap:8px; align-items:center; background:var(--raise); border:1px solid var(--line); border-radius:99px; padding:6px 12px; font-size:13px; }
+  .clock { display:flex; align-items:flex-start; padding:12px 21px 17px; }
+  #left .card { border-color:transparent; }
+  #left .card:last-child { display:flex; flex-direction:column; justify-content:flex-end; padding-bottom:13px; }
+  #left .tile { background:none; padding-left:0; padding-right:0; }
+  #left .pill { background:none; border:0; padding-left:0; padding-right:0; }
+  .time { font-size:68px; font-weight:600; letter-spacing:-.04em; line-height:1; margin-left:-4px; }
+  .clock .pill { margin-top:20px; }
+  .bar { height:6px; border-radius:9px; background:#1d1b1f; overflow:hidden; } .bar i { display:block; height:100%; background:var(--ink); border-radius:9px; }
+  .tile { background:var(--raise); border-radius:12px; padding:12px 14px; }
+  .big { font-size:22px; font-weight:600; letter-spacing:-.02em; }
+  .ring { position:relative; width:104px; height:104px; flex:none; } .ring b { position:absolute; inset:0; display:grid; place-items:center; font-size:22px; font-weight:600; }
+  .slider { position:relative; flex:1; height:8px; border-radius:9px; background:#1d1b1f; } .slider i { position:absolute; inset:0 auto 0 0; background:var(--ink); border-radius:9px; }
+  .slider i::after { content:""; position:absolute; right:-8px; top:-4px; width:16px; height:16px; border-radius:50%; background:var(--ink); box-shadow:0 0 0 3px var(--card); }
+  .round { width:34px; height:34px; border-radius:50%; background:var(--raise); display:grid; place-items:center; flex:none; }
+  .round.on { background:var(--ink); color:#000000; }
+  .search { display:flex; align-items:center; gap:10px; height:44px; padding:0 12px 0 14px; background:var(--raise); border:1px solid var(--line); border-radius:12px; color:var(--mute); }
+  .focus .search { border-color:#817f84; color:var(--soft); }
+  .caret { width:1.5px; height:18px; background:var(--ink); margin-right:-8px; }
+  kbd { font-size:11px; font-weight:500; line-height:1; font-family:inherit; color:var(--soft); border:1px solid #3f3e42; border-bottom-width:2px; border-radius:6px; padding:3px 6px; min-width:20px; text-align:center; display:inline-block; }
+  .chips { display:flex; gap:8px; margin:12px 0 8px; align-items:center; }
+  .chip { padding:6px 13px; border-radius:99px; border:1px solid var(--line); color:var(--mute); font-size:13px; } .chip.on { background:var(--ink); border-color:var(--ink); color:#000000; font-weight:600; }
+  .list { flex:1; min-height:0; overflow:hidden; }
+  .app { display:flex; align-items:center; gap:14px; height:58px; padding:0 12px; border-radius:12px; }
+  .app.sel { background:var(--raise); }
+  .app img, .app .noicon { width:36px; height:36px; }
+  .one { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .name { font-weight:500; font-size:15px; } .about { color:var(--mute); font-size:12.5px; }
+  .hints { display:flex; gap:10px; white-space:nowrap; align-items:center; border-top:1px solid var(--line); margin:0 -16px; padding:12px 16px; color:var(--mute); font-size:12.5px; }
+  .hints span { display:inline-flex; gap:6px; align-items:center; }
+  .proc { display:grid; grid-template-columns:1fr 56px 52px 84px; gap:10px; align-items:center; height:36px; padding:0 12px; border-radius:10px; }
+    .proc.sel { background:var(--raise); }
+  .proc div:nth-child(3), .proc div:nth-child(4) { text-align:right; color:var(--soft); }
+  .th { color:var(--mute); font-size:12px; height:32px; margin:12px 0 8px; background:none !important; border-bottom:1px solid var(--line); border-radius:0; }
+  .th div { color:var(--mute) !important; }
+  /* focus-box: a box on the focused panel only. */
+  .card.panel:not(.focus) { border-color:transparent; }
+</style>
+<div id="stage">
+  <div class="col" id="left"></div>
+  <div class="col"><div class="card panel focus">
+    <h2 style="margin:2px 4px 14px">Applications <span>84 installed</span></h2>
+    <div class="search" id="s1"></div>
+    <div class="chips"><div class="chip">A–Z</div><div class="chip">Newest</div><div class="chip on">Most used</div><span class="mute" style="margin-left:auto;font-size:12.5px">Sort <kbd>S</kbd></span></div>
+    <div class="list" id="apps"></div>
+    <div class="hints" id="h1"></div>
+  </div></div>
+  <div class="col"><div class="card panel">
+    <h2 style="margin:2px 4px 14px">Processes <span>412 tasks · up 3 d 4 h</span></h2>
+    <div class="search" id="s2"></div>
+    <div class="list" id="procs"></div>
+    <div class="hints" id="h2"></div>
+  </div></div>
+</div>
+<script>
+const P = {
+  cpu:'<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.500 2v4M14.500 2v4M9.500 18v4M14.500 18v4M2 9.500h4M2 14.500h4M18 9.500h4M18 14.500h4"/>',
+  ram:'<rect x="3" y="5" width="18" height="11" rx="2"/><path d="M6 16v4M12 16v4M18 16v4M8 9v3M12 9v3M16 9v3"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', wifi:'<path d="M2 8.8a15 15 0 0 1 20 0M5 12.4a10 10 0 0 1 14 0M8.500 16a5 5 0 0 1 7 0"/><path d="M12 19.500h.01"/>',
+  bt:'<path d="m7 7 10 10-5 5V2l5 5L7 17"/>', head:'<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="3" y="14" width="4" height="7" rx="2"/><rect x="17" y="14" width="4" height="7" rx="2"/>',
+  mouse:'<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/>', keys:'<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/>',
+  vol:'<path d="M11 5 6 9H2v6h4l5 4zM15.500 8.500a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>', micoff:'<path d="m2 2 20 20M9 9v3a3 3 0 0 0 5 2M15 9V5a3 3 0 0 0-6-1M5 10v2a7 7 0 0 0 12 5M19 10v2M12 19v3"/>',
+  bat:'<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M6 10.500v3M9.500 10.500v3M13 10.500v3"/>', down:'<path d="M12 4v16M6 14l6 6 6-6"/>', up:'<path d="M12 20V4M6 10l6-6 6 6"/>'
+};
+const icon = (n, style='') => `<svg class="i" viewBox="0 0 24 24" style="${style}">${P[n]}</svg>`;
+// The hub's figure: the processors as slabs in a tray, seen from a corner, each filled from the front to its load.
+function tray(cores) {
+  const cos = Math.cos(Math.PI / 6), at = (x, y, z) => `${(93 + (x - y) * cos).toFixed(1)},${(30 + (x + y) / 2 - z).toFixed(1)}`;
+  const prism = (x, y, z, w, d, h, [top, front, side, edge]) => [[front, [at(x,y+d,z), at(x+w,y+d,z), at(x+w,y+d,z+h), at(x,y+d,z+h)]],
+    [side, [at(x+w,y,z), at(x+w,y+d,z), at(x+w,y+d,z+h), at(x+w,y,z+h)]], [top, [at(x,y,z+h), at(x+w,y,z+h), at(x+w,y+d,z+h), at(x,y+d,z+h)]]]
+    .map(([fill, pts]) => `<polygon points="${pts.join(' ')}" fill="${fill}" stroke="${edge}" stroke-width="1"/>`).join('');
+  const empty = ['#000000','#000000','#000000','#3f3e42'], full = ['#d6d5da','#817f84','#57555a','#000000'];
+  const step = 272 / cores.length;
+  return `<svg width="338" height="220" viewBox="-4 6 346 225" style="flex:none">` + prism(-10, -8, -12, 282, 106, 8, empty) + cores.map((load, i) => {
+    const f = Math.max(.03, load), x = i * step, w = step * 26 / 34;
+    return prism(x, 0, 0, w, 90, 22, empty) + prism(x, 90 * (1 - f), 0, w, 90 * f, 22, full);
+  }).join('') + '</svg>';
+}
+function spark(pts, w, h, fill) {
+  const xy = pts.map((v,i) => `${(i*w/(pts.length-1)).toFixed(1)},${(h-2-v*(h-4)).toFixed(1)}`).join(' ');
+  return `<svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="display:block">${fill ? `<polygon points="0,${h} ${xy} ${w},${h}" fill="#ffffff12"/>` : ''}<polyline points="${xy}" fill="none" stroke="#d6d5da" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+}
+const wave = (n, base, amp, f) => Array.from({length:n}, (_,i) => Math.max(.04, Math.min(.96, base + amp*Math.sin(i/f) + amp*.6*Math.sin(i/1.3) + (i>38 && i<46 ? .35 : 0))));
+const bt = [['head','WH-1000XM4',80],['mouse','MX Master 3',55],['keys','K380 Keyboard',null]];
+document.getElementById('left').innerHTML = `
+  <div class="clock">
+    <div class="grow"><div class="time">14:07</div><div class="mute" style="font-size:16px;margin-top:10px">Saturday, 12 December</div></div>
+    <div class="pill">${icon('bat')} 82% · 4 h 10 m left</div>
+  </div>
+  <div class="card">
+    <h2>System <span>54 °C · 3.20 GHz</span></h2>
+    <div class="row" style="margin-top:8px">
+      ${tray([.34,.08,.61,.05,.12,.22,.03,1])}
+      <div class="grow" style="display:flex;flex-direction:column;gap:14px">
+        ${[['cpu','12%'],['ram','5.1 GB']].map(([g,v]) => `<div class="row" style="justify-content:flex-end">${icon(g,'color:var(--mute)')}<span class="big" style="width:82px;text-align:right">${v}</span></div>`).join('')}
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Network <span>−52 dBm · 5.2 GHz</span></h2>
+    <div class="row" style="margin:10px 0"><div class="round on">${icon('wifi')}</div><div class="grow"><div class="name">Homelab 5G</div><div class="about">Connected</div></div></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="tile"><div class="row mute" style="gap:6px">${icon('down')} Download</div><div class="big" style="margin:4px 0">2.4 <small class="mute" style="font-size:13px">MB/s</small></div>${spark(wave(60,.3,.12,4),240,26)}</div>
+      <div class="tile"><div class="row mute" style="gap:6px">${icon('up')} Upload</div><div class="big" style="margin:4px 0">38 <small class="mute" style="font-size:13px">KB/s</small></div>${spark(wave(60,.2,.1,5),240,26)}</div>
+    </div>
+    <div class="rule" style="border-top:1px solid var(--line);margin:10px 0 3px"></div>
+    ${bt.map(([g,n,b]) => `<div class="row" style="height:30px">${icon(g,'color:var(--mute)')}<div class="grow">${n}</div>${b === null ? '<span class="mute">Connected</span>' : `<div class="bar" style="width:64px"><i style="width:${b}%"></i></div><span style="width:38px;text-align:right">${b}%</span>`}</div>`).join('')}
+  </div>
+  <div class="card" style="display:flex;flex-direction:column;gap:9px">
+    ${[['sun',60,'60%',true],['vol',74,'74%',true],['micoff',40,'Muted',false]].map(([g,v,t,on]) => `<div class="row" style="gap:16px"><div class="round ${on?'on':''}">${icon(g)}</div><div class="slider" style="${on?'':'opacity:.35'}"><i style="width:${v}%"></i></div><span style="width:46px;text-align:right" class="${on?'':'mute'}">${t}</span></div>`).join('')}
+  </div>
+  <div class="card" style="flex:1">
+    <h2>Storage <span>↓ 1.2 MB/s · ↑ 84 KB/s</span></h2>
+    ${[['/',290,476],['/home',750,916]].map(([n,u,t]) => `<div class="row" style="margin-top:9px"><span style="width:52px">${n}</span><div class="bar grow"><i style="width:${u/t*100}%"></i></div><span class="mute" style="width:92px;text-align:right">${u} / ${t} GB</span></div>`).join('')}
+  </div>`;
+document.getElementById('s1').innerHTML = `${icon('search')}<div class="caret"></div><span class="grow mute">Search applications…</span><kbd>F</kbd>`;
+document.getElementById('s2').innerHTML = `${icon('search')}<span class="grow">Search processes…</span><kbd>F</kbd>`;
+const APPS = [["Bluetooth Manager", "Blueman Bluetooth Manager", "/usr/share/icons/hicolor/scalable/apps/blueman.svg"], ["btop++", "Resource monitor that shows usage and stats for processor, memory, disks, network and processes", "/usr/share/icons/hicolor/scalable/apps/btop.svg"], ["CMake", "Cross-platform buildsystem", "/usr/share/icons/hicolor/128x128/apps/CMakeSetup.png"], ["Discord", "All-in-one voice and text chat for gamers that's free, secure, and works on both your desktop and phone.", "/usr/share/icons/hicolor/256x256/apps/discord.png"], ["Emacs", "Edit text", "/usr/share/icons/hicolor/scalable/apps/emacs.svg"], ["Files", "Access and organize files", "/usr/share/icons/hicolor/scalable/apps/org.gnome.Nautilus.svg"], ["Firefox", "Fast and private browser", "/usr/share/icons/hicolor/scalable/apps/firefox.svg"], ["Ghostty", "A terminal emulator", "/usr/share/icons/hicolor/256x256/apps/com.mitchellh.ghostty.png"], ["GNU Image Manipulation Program", "Create images and edit photographs", "/usr/share/icons/hicolor/scalable/apps/gimp.svg"], ["Google Chrome", "Access the Internet", "/usr/share/icons/hicolor/256x256/apps/google-chrome.png"], ["Helix", "Edit text files", "/usr/share/icons/hicolor/256x256/apps/helix.png"], ["Htop", "Show System Processes", "/usr/share/icons/hicolor/scalable/apps/htop.svg"], ["Kdenlive", "Nonlinear video editor by KDE", "/usr/share/icons/hicolor/scalable/apps/kdenlive.svg"], ["LibreOffice Calc", "Perform calculations, analyze information and manage lists in spreadsheets.", "/usr/share/icons/hicolor/scalable/apps/libreoffice-calc.svg"], ["LibreOffice Writer", "Create and edit text and graphics in letters, reports, documents and Web pages.", "/usr/share/icons/hicolor/scalable/apps/libreoffice-writer.svg"], ["mpv Media Player", "Play movies and songs", "/usr/share/icons/hicolor/scalable/apps/mpv.svg"], ["Neovim", "Edit text files", "/usr/share/icons/hicolor/128x128/apps/nvim.png"]];
+document.getElementById('apps').innerHTML = APPS.map(([n,a,ic],i) => `<div class="app ${i?'':'sel'}"><img src="file://${ic}" alt=""><div class="grow"><div class="name one">${n}</div><div class="about one">${a}</div></div>${i?'':'<kbd>↵</kbd>'}</div>`).join('');
+const PROCS = [['firefox',8.2,'1.4 GB'],['rio',3.1,'212 MB'],['compositor',1.7,'96 MB'],['Isolated Web Co',1.2,'640 MB'],['mpd',.6,'38 MB'],['hub',.4,'78 MB'],['Xwayland',.3,'64 MB'],['pipewire',.3,'11 MB'],['wireplumber',.2,'34 MB'],['mpdgrid',.2,'52 MB'],['Telegram',.1,'410 MB'],['containerd',.1,'45 MB'],['WebExtensions',0,'180 MB'],['iwd',0,'9 MB'],['dbus-broker',0,'6 MB'],['systemd',0,'14 MB'],['bluetoothd',0,'8 MB'],['polkitd',0,'7 MB'],['udisksd',0,'12 MB'],['rtkit-daemon',0,'3 MB'],['dockerd',0,'71 MB'],['gpg-agent',0,'2 MB']];
+const bytes = m => parseFloat(m) * (m.endsWith('GB') ? 1024 : 1);
+PROCS.sort((a, b) => bytes(b[2]) - bytes(a[2]));
+document.getElementById('procs').innerHTML = `<div class="proc th"><div>Name</div><div></div><div>CPU</div><div>↓ Memory</div></div>` + PROCS.map(([n,c,m],i) => `<div class="proc ${i?'':'sel'}"><div class="one">${n}</div><div class="bar"><i style="width:${c ? Math.max(3,c*11) : 0}%"></i></div><div>${c.toFixed(1)}%</div><div>${m}</div></div>`).join('');
+const hints = l => l.map(([k,t]) => `<span>${k.split(' ').map(x => `<kbd>${x}</kbd>`).join('')} ${t}</span>`).join('');
+document.getElementById('h1').innerHTML = hints([['I K','Move'],['↵','Open'],['F','Search'],['S','Sort'],['⇧ L','Processes'],['?','All keys']]);
+document.getElementById('h2').innerHTML = hints([['↵','Actions'],['T','Terminate'],['X','Kill'],['S C','CPU'],['S M','Memory'],['⇧ J','Apps']]);
+const fit = () => document.getElementById('stage').style.transform = `scale(${Math.min(innerWidth/1920, innerHeight/1080)})`;
+addEventListener('resize', fit); fit();
+const panels = [...document.querySelectorAll('.panel')];
+const focus = n => panels.forEach((p, i) => p.classList.toggle('focus', i === n));
+panels.forEach((p, i) => p.addEventListener('click', () => focus(i)));
+addEventListener('keydown', e => {
+  if (e.shiftKey && e.code === 'KeyJ') focus(0);
+  if (e.shiftKey && e.code === 'KeyL') focus(1);
+  if (top === self && '1234'.includes(e.key)) location.href = ['unboxed', 'focus-box', 'fades', 'lineless'][e.key - 1] + '.html';
+});
+</script>
