@@ -81,7 +81,12 @@ pub fn look(ui: &mut Ui) {
 
 /// A child of `ui` in `rect`, its body text `size` points.
 pub fn column(ui: &mut Ui, rect: Rect, size: f32) -> Ui {
-    let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
+    salted(ui, rect, size, "column")
+}
+
+fn salted(ui: &mut Ui, rect: Rect, size: f32, salt: &str) -> Ui {
+    let builder = UiBuilder::new().id_salt(salt).max_rect(rect).layout(Layout::top_down(Align::Min));
+    let mut child = ui.new_child(builder);
     let style = child.style_mut();
     let body = style.text_styles.get(&egui::TextStyle::Body).map_or(size, |f| f.size);
     for (name, font) in &mut style.text_styles {
@@ -117,10 +122,14 @@ pub fn head<R>(ui: &mut Ui, rect: Rect, scale: f32, controls: impl FnOnce(&mut U
     controls(&mut child)
 }
 
-/// The room of the apps' list in their column.
-pub fn list_room(rect: Rect, scale: f32) -> Rect {
+/// The `Ui` of the apps' list in their column, its body text `size` points. It has its own id: a scrolling list keeps
+/// its place under its parent's, and the processes' list is beside it.
+pub fn list(ui: &mut Ui, rect: Rect, scale: f32, size: f32) -> Ui {
     let bottom = (rect.bottom() - (SCREEN.1 - LIST.1) * scale).max(rect.top() + LIST.0 * scale);
-    Rect::from_min_max(pos2(rect.left(), rect.top() + LIST.0 * scale), pos2(rect.right(), bottom))
+    let room = Rect::from_min_max(pos2(rect.left(), rect.top() + LIST.0 * scale), pos2(rect.right(), bottom));
+    let mut list = salted(ui, room, size, "apps");
+    list.spacing_mut().item_spacing.y = 0.0;
+    list
 }
 
 /// The height of a list row where the draft's unit is `unit` points.

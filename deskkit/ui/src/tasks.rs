@@ -215,7 +215,9 @@ impl Tasks {
         let top = rect.top() + LIST * scale;
         let bottom = (rect.bottom() - FOOT * scale).max(top);
         let room = Rect::from_min_max(pos2(rect.left() - PAD * unit, top), pos2(rect.right() + PAD * unit, bottom));
-        let mut list = ui.new_child(UiBuilder::new().max_rect(room).layout(Layout::top_down(Align::Min)));
+        // Its own id, or it would share its scroll position with a list beside it.
+        let builder = UiBuilder::new().id_salt("tasks").max_rect(room).layout(Layout::top_down(Align::Min));
+        let mut list = ui.new_child(builder);
         list.spacing_mut().item_spacing.y = 0.0;
         let height = ROW * unit;
         let size = height / theme::metrics(ui.ctx()).row;

@@ -296,8 +296,7 @@ impl Hub {
             self.icon_px = px;
             self.textures.clear();
         }
-        let mut list = hub::column(ui, hub::list_room(rect, scale), 14.0 * unit);
-        list.spacing_mut().item_spacing.y = 0.0;
+        let mut list = hub::list(ui, rect, scale, 14.0 * unit);
         let Self { apps, prompt, lookup, textures, icon_px, .. } = self;
         // Esc drops the highlight.
         let lit = has_keys && prompt.item;
@@ -566,6 +565,34 @@ mod tests {
         assert!(hub.tasks.asking().is_none());
         child.kill().unwrap();
         child.wait().unwrap();
+    }
+
+    #[test]
+    fn the_apps_and_the_processes_scroll_apart() {
+        let (ctx, mut hub) = (Context::default(), hub_of(26));
+        hub.reading.processes = (0..60)
+            .map(|i| system::Process { pid: 100 + i, name: format!("p{i:02}"), memory: 1, ..Default::default() })
+            .collect();
+        hub.read_at = Instant::now() + Duration::from_secs(600);
+        // Whether the first app and the first process are on the screen.
+        let firsts = |hub: &mut Hub, events| {
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1080.0)));
+            let input = RawInput { screen_rect, events, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| hub.show(ui));
+            output.textures_delta.clear();
+            let drawn = |text: &str| {
+                output.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(t) if t.galley.text() == text))
+            };
+            (drawn("a"), drawn("p00"))
+        };
+        assert_eq!(firsts(&mut hub, Vec::new()), (true, true));
+        for _ in 0..25 {
+            firsts(&mut hub, stroke(Key::ArrowDown, Default::default(), ""));
+        }
+        for _ in 0..30 {
+            firsts(&mut hub, Vec::new());
+        }
+        assert_eq!(firsts(&mut hub, Vec::new()), (false, true), "the apps scrolled alone");
     }
 
     #[test]

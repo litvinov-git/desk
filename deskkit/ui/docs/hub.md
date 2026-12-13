@@ -13,7 +13,8 @@ other apps keep the theme's. The theme file does not change these colours.
 - `column(ui, rect, size)`: a child of `ui` for one column, its body text `size` points.
 - `head(ui, rect, scale, controls)`: the band above the apps' list where the search field or the sort guide opens, so the
   list does not move when they close.
-- `list_room(rect, scale)` and `row_height(unit)`: where the apps' list goes and how high a row is. `unit` is the scale
+- `list(ui, rect, scale, size)` and `row_height(unit)`: the apps' list's `Ui` (with an id of its own, so it does not
+  scroll with the processes') and how high a row is. `unit` is the scale
   with the UI zoom: the columns stay, what is listed follows Ctrl +/-.
 - `app_row(ui, unit, lit, name, about, icon)`: the icon (`ICON`, 40 units) or the name's first letter, the name and what
   it is. The highlighted row has a plate and the mark of Enter. The whole row is clicked.

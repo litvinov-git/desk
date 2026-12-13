@@ -824,8 +824,7 @@ fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx, rect: egui::Rect, scale: f32,
         order
     });
     let size = hub::row_height(unit) / deskkit::theme::metrics(ui.ctx()).row;
-    let mut list = hub::column(ui, hub::list_room(rect, scale), 14.0 * unit);
-    list.spacing_mut().item_spacing.y = 0.0;
+    let mut list = hub::list(ui, rect, scale, 14.0 * unit);
     let picked = items::list(&mut list, &mut st.apps, cx.focused, cx.pointed, order.len(), size, |ui, i, lit| {
         let (name, about) = apps[order[i]];
         // The last app has no icon; the seeds are kept apart from the covers'.
