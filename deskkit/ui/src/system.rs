@@ -133,8 +133,8 @@ pub struct Process {
 /// What the processes are listed by, the most first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ProcessOrder {
-    #[default]
     Cpu,
+    #[default]
     Memory,
 }
 

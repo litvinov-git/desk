@@ -1,6 +1,6 @@
 # hub
 
-The desktop's hub: three columns of cards (the time and the machine, the applications, the processes), living on a wlr-layer-shell `BACKGROUND` surface
+The desktop's hub: three columns (the time and the machine, the applications, the processes), a box around the list that has the keys, living on a wlr-layer-shell `BACKGROUND` surface
 that covers every output, below all regular windows. It shows through on an empty workspace, and when the compositor
 hides the windows of a monitor (Super tapped alone). First draft: it works and is meant to be tuned.
 
@@ -13,7 +13,7 @@ binary). Shell commands run from the repository root.
 - `docs/design.md`: what the look is after; read it before changing how anything looks.
 - The look comes from `deskkit` (`deskkit/ui/src/hub.rs`: its own colours, columns, app row; `monitor.rs`: the machine; `tasks.rs`: the processes). New
   looks are drafted in `deskkit/mockup/` first (root `CLAUDE.md`, "Drafting UI"), then ported; do not tune numbers here.
-- Both lists behave as the player's do, except that the apps' search is open from the start.
+- Both lists behave as the player's do, except that their searches are open from the start.
 - Configuration is an environment variable for now: `HUB_ICON_THEME`. The compositor's side (the `hub` namespace, Super, the autostart) is in
   `compositor/compositor/src/config.rs`.
 

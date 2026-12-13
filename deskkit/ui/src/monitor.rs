@@ -1,6 +1,7 @@
-//! The machine at a glance, in the hub's first column, a card for each thing: the time with the battery; the processors
-//! as a figure with their use and the memory's beside it; the network and the Bluetooth devices; the screen's brightness
-//! and the sound, as sliders; the disks. Ported from `deskkit/mockup/free/classic.html`.
+//! The machine at a glance, in the hub's first column, a part for each thing, with no boxes around them: the time with
+//! the battery; the processors as a figure with their use and the memory's beside it; the network and the Bluetooth
+//! devices; the screen's brightness and the sound, as sliders; the disks, at the column's foot. Ported from
+//! `deskkit/mockup/free/focus-box.html`.
 //!
 //! What the machine does not have is left out. This module asks ([`Set`]); the app changes the machine.
 
@@ -98,7 +99,7 @@ enum Card {
 fn height(card: Card, shown: Shown<'_>) -> f32 {
     let status = shown.status;
     match card {
-        Card::Clock => 136.0,
+        Card::Clock => 129.0,
         Card::System => 276.0,
         Card::Network => {
             let wifi = if status.wifi.is_some() { 50.0 } else { 0.0 };
@@ -115,7 +116,7 @@ fn height(card: Card, shown: Shown<'_>) -> f32 {
 }
 
 /// The cards in a column `rect`, where the draft's unit is `unit`; those that do not fit are left out from the foot up,
-/// and the last one reaches the foot.
+/// and the disks stand at the foot.
 fn cards(rect: Rect, unit: f32, shown: Shown<'_>) -> Vec<(Card, Rect)> {
     let mut top = rect.top();
     let mut placed = Vec::new();
@@ -131,7 +132,7 @@ fn cards(rect: Rect, unit: f32, shown: Shown<'_>) -> Vec<(Card, Rect)> {
         top += high + BETWEEN * unit;
     }
     if let Some((Card::Storage, last)) = placed.last_mut() {
-        last.max.y = rect.bottom();
+        *last = last.translate(vec2(0.0, rect.bottom() - last.bottom()));
     }
     placed
 }
@@ -141,7 +142,6 @@ pub fn show(ui: &mut Ui, rect: Rect, unit: f32, time: Time<'_>, shown: Shown<'_>
     let pen = Pen::new(ui, unit);
     let mut set = None;
     for (card, rect) in cards(rect, unit, shown) {
-        pen.card(rect, false);
         match card {
             Card::Clock => clock(&pen, rect, &time, shown.reading),
             Card::System => processors(&pen, rect, shown.reading),
@@ -165,22 +165,17 @@ fn from_right(pen: &Pen, card: Rect, x: f32, y: f32) -> Pos2 {
 
 fn clock(pen: &Pen, card: Rect, time: &Time<'_>, r: &Reading) {
     let (u, room) = (pen.unit, card.width());
-    pen.text(at(pen, card, 23.0, 54.0), At::Left, time.time, 68.0, Weight::SemiBold, oled::INK, room);
-    pen.text(at(pen, card, 25.0, 106.0), At::Left, time.date, 16.0, Weight::Regular, oled::DIM, room);
+    pen.text(at(pen, card, 20.0, 44.0), At::Left, time.time, 68.0, Weight::SemiBold, oled::INK, room);
+    pen.text(at(pen, card, 21.0, 96.0), At::Left, time.date, 16.0, Weight::Regular, oled::DIM, room);
     let Some(battery) = r.battery else { return };
     let reads = match r.seconds_left {
         Some(secs) => format!("{}% · {} left", battery.percent, duration(secs)),
         None if battery.plugged => format!("{}% · plugged in", battery.percent),
         None => format!("{}%", battery.percent),
     };
-    let font = pen.font(13.0, Weight::Regular);
-    let width = pen.painter.layout_no_wrap(reads.clone(), font, oled::INK).size().x + 48.0 * u;
-    let right = from_right(pen, card, 25.0, 68.0);
-    let pill = Rect::from_min_max(right - vec2(width, 16.0 * u), right + vec2(0.0, 16.0 * u));
-    pen.plate(pill, 16.0, oled::RAISE);
-    pen.border(pill, 16.0, oled::LINE);
-    pen.glyph(Glyph::Battery(battery.percent), pos2(pill.left() + 21.0 * u, right.y), 18.0, oled::INK);
-    pen.text(pos2(pill.left() + 36.0 * u, right.y), At::Left, &reads, 13.0, Weight::Regular, oled::INK, width);
+    let right = from_right(pen, card, 21.0, 44.0);
+    let width = pen.text(right, At::Right, &reads, 13.0, Weight::Regular, oled::INK, room);
+    pen.glyph(Glyph::Battery(battery.percent), right - vec2(width + 17.0 * u, 0.0), 18.0, oled::INK);
 }
 
 fn processors(pen: &Pen, card: Rect, r: &Reading) {
@@ -270,16 +265,14 @@ fn network(pen: &Pen, card: Rect, shown: Shown<'_>) {
     ];
     for (i, (glyph, name, now, past)) in traffic.into_iter().enumerate() {
         let min = at(pen, card, 21.0, top) + vec2(i as f32 * (wide + 10.0 * u), 0.0);
-        let tile = Rect::from_min_size(min, vec2(wide, 107.0 * u));
-        pen.plate(tile, 12.0, oled::RAISE);
-        let inner = |x: f32, y: f32| tile.min + vec2(x, y) * u;
-        pen.glyph(glyph, inner(22.0, 21.0), 16.0, oled::DIM);
-        pen.text(inner(38.0, 20.0), At::Left, name, 14.0, Weight::Regular, oled::DIM, wide);
+        let inner = |x: f32, y: f32| min + vec2(x, y) * u;
+        pen.glyph(glyph, inner(8.0, 21.0), 16.0, oled::DIM);
+        pen.text(inner(24.0, 20.0), At::Left, name, 14.0, Weight::Regular, oled::DIM, wide);
         let (value, scale) = rate(now);
-        let width = pen.text(inner(14.0, 49.0), At::Left, &value, 22.0, Weight::SemiBold, oled::INK, wide);
-        let after = inner(20.0, 52.0) + vec2(width, 0.0);
+        let width = pen.text(inner(0.0, 49.0), At::Left, &value, 22.0, Weight::SemiBold, oled::INK, wide);
+        let after = inner(6.0, 52.0) + vec2(width, 0.0);
         pen.text(after, At::Left, scale, 13.0, Weight::Medium, oled::DIM, wide);
-        let graph_room = Rect::from_min_size(inner(14.0, 70.0), vec2(wide - 28.0 * u, 26.0 * u));
+        let graph_room = Rect::from_min_size(inner(0.0, 70.0), vec2(wide, 26.0 * u));
         graph(&pen.painter, graph_room, past, u);
     }
     let Some(bluetooth) = &shown.status.bluetooth else { return };

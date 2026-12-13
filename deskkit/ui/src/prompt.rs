@@ -269,8 +269,9 @@ impl<T> Prompt<T> {
             .align(egui::Align2::LEFT_CENTER)
             .desired_width(rect.width());
         let shown = ui.put(rect, edit);
-        // Not after the search was closed again before its box was drawn.
-        if std::mem::take(&mut self.focus) && self.takes_text() {
+        // Not after the search was closed again before its box was drawn, and not while another region has the keys:
+        // the request waits, or the field there would lose the keyboard.
+        if focused && std::mem::take(&mut self.focus) && self.takes_text() {
             shown.request_focus();
         }
         if shown.gained_focus() {

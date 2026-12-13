@@ -13,6 +13,8 @@ use crate::{
 /// The keys drawn on caps as their marks: not every font has them.
 pub const SHIFT: &str = "Shift";
 pub const ENTER: &str = "Enter";
+pub const UP: &str = "Up";
+pub const DOWN: &str = "Down";
 
 /// Which end of a line of text its position is.
 #[derive(Clone, Copy, PartialEq)]
@@ -74,9 +76,12 @@ impl Pen {
         self.painter.rect_stroke(rect, self.radius(radius), stroke, StrokeKind::Inside);
     }
 
+    /// A card's ground, with a box around it only while it has the keys.
     pub fn card(&self, rect: Rect, focused: bool) {
         self.plate(rect, 16.0, oled::GROUND);
-        self.border(rect, 16.0, if focused { oled::ACCENT } else { oled::LINE });
+        if focused {
+            self.border(rect, 16.0, oled::ACCENT);
+        }
     }
 
     /// A card's title in capitals at its top left, `beside` at its top right.
@@ -117,7 +122,7 @@ impl Pen {
     }
 
     pub(crate) fn cap_width(&self, key: &str) -> f32 {
-        if key == SHIFT || key == ENTER {
+        if [SHIFT, ENTER, UP, DOWN].contains(&key) {
             return 24.0 * self.unit;
         }
         let galley = self.painter.layout_no_wrap(key.into(), self.font(11.0, Weight::Medium), oled::SOFT);
@@ -132,6 +137,8 @@ impl Pen {
         match key {
             SHIFT => self.glyph(Glyph::Shift, rect.center(), 12.0, oled::SOFT),
             ENTER => self.glyph(Glyph::Enter, rect.center(), 12.0, oled::SOFT),
+            UP => self.glyph(Glyph::Up, rect.center(), 12.0, oled::SOFT),
+            DOWN => self.glyph(Glyph::Down, rect.center(), 12.0, oled::SOFT),
             _ => {
                 self.text(rect.center(), At::Center, key, 11.0, Weight::Medium, oled::SOFT, width);
             }

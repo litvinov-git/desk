@@ -66,7 +66,8 @@ keys for list behaviour. If it does, that belongs in deskkit.
 | Pointer takes the focus, arrows the app used | `focus::pointed`, `focus::follow_pointer`, `input::plain_arrow` |
 | Lock screen | `lock::draw` |
 | The hub's and the lock's plates, text, glyphs, key caps | `pen::Pen` |
-| Hub layout | `hub::columns`, `hub::column`, `hub::head`, `hub::app_row`, `hub::keys` |
+| Hub layout | `hub::columns`, `hub::apps_card`, `hub::app_row`, `hub::keys` |
+| Key hints at a card's foot, by what its list is doing | `hub::foot`, `hub::Doing`, `hub::hints` |
 | Line drawings (the hub's only) | `glyph::paint` |
 | Machine panel (time, CPU, memory, links, levels, disks) | `monitor::show` |
 | Processes: list, search, sort, end one | `tasks::Tasks` |
@@ -103,8 +104,8 @@ keys for list behaviour. If it does, that belongs in deskkit.
 
 ## Look
 - The hub and the lock have their own look, chosen by the user (`deskkit/ui/docs/hub.md`, `hub/docs/design.md`,
-  `lock/docs/design.md`): black, `theme::oled`, round corners; the hub in cards, the lock with no boxes around its
-  parts and no key hints. The points below are for everything else.
+  `lock/docs/design.md`): black, `theme::oled`, round corners; the hub with one box, around the list that has the keys,
+  the lock with no boxes around its parts and no key hints. The points below are for everything else.
 - Colours only from `theme::Palette` or `ui.visuals()`; sizes from `theme::Metrics` (`theme::metrics(ctx)`) and the body
   text style. A new token goes into `theme.rs` and the mockup (`kit.js` `DEFAULTS`, `kit.css`).
 - Dark only, **square corners** (radius 0), flat: no shadows, gradients, rounded boxes, separator lines, or boxes around

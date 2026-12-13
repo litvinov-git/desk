@@ -100,7 +100,7 @@ impl Hub {
             apps,
             keys: Keymap::default(),
             prompt: fresh(),
-            sort: Sort::Name,
+            sort: Sort::Used,
             reverse: false,
             tasks: Tasks::default(),
             focus: Region::Apps,
@@ -214,7 +214,8 @@ impl Hub {
         }
         if let Some(rect) = columns.tasks {
             let focused = self.focus == Region::Tasks;
-            let act = self.tasks.show(ui, rect, columns.scale, unit, &self.keys, &self.reading, focused, pointed);
+            let help = self.help;
+            let act = self.tasks.show(ui, rect, columns.scale, unit, &self.keys, &self.reading, focused, pointed, help);
             if let Some(act) = act {
                 self.carry_out(act);
             }
@@ -301,12 +302,12 @@ impl Hub {
         }
         let has_keys = self.focus == Region::Apps;
         let typed = has_keys && self.prompt.takes_text();
+        let doing = hub::Doing::of(&self.prompt, has_keys, self.help);
         let (prompt, count) = (&mut self.prompt, self.apps.len());
         let search = |ui: &mut Ui, room, font| {
             prompt.search_box(ui, "hub", room, font, "Search applications…", has_keys);
         };
-        let (room, picked) =
-            hub::apps_card(ui, rect, scale, has_keys, typed, choosing, count, &chips, &self.keys, search);
+        let (room, picked) = hub::apps_card(ui, rect, scale, doing, typed, choosing, count, &chips, &self.keys, search);
         if let Some(letter) = picked {
             self.pick_sort(letter);
             ui.ctx().request_repaint();
@@ -522,6 +523,19 @@ mod tests {
     }
 
     #[test]
+    fn both_searches_are_open_and_the_focused_column_is_typed_into() {
+        let (ctx, mut hub) = (Context::default(), hub_of(3));
+        frame(&ctx, &mut hub, Vec::new());
+        frame(&ctx, &mut hub, Vec::new());
+        frame(&ctx, &mut hub, stroke(Key::B, Default::default(), "b"));
+        assert_eq!((hub.prompt.query.as_str(), hub.tasks.prompt.query.as_str()), ("b", ""));
+        shift(&ctx, &mut hub, Key::L);
+        frame(&ctx, &mut hub, Vec::new());
+        frame(&ctx, &mut hub, stroke(Key::Z, Default::default(), "z"));
+        assert_eq!((hub.prompt.query.as_str(), hub.tasks.prompt.query.as_str()), ("b", "z"));
+    }
+
+    #[test]
     fn shift_moves_between_the_columns_and_each_has_its_own_search_and_sort() {
         let (ctx, (mut hub, mut child)) = (Context::default(), hub_with_a_child());
         let at = marks(&ctx, &mut hub, Vec::new());
@@ -531,10 +545,13 @@ mod tests {
         assert_eq!((hub.focus, hub.prompt.query.as_str()), (Region::Tasks, ""));
         let at = marks(&ctx, &mut hub, Vec::new());
         assert!(at.0.is_none() && at.1.is_some(), "{at:?}");
+        // Their search is being typed at once.
+        assert!(hub.tasks.prompt.takes_text());
+        press(&ctx, &mut hub, Key::Escape);
         press(&ctx, &mut hub, Key::S);
-        press(&ctx, &mut hub, Key::M);
-        assert_eq!(hub.tasks.order, ProcessOrder::Memory);
-        assert_eq!(hub.sort, Sort::Name);
+        press(&ctx, &mut hub, Key::C);
+        assert_eq!(hub.tasks.order, ProcessOrder::Cpu);
+        assert_eq!(hub.sort, Sort::Used);
         press(&ctx, &mut hub, Key::F);
         frame(&ctx, &mut hub, Vec::new());
         frame(&ctx, &mut hub, stroke(Key::Z, Default::default(), "z"));

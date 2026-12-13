@@ -8,7 +8,7 @@
 
 use crate::{
     glyph::Glyph,
-    hub::{self, At, Hint, Pen},
+    hub::{self, At, Doing, Foot, Hint, Pen},
     items,
     keys::Keymap,
     monitor,
@@ -73,9 +73,12 @@ pub struct Tasks {
 }
 
 impl Default for Tasks {
+    /// The search is open, and typed into as soon as the column has the focus; the highlight on the first process.
     fn default() -> Self {
+        let mut prompt = Prompt::lit();
+        prompt.open_search();
         Self {
-            prompt: Prompt::lit(),
+            prompt,
             order: ProcessOrder::default(),
             reverse: false,
             chosen: None,
@@ -87,7 +90,7 @@ impl Default for Tasks {
 }
 
 impl Tasks {
-    /// Nothing open, the highlight at the top. The order stays.
+    /// An empty search, the highlight at the top. The order stays.
     pub fn reset(&mut self) {
         *self = Self { order: self.order, reverse: self.reverse, ..Self::default() };
         self.prompt.top = true;
@@ -192,6 +195,7 @@ impl Tasks {
         reading: &Reading,
         focused: bool,
         pointed: bool,
+        help: bool,
     ) -> Option<Act> {
         let pen = Pen::new(ui, scale);
         pen.card(rect, focused);
@@ -201,19 +205,9 @@ impl Tasks {
         let room = hub::search_frame(&pen, rect, typed, &keys.search.label());
         let font = pen.font(14.0, Weight::Regular);
         self.prompt.search_box(ui, "tasks", room, font, "Search processes…", focused);
-        let act = self.head(ui, &pen, rect);
+        let act = self.head(ui, &pen, rect, unit);
 
-        let [_, (_, left), _, _] = keys.focus();
-        let letters = |sort: char| [hub::caps(&keys.sort), vec![sort.to_uppercase().to_string()]].concat();
-        let foot: [Hint; 6] = [
-            (vec![hub::ENTER.into()], "Actions"),
-            (vec![ACTIONS[0].1.to_uppercase().to_string()], "Terminate"),
-            (vec![ACTIONS[1].1.to_uppercase().to_string()], "Kill"),
-            (letters(SORTS[0].1), "CPU"),
-            (letters(SORTS[1].1), "Memory"),
-            (hub::caps(&left), "Apps"),
-        ];
-        let bottom = hub::hints(&pen, rect, &foot);
+        let bottom = hub::hints(&pen, rect, &self.foot(keys, focused, help));
 
         let all = &reading.processes;
         let listed = self.listed(all);
@@ -231,7 +225,8 @@ impl Tasks {
         }
         let before = self.prompt.selected;
 
-        let top = rect.top() + 131.0 * scale;
+        // Level with the first app.
+        let top = rect.top() + 145.0 * scale;
         let room = Rect::from_min_max(
             pos2(rect.left() + 17.0 * scale, top),
             pos2(rect.right() - 17.0 * scale, bottom.max(top)),
@@ -254,12 +249,35 @@ impl Tasks {
         act
     }
 
+    /// The keys that do something as the column is now.
+    fn foot(&self, keys: &Keymap, focused: bool, help: bool) -> Vec<Hint<'static>> {
+        let [_, (_, left), _, (_, right)] = keys.focus();
+        // The open actions of a process take its keys.
+        if focused && !help && self.asking.is_some() {
+            let key = |letter: char| vec![letter.to_uppercase().to_string()];
+            let mut hints: Vec<Hint> =
+                vec![(key(ACTIONS[0].1), "Terminate"), (key(ACTIONS[1].1), "Kill"), (vec!["Esc".into()], "Cancel")];
+            hints.push((hub::caps(&left), "Apps"));
+            return hints;
+        }
+        let doing = Doing::of(&self.prompt, focused, help);
+        let of = Foot {
+            enter: "Actions",
+            here: (hub::caps(&right), "Processes"),
+            there: (hub::caps(&left), "Apps"),
+            sorts: &[(SORTS[0].1, "CPU"), (SORTS[1].1, "Memory")],
+        };
+        hub::foot(keys, doing, &of)
+    }
+
     /// The line over the list: the columns' names, which order by a click, with their keys while the order is asked for;
-    /// or in its place the actions of a process, or what went wrong.
-    fn head(&mut self, ui: &mut Ui, pen: &Pen, rect: Rect) -> Option<Act> {
+    /// or in its place the actions of a process, or what went wrong. The names stand over the list's columns, which are
+    /// laid out in the list's `unit`: it follows the UI zoom, the card does not.
+    fn head(&mut self, ui: &mut Ui, pen: &Pen, rect: Rect, unit: f32) -> Option<Act> {
         let u = pen.unit;
-        let y = rect.top() + 115.0 * u;
-        let (left, right) = (rect.left() + 29.0 * u, rect.right() - 29.0 * u);
+        // Level with the apps' sort chips.
+        let y = rect.top() + 121.0 * u;
+        let (left, right) = (rect.left() + 17.0 * u + 12.0 * unit, rect.right() - 17.0 * u - 12.0 * unit);
         pen.line(pos2(rect.left() + 17.0 * u, y + 15.0 * u), pos2(rect.right() - 17.0 * u, y + 15.0 * u));
         if let Some(target) = self.asking.clone() {
             let room = rect.width() * 0.3;
@@ -297,17 +315,16 @@ impl Tasks {
             pen.text(pos2(left, y), At::Left, "Name", 12.0, Weight::Regular, oled::DIM, rect.width());
         }
         for ((order, letter, _), (name, inset)) in SORTS.into_iter().zip([("CPU", CPU), ("Memory", MEMORY)]) {
-            let end = pos2(rect.right() - (17.0 + inset) * u, y);
+            let end = pos2(rect.right() - 17.0 * u - inset * unit, y);
             let on = order == self.order;
             let color = if on { oled::INK } else { oled::DIM };
-            // The one listed by has the way it goes after it.
-            let mark = if on { 14.0 * u } else { 0.0 };
+            // The name ends where the figures under it do, so the one listed by has the way it goes before it.
+            let mut width = pen.text(end, At::Right, name, 12.0, Weight::Regular, color, rect.width());
             if on {
                 let way = if self.reverse { Glyph::Up } else { Glyph::Down };
-                pen.glyph(way, end - vec2(5.0 * u, 0.0), 11.0, color);
+                pen.glyph(way, end - vec2(width + 9.0 * u, 0.0), 11.0, color);
+                width += 14.0 * u;
             }
-            let text = end - vec2(mark, 0.0);
-            let width = mark + pen.text(text, At::Right, name, 12.0, Weight::Regular, color, rect.width());
             if choosing {
                 pen.cap_to(end - vec2(width + 6.0 * u, 0.0), &letter.to_uppercase().to_string());
             }
@@ -335,11 +352,12 @@ fn row(ui: &mut Ui, unit: f32, lit: bool, p: &Process) -> egui::Response {
     let y = row.center().y;
     let right = |inset: f32| pos2(row.right() - inset * unit, y);
     let left = row.left() + 12.0 * unit;
-    let bar_left = row.right() - 320.0 * unit;
+    // A short bar next to the figures: the name has the rest.
+    let bar_left = row.right() - 224.0 * unit;
     let name_room = bar_left - left - 12.0 * unit;
     pen.text(pos2(left, y), At::Left, &p.name, 14.0, Weight::Regular, oled::INK, name_room);
     if bar_left > left {
-        let bar = Rect::from_min_max(pos2(bar_left, y - 3.0 * unit), pos2(bar_left + 130.0 * unit, y + 3.0 * unit));
+        let bar = Rect::from_min_max(pos2(bar_left, y - 3.0 * unit), pos2(bar_left + 56.0 * unit, y + 3.0 * unit));
         // Loads are small shares of all the processors: the bar is full at a tenth.
         pen.bar(bar, p.cpu * 11.0);
     }
@@ -369,11 +387,37 @@ mod tests {
     }
 
     #[test]
+    fn the_columns_names_end_where_their_figures_do_at_any_zoom() {
+        for unit in [1.0, 1.25] {
+            let ctx = egui::Context::default();
+            let card = Rect::from_min_size(pos2(0.0, 0.0), vec2(556.0, 800.0));
+            let reading = Reading { processes: all(), ..Default::default() };
+            let mut tasks = Tasks::default();
+            let input = egui::RawInput { screen_rect: Some(card), ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                tasks.show(ui, card, 1.0, unit, &Keymap::default(), &reading, false, false, false);
+            });
+            output.textures_delta.clear();
+            let right = |text: &str| {
+                let drawn = output.shapes.iter().find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == text => Some(t.pos.x + t.galley.size().x),
+                    _ => None,
+                });
+                drawn.unwrap_or_else(|| panic!("{text} is not drawn"))
+            };
+            assert!((right("CPU") - right("30.0%")).abs() < 1.0, "at {unit}");
+            assert!((right("Memory") - right(&system::human(900))).abs() < 1.0, "at {unit}");
+        }
+    }
+
+    #[test]
     fn listed_by_the_processor_or_the_memory_inverted_and_searched() {
         let mut tasks = Tasks::default();
+        assert!(tasks.prompt.takes_text());
+        assert_eq!(tasks.listed(&all()), [0, 2, 1]);
+        tasks.pick_sort('c');
         assert_eq!(tasks.listed(&all()), [1, 2, 0]);
         tasks.pick_sort('m');
-        assert_eq!(tasks.listed(&all()), [0, 2, 1]);
         tasks.pick_sort(INVERT);
         assert_eq!(tasks.listed(&all()), [1, 2, 0]);
         tasks.prompt.open_search();

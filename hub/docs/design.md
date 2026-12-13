@@ -1,6 +1,6 @@
 # The hub's look
 
-Built from `deskkit/mockup/free/classic.html` (open it in a browser; fake data, drawn at 1920x1080). How the code draws it:
+Built from `deskkit/mockup/free/focus-box.html` (open it in a browser; fake data, drawn at 1920x1080). How the code draws it:
 `deskkit/ui/docs/hub.md`, `monitor.md`, `tasks.md`, `glyph.md`. This file says what the design is after, so a change does
 not undo it.
 
@@ -13,11 +13,13 @@ aside on purpose. The keys stayed.
 
 - Three columns: the machine, the applications as a list, the processes. The middle one is the widest.
 - Monochrome, in the colours of the OLED Firefox theme: pure black, thin grey borders. The app icons keep their colours.
-- Cards with round corners and titles; the focused one has a lighter border.
+- One box only (the user's choice, among drafts with other ways to part the columns): around the list that has the keys.
+  Titles and spacing part the rest.
+- The keys at a list's foot are the ones that work now; the other list shows only the key that leads to it.
 - The processors are the tray of slabs from the earlier design, not rings.
 - No CPU / memory switch over the processes: the columns' names order them.
-- Sliders for brightness, volume and microphone; search boxes; sort chips; the keys written at the foot of each list.
-- The apps are sorted by name, newest or most used. No random order.
+- Sliders for brightness, volume and microphone; search boxes; sort chips.
+- The apps are sorted by most used (the default), name or newest. No random order. The processes are listed by memory.
 
 ## Not drawn
 

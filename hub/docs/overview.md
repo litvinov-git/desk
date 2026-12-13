@@ -22,21 +22,21 @@ EGL. Source in `hub/src/`:
   keyboard interactivity `OnDemand`, namespace `hub`. The compositor decides when it has the keyboard (see
   `compositor/docs/architecture.md`, "The hub"). When it gets the keyboard the search is cleared and being typed, and the
   first application is highlighted.
-- The page is three columns of cards (`deskkit::hub::columns`): the time and the machine (`deskkit::monitor`), the
+- The page is three columns (`deskkit::hub::columns`): the time and the machine (`deskkit::monitor`), the
   applications as a list (icon, name, what it is) and the processes (`deskkit::tasks`). The look is the hub's own
   (`design.md`).
 - Brightness, volume and microphone are sliders. A change goes to the status thread: `wpctl`, else `pactl`, and logind's
   `SetBrightness` (never under 1%), then everything is read again.
 - Apps and processes each have their own search, sort and highlight, with the desktop's keys (default `Keymap`): `f`
-  searches, `s` sorts, `i j k l` and the arrows move, Esc unwinds a step at a time. The focus starts on the apps with the
-  search being typed; Shift + `j` / `l` moves it (also while typing), and so does a click, or the pointer while nothing is
-  typed. `?` shows the keys in the machine's place.
-- Apps: sorted by name, new or used (`s` then `u`: the most launched from the hub first, counted in
+  searches, `s` sorts, `i j k l` and the arrows move, Esc unwinds a step at a time. The focus starts on the apps, and both
+  searches are open: the column that has the focus is typed into. Shift + `j` / `l` moves it (also while typing), and so
+  does a click, or the pointer while nothing is typed. `?` shows the keys in the machine's place.
+- Apps: sorted by use (the default), name or newest (`s` then `u`: the most launched from the hub first, counted in
   `$XDG_STATE_HOME/hub/launches`), `i` inverts. Enter or a click launches and closes the search. "New" is by the
   desktop file's status change time (when it was installed). Tab does nothing. The compositor brings the windows back when
   the new window appears. `Exec` runs through `sh -c '{ ... ; } &'` so the hub never collects zombies. `Terminal=true`
   apps run with `$TERMINAL -e` (xterm if unset).
-- Processes: listed by CPU or memory (`s` then `c` or `m`, or a click on the column's glyph; kept while the hub runs).
+- Processes: listed by memory (the default) or CPU (`s` then `c` or `m`, or a click on the column's glyph; kept while the hub runs).
   Enter or a click, then `t` (SIGTERM) or `x` (SIGKILL). The signal is sent only if the pid still has the start time it
   had when asked, never to pid 1 or a group; a refusal is shown in the column's head.
 - Ctrl `+`, `-` and `0` zoom (egui's zoom factor on top of the output's scale); it is remembered. The zoom changes the

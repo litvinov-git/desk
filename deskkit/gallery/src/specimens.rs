@@ -749,7 +749,7 @@ fn fake_tasks() -> [Tasks; 5] {
     all[1].prompt.open_search();
     all[1].prompt.query = "mpd".into();
     all[2].prompt.mode = Mode::Sort;
-    all[2].order = ProcessOrder::Memory;
+    all[2].order = ProcessOrder::Cpu;
     let (reading, _) = fake_machine();
     all[3].ask(&reading.processes[3]);
     all[4].fail("systemd: Operation not permitted (os error 1)".into());
@@ -759,7 +759,8 @@ fn fake_tasks() -> [Tasks; 5] {
 fn lone_tasks(ui: &mut Ui, st: &mut State, cx: &Ctx, state: usize) {
     let (reading, _) = fake_machine();
     let (rect, scale) = lone_column(ui);
-    st.tasks[state].show(ui, rect, scale, scale, &Default::default(), &reading, cx.focused, cx.pointed);
+    // With the keys, or its states would all show the hints of a column that is looked at from the other.
+    st.tasks[state].show(ui, rect, scale, scale, &Default::default(), &reading, true, cx.pointed, false);
 }
 
 fn hub_tasks(ui: &mut Ui, st: &mut State, cx: &Ctx) {
@@ -804,24 +805,26 @@ fn hub_of(ui: &mut Ui, st: &mut State, cx: &Ctx, machine: impl FnOnce(&mut Ui, e
     hub_apps(ui, st, cx, columns.apps, columns.scale, unit);
     if let Some(rect) = columns.tasks {
         let (reading, _) = fake_machine();
-        st.tasks[0].show(ui, rect, columns.scale, unit, &Default::default(), &reading, false, cx.pointed);
+        st.tasks[0].show(ui, rect, columns.scale, unit, &Default::default(), &reading, false, cx.pointed, false);
     }
 }
 
 fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx, rect: egui::Rect, scale: f32, unit: f32) {
     let choosing = st.apps.mode == Mode::Sort;
-    let mut chips = vec![('a', "A–Z", true), ('n', "Newest", false), ('u', "Most used", false)];
+    let mut chips = vec![('a', "A–Z", false), ('n', "Newest", false), ('u', "Most used", true)];
     if choosing || st.apps_reverse {
         chips.push((INVERT, "Inverted", st.apps_reverse));
     }
-    let typed = cx.focused && st.apps.takes_text();
+    // The hub as it opens: the apps have the keys.
+    let typed = st.apps.takes_text();
+    let doing = hub::Doing::of(&st.apps, true, false);
     let prompt = &mut st.apps;
     let search = |ui: &mut Ui, room, font| {
         prompt.search_box(ui, "apps", room, font, "Search applications…", cx.focused);
     };
     let keys = Default::default();
     let count = APPS.len() * 5;
-    let (room, picked) = hub::apps_card(ui, rect, scale, cx.focused, typed, choosing, count, &chips, &keys, search);
+    let (room, picked) = hub::apps_card(ui, rect, scale, doing, typed, choosing, count, &chips, &keys, search);
     if let Some(letter) = picked {
         st.sort_apps(letter);
     }

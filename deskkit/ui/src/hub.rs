@@ -1,6 +1,7 @@
-//! The hub's look and layout: three columns of cards on black (the machine, `monitor`; the applications; the processes,
-//! `tasks`), the pieces they are drawn with ([`Pen`]) and the applications' card. Ported from
-//! `deskkit/mockup/free/classic.html`; sizes and positions are the ones there.
+//! The hub's look and layout: three columns on black (the machine, `monitor`; the applications; the processes,
+//! `tasks`), with a box only around the list that has the keys, the pieces they are drawn with ([`Pen`]), the
+//! applications' card and the key hints at a card's foot. Ported from `deskkit/mockup/free/focus-box.html`; sizes and
+//! positions are the ones there.
 //!
 //! Everything is the draft's on a 1920x1080 screen and grows with the screen. The cards do not follow the UI zoom; what
 //! is listed in them does.
@@ -8,6 +9,7 @@
 use crate::{
     glyph::Glyph,
     keys::{Bind, Keymap},
+    prompt::{INVERT, Mode, Prompt},
     routing, tasks,
     theme::oled,
     widgets,
@@ -17,7 +19,7 @@ use egui::{
 };
 use fastframe_fonts::Weight;
 
-pub use crate::pen::{At, ENTER, Pen, SHIFT};
+pub use crate::pen::{At, DOWN, ENTER, Pen, SHIFT, UP};
 
 /// An app's icon on its row, at the draft's scale.
 pub const ICON: f32 = 36.0;
@@ -92,13 +94,93 @@ pub fn caps(bind: &Bind) -> Vec<String> {
 }
 
 /// Keys and what they do, as the bar at a card's foot shows them.
-pub type Hint = (Vec<String>, &'static str);
+pub type Hint<'a> = (Vec<String>, &'a str);
+
+/// What a list is doing, which decides the keys its foot shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Doing {
+    /// Another column has the keys.
+    Away,
+    /// The keybinds list is open.
+    Help,
+    /// Its search is being typed; `searched` once there is something in it.
+    Typing {
+        searched: bool,
+    },
+    /// Its search is open, and the keys are the list's.
+    Searched,
+    Browsing,
+    /// An order is being picked.
+    Sorting,
+}
+
+impl Doing {
+    pub fn of<T>(prompt: &Prompt<T>, focused: bool, help: bool) -> Self {
+        match prompt.mode {
+            _ if help => Self::Help,
+            _ if !focused => Self::Away,
+            Mode::Sort => Self::Sorting,
+            Mode::Search if prompt.takes_text() => Self::Typing { searched: prompt.searching() },
+            Mode::Search => Self::Searched,
+            Mode::Idle => Self::Browsing,
+        }
+    }
+}
+
+/// What the hints of a list are made of.
+pub struct Foot<'s, 'a> {
+    /// What Enter does to the highlighted item.
+    pub enter: &'a str,
+    /// The key that brings the keys to this list, under the list's name.
+    pub here: Hint<'a>,
+    /// The same for the list beside it.
+    pub there: Hint<'a>,
+    /// The orders, as (letter, name).
+    pub sorts: &'s [(char, &'a str)],
+}
+
+/// The keys that do something in a list as it is now.
+pub fn foot<'a>(keys: &Keymap, doing: Doing, of: &Foot<'_, 'a>) -> Vec<Hint<'a>> {
+    let [(_, up), _, (_, down), _] = keys.motions();
+    let moves = |shown| -> Hint<'a> { (shown, "Move") };
+    let motions = || moves([caps(up), caps(down)].concat());
+    let enter = (vec![ENTER.into()], of.enter);
+    let there = of.there.clone();
+    let esc = |does| (vec!["Esc".into()], does);
+    match doing {
+        Doing::Away => vec![of.here.clone()],
+        Doing::Help => vec![([caps(&keys.help), vec!["Esc".into()]].concat(), "Close")],
+        Doing::Typing { searched } => vec![
+            moves(vec![UP.into(), DOWN.into()]),
+            enter,
+            esc(if searched { "Leave search" } else { "Close search" }),
+            there,
+        ],
+        Doing::Searched | Doing::Browsing => {
+            let open = doing == Doing::Searched;
+            let mut hints = vec![motions(), enter, (caps(&keys.search), if open { "Edit search" } else { "Search" })];
+            hints.push((caps(&keys.sort), "Sort"));
+            if open {
+                hints.push(esc("Close search"));
+            }
+            hints.extend([there, (caps(&keys.help), "All keys")]);
+            hints
+        }
+        Doing::Sorting => {
+            let letter = |&(letter, name): &(char, &'a str)| (vec![letter.to_uppercase().to_string()], name);
+            let mut hints: Vec<_> = of.sorts.iter().map(letter).collect();
+            hints.push(letter(&(INVERT, "Invert")));
+            hints.push(esc("Close"));
+            hints
+        }
+    }
+}
 
 /// The key hints over the foot of `card`, under a line, in as many lines as they take. Returns the line's height, which
 /// is where what is above them ends.
 pub fn hints(pen: &Pen, card: Rect, hints: &[Hint]) -> f32 {
     let u = pen.unit;
-    let (left, right) = (card.left() + 21.0 * u, card.right() - 21.0 * u);
+    let (left, right) = (card.left() + 17.0 * u, card.right() - 17.0 * u);
     let width = |(keys, does): &Hint| {
         let caps: f32 = keys.iter().map(|k| pen.cap_width(k) + 6.0 * u).sum();
         let font = pen.font(12.5, Weight::Regular);
@@ -112,7 +194,7 @@ pub fn hints(pen: &Pen, card: Rect, hints: &[Hint]) -> f32 {
             lines.push(Vec::new());
             x = left;
         }
-        x += w + 16.0 * u;
+        x += w + 10.0 * u;
         if let Some(line) = lines.last_mut() {
             line.push(hint);
         }
@@ -126,7 +208,7 @@ pub fn hints(pen: &Pen, card: Rect, hints: &[Hint]) -> f32 {
             for key in keys {
                 x += pen.cap(pos2(x, y), key) + 6.0 * u;
             }
-            x += pen.text(pos2(x, y), At::Left, does, 12.5, Weight::Regular, oled::DIM, right - x) + 16.0 * u;
+            x += pen.text(pos2(x, y), At::Left, does, 12.5, Weight::Regular, oled::DIM, right - x) + 10.0 * u;
         }
     }
     top
@@ -189,7 +271,7 @@ pub fn apps_card(
     ui: &mut Ui,
     rect: Rect,
     scale: f32,
-    focused: bool,
+    doing: Doing,
     typed: bool,
     choosing: bool,
     count: usize,
@@ -199,7 +281,7 @@ pub fn apps_card(
 ) -> (Rect, Option<char>) {
     let pen = Pen::new(ui, scale);
     let u = scale;
-    pen.card(rect, focused);
+    pen.card(rect, !matches!(doing, Doing::Away));
     pen.title(rect, "Applications", &format!("{count} installed"));
     let room = search_frame(&pen, rect, typed, &keys.search.label());
     search(ui, room, pen.font(14.0, Weight::Regular));
@@ -216,17 +298,11 @@ pub fn apps_card(
     let cap = pen.cap_to(pos2(rect.right() - 17.0 * u, y), &keys.sort.label());
     let at = pos2(rect.right() - 23.0 * u - cap, y);
     pen.text(at, At::Right, "Sort", 12.5, Weight::Regular, oled::DIM, rect.width());
-    let [(_, up), _, (_, down), _] = keys.motions();
-    let [_, _, _, (_, right)] = keys.focus();
-    let foot: [Hint; 6] = [
-        ([caps(up), caps(down)].concat(), "Move"),
-        (vec![ENTER.into()], "Open"),
-        (caps(&keys.search), "Search"),
-        (caps(&keys.sort), "Sort"),
-        (caps(&right), "Processes"),
-        (caps(&keys.help), "All keys"),
-    ];
-    let bottom = hints(&pen, rect, &foot);
+    let [_, (_, left), _, (_, right)] = keys.focus();
+    // "Inverted" is the chip's name, not an order's: the hints have their own word for it.
+    let sorts: Vec<_> = chips.iter().filter(|c| c.0 != INVERT).map(|&(letter, name, _)| (letter, name)).collect();
+    let of = Foot { enter: "Open", here: (caps(&left), "Apps"), there: (caps(&right), "Processes"), sorts: &sorts };
+    let bottom = hints(&pen, rect, &foot(keys, doing, &of));
     let list = Rect::from_min_max(
         pos2(rect.left() + 17.0 * u, rect.top() + 145.0 * u),
         pos2(rect.right() - 17.0 * u, bottom.max(rect.top() + 145.0 * u)),
@@ -243,11 +319,10 @@ pub fn list_ui(ui: &mut Ui, room: Rect, salt: &str) -> Ui {
     list
 }
 
-/// The keybinds list in a card: the keys of a list, those between the columns and on a process, with `sorts` the apps'
+/// The keybinds list in the machine's place: the keys of a list, those between the columns and on a process, with `sorts` the apps'
 /// orders as (letter, name).
 pub fn keys(ui: &mut Ui, rect: Rect, scale: f32, keys: &Keymap, sorts: &[(char, &str)]) {
     let pen = Pen::new(ui, scale);
-    pen.card(rect, false);
     pen.title(rect, "Keys", "");
     let processes = tasks::SORTS.map(|(_, letter, name)| (letter, name));
     let sorts: Vec<_> = sorts.iter().copied().chain(processes).collect();
@@ -324,6 +399,23 @@ mod tests {
         assert!(narrow.machine.is_none() && narrow.tasks.is_some());
         assert!(at(500.0, 900.0).tasks.is_none());
         assert!(at(500.0, 900.0).apps.width() <= 500.0);
+    }
+
+    #[test]
+    fn the_foot_shows_the_keys_that_work() {
+        let keys = Keymap::default();
+        let [_, (_, left), _, (_, right)] = keys.focus();
+        let sorts = [('c', "CPU")];
+        let (here, there) = ((caps(&left), "Apps"), (caps(&right), "Processes"));
+        let of = Foot { enter: "Open", here, there, sorts: &sorts };
+        let does = |doing| foot(&keys, doing, &of).iter().map(|h| h.1).collect::<Vec<_>>();
+        assert_eq!(does(Doing::Away), ["Apps"]);
+        assert_eq!(does(Doing::Help), ["Close"]);
+        assert_eq!(does(Doing::Typing { searched: false }), ["Move", "Open", "Close search", "Processes"]);
+        assert_eq!(does(Doing::Typing { searched: true })[2], "Leave search");
+        assert_eq!(does(Doing::Browsing), ["Move", "Open", "Search", "Sort", "Processes", "All keys"]);
+        assert_eq!(does(Doing::Searched)[2..5], ["Edit search", "Sort", "Close search"]);
+        assert_eq!(does(Doing::Sorting), ["CPU", "Invert", "Close"]);
     }
 
     #[test]
