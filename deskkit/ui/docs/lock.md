@@ -2,9 +2,10 @@
 
 The lock screen's picture: `lock::draw(painter, screen, &Content)`. Ported from `deskkit/mockup/free/lock-classic.html`,
 in the hub's colours (`theme::oled`), drawn with `pen::Pen`. It only paints: `desk-lock` fills `Content`, holds the typed
-password and decides when to unlock. Gallery specimens `lock screen`, `lock typing`, `lock checking`, `lock failed`.
+password and decides when to unlock. Gallery specimens `lock screen`, `lock typing`, `lock checking`, `lock failed`, `lock wallpaper`.
+With `Content::wallpaper` the black ground is left out: the caller has put a picture there (`lock/docs/design.md`).
 
-In the middle of the screen, on black:
+In the middle of the screen, on black or the wallpaper (where the date is in the brighter text colour):
 
 - the time, large, and the date;
 - the field: a lock, a dot for each character (18 at most) with a still caret, "Password" or "Checking…". Its border is lighter while typing and red after a failure;

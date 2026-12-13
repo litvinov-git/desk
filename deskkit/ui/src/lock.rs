@@ -1,5 +1,5 @@
 //! The lock screen: the time, the date, the password field, the keyboard layout, Caps Lock, the battery and the last
-//! error, on black in the middle of the screen. A full screen, painted with a painter, so it works without a GPU. The
+//! error, in the middle of the screen, on black or on a wallpaper the caller has put there. A full screen, painted with a painter, so it works without a GPU. The
 //! strings come ready to show. Ported from `deskkit/mockup/free/lock-classic.html`; sizes and places are the ones there.
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, TextFormat, pos2, text::LayoutJob, vec2};
@@ -32,13 +32,17 @@ pub struct Content {
     pub typed: usize,
     pub checking: bool,
     pub message: Option<String>,
+    /// A picture is behind the screen already, so the black ground is left out.
+    pub wallpaper: bool,
 }
 
 /// Paints the screen. What is above the field keeps its place whatever is under it.
 pub fn draw(painter: &Painter, screen: Rect, content: &Content) {
     let pen = Pen::over(painter, 1.0);
     let centre = screen.center();
-    painter.rect_filled(screen, 0.0, oled::GROUND);
+    if !content.wallpaper {
+        painter.rect_filled(screen, 0.0, oled::GROUND);
+    }
     time(painter, pos2(centre.x, centre.y - 120.0), &content.time);
     pen.text(
         pos2(centre.x, centre.y - 29.0),
@@ -46,7 +50,8 @@ pub fn draw(painter: &Painter, screen: Rect, content: &Content) {
         &content.date,
         20.0,
         Weight::Regular,
-        oled::DIM,
+        // A picture can be as light as the dim grey, dimmed or not.
+        if content.wallpaper { oled::INK } else { oled::DIM },
         screen.width(),
     );
     let width = FIELD.x.min(screen.width() - 32.0);

@@ -4,6 +4,13 @@
 //! and asks for the session back only after PAM has accepted the user's password. Whatever else happens (a crash, a
 //! kill, a refused lock) the session is never unlocked: the compositor keeps it locked and starts this program again.
 //! See `lock/CLAUDE.md` and `lock/docs/`.
+//!
+//! The wallpaper is set in a config (`config`). `desk-lock wallpaper` (`command`) prepares it once, in a process of its
+//! own; locking only reads it (`wallpaper`).
+
+mod command;
+mod config;
+mod wallpaper;
 
 use std::{ffi::CStr, panic::AssertUnwindSafe, time::Duration};
 
@@ -42,6 +49,7 @@ use smithay_client_toolkit::{
         slot::{Buffer, SlotPool},
     },
 };
+use wallpaper::Wallpaper;
 use wayland_client::{
     Connection, QueueHandle,
     globals::registry_queue_init,
@@ -52,8 +60,10 @@ use wayland_client::{
 enum Message {
     /// PAM's verdict on a password.
     Checked(Result<(), String>),
-    /// The desktop's fonts are installed in egui.
-    FontsReady,
+    /// The desktop's fonts are installed in egui, and the wallpaper is read, if there is one.
+    Ready(Option<Wallpaper>),
+    /// The wallpaper has been prepared anew.
+    Wallpaper(Option<Wallpaper>),
 }
 
 /// One monitor's lock surface.
@@ -92,11 +102,19 @@ struct App {
     raster: Raster,
     /// Whether the words are drawn yet: not before the desktop's font is there, or has been waited for long enough.
     words: bool,
+    wallpaper: Option<Wallpaper>,
     /// Set to leave the event loop with this exit status.
     exit: Option<i32>,
 }
 
 fn main() {
+    // Only these two ask for something else: whatever other arguments there are, the session is locked.
+    let arguments: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    match arguments.first().map(String::as_str) {
+        Some("wallpaper") => std::process::exit(command::wallpaper(&arguments[1..])),
+        Some("-h" | "--help") => return command::usage(),
+        _ => {}
+    }
     let code = match run() {
         Ok(code) => code,
         Err(err) => {
@@ -144,6 +162,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         egui: egui::Context::default(),
         raster: Raster::default(),
         words: false,
+        wallpaper: None,
         exit: None,
     };
 
@@ -154,8 +173,24 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     // is done, rather than showing another font first; after a second the timer below gives up on it.
     let (egui, fonts_done) = (app.egui.clone(), results.clone());
     std::thread::spawn(move || {
+        // What is prepared is read first, so that it appears together with the words. A config with a mistake in it
+        // leaves it as it is.
+        let directory = wallpaper::directory();
+        let asked = config::load();
+        let wanted = !matches!(asked, Ok(None));
+        let prepared = directory.as_deref().filter(|_| wanted).and_then(Wallpaper::load);
+        let missing = prepared.is_none();
         deskkit::theme::install(&egui, &deskkit::theme::Theme::desk());
-        let _ = fonts_done.send(Message::FontsReady);
+        let _ = fonts_done.send(Message::Ready(prepared));
+        // Only then is the picture looked at, which may be on a disk that does not answer.
+        match (asked, directory) {
+            (Err(err), _) => eprintln!("desk-lock: {err}"),
+            (Ok(Some(asked)), Some(directory)) if missing || wallpaper::stale(&asked, &directory) => {
+                command::prepare_apart();
+                let _ = fonts_done.send(Message::Wallpaper(Wallpaper::load(&directory)));
+            }
+            _ => {}
+        }
     });
 
     // The clock and the battery.
@@ -183,7 +218,15 @@ impl App {
                 }
                 self.redraw();
             }
-            Message::FontsReady => {
+            Message::Wallpaper(wallpaper) => {
+                self.wallpaper = wallpaper;
+                for screen in &mut self.screens {
+                    screen.drawn = None;
+                }
+                self.redraw();
+            }
+            Message::Ready(wallpaper) => {
+                self.wallpaper = wallpaper;
                 // Also when the words are already up in egui's own font.
                 self.words = false;
                 self.show_words();
@@ -223,6 +266,7 @@ impl App {
             typed: self.entry.typed(),
             checking: self.entry.checking(),
             message: self.entry.message().map(String::from),
+            wallpaper: self.wallpaper.is_some(),
         }
     }
 
@@ -265,13 +309,15 @@ impl App {
         });
         self.raster.update(&mut output.textures_delta);
         let primitives = context.tessellate(output.shapes, output.pixels_per_point);
-        self.raster.paint(
-            canvas,
-            (width as usize, height as usize),
-            output.pixels_per_point,
-            oled::GROUND,
-            &primitives,
-        );
+        let pixels = (width as usize, height as usize);
+        let bytes = pixels.0 * pixels.1 * 4;
+        match (&mut self.wallpaper, canvas.get_mut(..bytes)) {
+            (Some(wallpaper), Some(ground)) => {
+                ground.copy_from_slice(wallpaper.at((width, height)));
+                self.raster.draw(canvas, pixels, output.pixels_per_point, &primitives);
+            }
+            _ => self.raster.paint(canvas, pixels, output.pixels_per_point, oled::GROUND, &primitives),
+        }
 
         let target = &mut self.screens[index];
         let wl_surface = target.surface.wl_surface();

@@ -216,6 +216,7 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "lock typing", show: lock_typing, keys: None },
     Specimen { name: "lock checking", show: lock_checking, keys: None },
     Specimen { name: "lock failed", show: lock_failed, keys: None },
+    Specimen { name: "lock wallpaper", show: lock_wallpaper, keys: None },
     Specimen { name: "capture overlay", show: capture_overlay, keys: None },
     Specimen { name: "capture start", show: capture_start, keys: None },
     Specimen { name: "capture window", show: capture_window, keys: None },
@@ -510,6 +511,17 @@ fn lock_content() -> lock::Content {
 /// The lock screen as it comes up.
 fn lock_screen(ui: &mut Ui, _: &mut State, _: &Ctx) {
     lock::draw(ui.painter(), ui.max_rect(), &lock_content());
+}
+
+/// The lock screen over a wallpaper: stand-in shapes, dimmed as the lock's command dims a picture by default.
+fn lock_wallpaper(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let area = ui.max_rect();
+    let painter = &ui.painter_at(area);
+    painter.rect_filled(area, 0.0, egui::Color32::from_rgb(0x50, 0x62, 0x78));
+    let at = |x: f32, y: f32| area.min + area.size() * egui::vec2(x, y);
+    painter.circle_filled(at(0.3, 0.35), area.height() * 0.4, egui::Color32::from_rgb(0x70, 0x60, 0x4c));
+    painter.circle_filled(at(0.75, 0.8), area.height() * 0.45, egui::Color32::from_rgb(0x3c, 0x54, 0x40));
+    lock::draw(painter, area, &lock::Content { wallpaper: true, ..lock_content() });
 }
 
 /// The lock screen with a password being typed, on a charger.
