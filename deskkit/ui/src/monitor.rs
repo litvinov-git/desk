@@ -13,7 +13,7 @@ use egui::{Color32, FontId, Mesh, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui,
 
 use crate::{
     glyph::{self, Glyph},
-    system::{self, DeviceKind, History, Reading, Status, Volume},
+    system::{self, DeviceKind, History, Process, ProcessOrder, Reading, Status, Volume},
     theme::{self, quiet},
 };
 
@@ -59,6 +59,8 @@ pub struct Shown<'a> {
     pub reading: &'a Reading,
     pub history: &'a History,
     pub status: &'a Status,
+    /// What the processes are listed by.
+    pub order: ProcessOrder,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -216,12 +218,13 @@ impl Page<'_> {
     }
 }
 
-/// Draws the panel over the whole of the room that is left in `ui`.
-pub fn show(ui: &mut Ui, time: Time<'_>, shown: Shown<'_>) {
+/// Draws the panel over the whole of the room that is left in `ui`. Returns the order picked by a click on a column of
+/// the processes.
+pub fn show(ui: &mut Ui, time: Time<'_>, shown: Shown<'_>) -> Option<ProcessOrder> {
     let (room, _) = ui.allocate_exact_size(ui.available_size().max(vec2(0.0, 0.0)), Sense::hover());
     let scale = (room.height() / HEIGHT).max(SMALLEST).min(room.width() / WIDTH);
     if scale <= 0.0 {
-        return;
+        return None;
     }
     let page = Page {
         painter: &ui.painter().with_clip_rect(room.expand(8.0)),
@@ -236,6 +239,7 @@ pub fn show(ui: &mut Ui, time: Time<'_>, shown: Shown<'_>) {
     let sections = sections(height_in_draft, shown);
     let gap = spread(height_in_draft, &sections, shown);
     let mut y = 0.0;
+    let mut heads = None;
     for (i, &section) in sections.iter().enumerate() {
         if i > 0 {
             page.rule(y + gap / 2.0);
@@ -243,13 +247,36 @@ pub fn show(ui: &mut Ui, time: Time<'_>, shown: Shown<'_>) {
         }
         match section {
             Section::Clock => clock(&page, y, &time, shown.reading),
-            Section::Processors(rows) => processors(&page, y, shown.reading, rows),
+            Section::Processors(rows) => {
+                processors(&page, y, shown, rows);
+                heads = (rows > 0).then_some(y);
+            }
             Section::Links => links(&page, y, shown),
             Section::Levels => levels(&page, y + 33.0, shown.status),
             Section::Disks => disks(&page, y, shown.reading),
         }
         y += height(section, shown);
     }
+    let top = heads?;
+    let mut picked = None;
+    for (order, glyph, x) in columns(page.right) {
+        let y = top + 298.0;
+        let head = page.area(x - 20.0, y - 12.0, 40.0, 24.0);
+        let response = ui.interact(head, ui.scope_id().with(("processes", x as i32)), Sense::click());
+        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        // The one listed by is bright, and so is the one under the pointer.
+        let lit = order == shown.order || response.hovered();
+        page.glyph(glyph, x, y, 16.0, if lit { quiet::INK } else { quiet::DIM });
+        if response.clicked() {
+            picked = Some(order);
+        }
+    }
+    picked
+}
+
+/// The processes' columns: what each orders by, its glyph and where that is.
+fn columns(right: f32) -> [(ProcessOrder, Glyph, f32); 2] {
+    [(ProcessOrder::Cpu, Glyph::Cpu, right - 104.0), (ProcessOrder::Memory, Glyph::Memory, right - 20.0)]
 }
 
 fn clock(page: &Page, top: f32, time: &Time<'_>, r: &Reading) {
@@ -267,7 +294,8 @@ fn clock(page: &Page, top: f32, time: &Time<'_>, r: &Reading) {
     page.text(page.right, top + 141.0, Align::Right, time.date, DATE, quiet::DIM);
 }
 
-fn processors(page: &Page, top: f32, r: &Reading, rows: usize) {
+fn processors(page: &Page, top: f32, shown: Shown<'_>, rows: usize) {
+    let r = shown.reading;
     let (left, right) = (page.left, page.right);
     let head = top + 36.0;
     page.glyph(Glyph::Cpu, left + 8.0, head, 18.0, quiet::INK);
@@ -301,9 +329,9 @@ fn processors(page: &Page, top: f32, r: &Reading, rows: usize) {
     page.text(left, y + 5.0, Align::Left, &format!("{} tasks", r.tasks), TEXT, quiet::DIM);
     page.glyph(Glyph::Clock, left + 92.0, y, 16.0, quiet::DIM);
     page.text(left + 106.0, y + 5.0, Align::Left, &duration(r.uptime), TEXT, quiet::DIM);
-    page.glyph(Glyph::Cpu, right - 104.0, y, 16.0, quiet::DIM);
-    page.glyph(Glyph::Memory, right - 20.0, y, 16.0, quiet::DIM);
-    for (i, p) in r.processes.iter().take(rows).enumerate() {
+    let mut listed: Vec<&Process> = r.processes.iter().collect();
+    listed.sort_by(|a, b| shown.order.compare(a, b));
+    for (i, p) in listed.into_iter().take(rows).enumerate() {
         let y = top + 332.0 + i as f32 * ROW;
         page.name(left, y, &p.name, right - left - 150.0);
         page.text(right - 90.0, y + 5.0, Align::Right, &format!("{:.1}%", p.cpu * 100.0), TEXT, quiet::DIM);
@@ -484,7 +512,7 @@ fn duration(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::system::{Disk, Process};
+    use crate::system::Disk;
 
     #[test]
     fn a_low_room_loses_processes_and_then_sections() {
@@ -493,7 +521,7 @@ mod tests {
         let reading =
             Reading { processes: vec![process; 8], disks: vec![disk("/"), disk("/home")], ..Default::default() };
         let (history, status) = (History::default(), Status::default());
-        let shown = Shown { reading: &reading, history: &history, status: &status };
+        let shown = Shown { reading: &reading, history: &history, status: &status, order: Default::default() };
         use Section::*;
         assert_eq!(sections(1080.0, shown), [Clock, Processors(5), Links, Levels, Disks]);
         assert_eq!(sections(960.0, shown), [Clock, Processors(3), Links, Levels, Disks]);
@@ -505,7 +533,13 @@ mod tests {
     fn one_disk_takes_one_line() {
         let reading = Reading::default();
         let (history, status) = (History::default(), Status::default());
-        assert_eq!(height(Section::Disks, Shown { reading: &reading, history: &history, status: &status }), LEVELS);
+        assert_eq!(
+            height(
+                Section::Disks,
+                Shown { reading: &reading, history: &history, status: &status, order: Default::default() }
+            ),
+            LEVELS
+        );
     }
 
     #[test]
@@ -517,11 +551,48 @@ mod tests {
         assert_eq!(scale(vec2(1280.0, 400.0)), SMALLEST);
         let reading = Reading::default();
         let (history, status) = (History::default(), Status::default());
-        let shown = Shown { reading: &reading, history: &history, status: &status };
+        let shown = Shown { reading: &reading, history: &history, status: &status, order: Default::default() };
         let sections = sections(HEIGHT, shown);
         let gap = spread(HEIGHT, &sections, shown);
         let used: f32 = sections.iter().map(|&s| height(s, shown)).sum::<f32>() + gap * (sections.len() - 1) as f32;
         assert!((used - trailing(Section::Disks) - (HEIGHT - BOTTOM)).abs() < 0.01);
+    }
+
+    /// The order picked by a click at `at` on a column of the draft's size.
+    fn click(reading: &Reading, at: Pos2) -> Option<ProcessOrder> {
+        let ctx = egui::Context::default();
+        let (history, status) = (History::default(), Status::default());
+        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, HEIGHT)));
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let mut picked = None;
+        for events in [vec![], vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)]] {
+            let input = egui::RawInput { screen_rect, events, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                let shown = Shown { reading, history: &history, status: &status, order: ProcessOrder::Cpu };
+                let time = Time { time: "", date: "" };
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+                    picked = picked.or(show(ui, time, shown));
+                });
+            });
+            output.textures_delta.clear();
+        }
+        picked
+    }
+
+    #[test]
+    fn a_click_on_a_column_of_the_processes_lists_by_it() {
+        let process = Process { name: "a".into(), cpu: 0.0, memory: 0 };
+        let reading = Reading { processes: vec![process; 8], ..Default::default() };
+        // The heads are some way down the column, further the more the sections are spread.
+        let found = |x| (0..HEIGHT as u32).step_by(8).find_map(|y| click(&reading, pos2(x, y as f32)));
+        assert_eq!(found(WIDTH - 104.0), Some(ProcessOrder::Cpu));
+        assert_eq!(found(WIDTH - 20.0), Some(ProcessOrder::Memory));
+        assert_eq!(found(20.0), None);
     }
 
     #[test]

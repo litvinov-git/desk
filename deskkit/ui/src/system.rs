@@ -127,6 +127,26 @@ pub struct Process {
     pub memory: u64,
 }
 
+/// What the processes are listed by, the most first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ProcessOrder {
+    #[default]
+    Cpu,
+    Memory,
+}
+
+impl ProcessOrder {
+    /// The other of the two decides between equals.
+    pub fn compare(self, a: &Process, b: &Process) -> std::cmp::Ordering {
+        let cpu = b.cpu.total_cmp(&a.cpu);
+        let memory = b.memory.cmp(&a.memory);
+        match self {
+            Self::Cpu => cpu.then(memory),
+            Self::Memory => memory.then(cpu),
+        }
+    }
+}
+
 /// What the machine reads now. Sizes are in kibibytes, rates in bytes a second.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reading {
@@ -155,7 +175,7 @@ pub struct Reading {
     /// What the battery gives or takes, and the seconds it lasts while it discharges.
     pub watts: Option<f32>,
     pub seconds_left: Option<u64>,
-    /// The busiest processes first.
+    /// The first processes by each `ProcessOrder`; not all of them, and in no one order.
     pub processes: Vec<Process>,
     pub tasks: usize,
     /// Seconds since the boot.
@@ -187,7 +207,7 @@ impl History {
     }
 }
 
-/// How many processes a reading keeps: more than any panel shows.
+/// How many processes a reading keeps for each order: more than any panel shows.
 const PROCESSES: usize = 16;
 
 /// Keeps the previous counters, since loads and rates are differences between two readings.
@@ -264,7 +284,7 @@ impl Sampler {
         }
     }
 
-    /// The busiest processes since the last reading (by memory where equal), and how many there are.
+    /// The busiest processes since the last reading and the largest, and how many there are.
     fn processes(&mut self, elapsed: u64) -> (Vec<Process>, usize) {
         // Safety: sysconf only reads a constant of the system.
         let page_kib = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64 / 1024;
@@ -281,10 +301,18 @@ impl Sampler {
         }
         self.processes = seen;
         let tasks = all.len();
-        all.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.memory.cmp(&a.memory)));
-        all.truncate(PROCESSES);
-        (all, tasks)
+        (first_by_each(all), tasks)
     }
+}
+
+/// The first `PROCESSES` by the processor, then the first by memory of those left.
+fn first_by_each(mut all: Vec<Process>) -> Vec<Process> {
+    all.sort_by(|a, b| ProcessOrder::Cpu.compare(a, b));
+    let mut rest = all.split_off(all.len().min(PROCESSES));
+    rest.sort_by(|a, b| ProcessOrder::Memory.compare(a, b));
+    rest.truncate(PROCESSES);
+    all.append(&mut rest);
+    all
 }
 
 /// A process's name, the jiffies it has used and its resident pages, from `/proc/<pid>/stat`.
@@ -473,6 +501,17 @@ mod tests {
     fn a_process_name_may_hold_parentheses() {
         let stat = "42 (a) (b) S 1 2 3 4 5 6 7 8 9 10 30 12 0 0 20 0 1 0 100 1000 256 0";
         assert_eq!(parse_process(stat), Some(("a) (b", 42, 256)));
+    }
+
+    #[test]
+    fn the_largest_processes_are_kept_however_idle() {
+        let process = |cpu: f32, memory| Process { name: String::new(), cpu, memory };
+        let mut all: Vec<Process> = (0..40).map(|i| process(i as f32 / 100.0, 1)).collect();
+        all.push(process(0.0, 9));
+        let mut kept = first_by_each(all);
+        assert_eq!(kept.len(), 2 * PROCESSES);
+        kept.sort_by(|a, b| ProcessOrder::Memory.compare(a, b));
+        assert_eq!(kept[0].memory, 9);
     }
 
     #[test]

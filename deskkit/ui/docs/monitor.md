@@ -3,9 +3,11 @@
 The hub's side panel: one column (`WIDTH`, 440 pt at the draft's scale) on black, parted by rules that fade out towards both ends. Ported from
 `deskkit/mockup/free/narrow.html`, whose positions it keeps. The gallery's specimens are `system stats` and
 `system stats bare` (radios off, muted, one disk, long device names, things missing) and `system stats idle` (nothing
-connected over Bluetooth).
+connected over Bluetooth) and `system stats by memory`.
 
-`show(ui, Time { time, date }, Shown { reading, history, status })` fills the room left in `ui`, top to bottom:
+`show(ui, Time { time, date }, Shown { reading, history, status, order })` fills the room left in `ui`. It returns the
+`system::ProcessOrder` picked by a click on the glyph at the head of the processes' CPU or memory column; the glyph of
+the order in use is bright. Top to bottom:
 
 - the time, large; the battery (glyph filled to the charge; the time left, "Plugged in" or the percentage) over the date;
 - the processors: temperature and frequency; a tray of slabs, one a processor, each filled from the front to its load

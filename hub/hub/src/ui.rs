@@ -15,7 +15,7 @@ use deskkit::{
     monitor,
     prompt::{INVERT, Prompt},
     routing,
-    system::{History, Reading, Sampler, Status},
+    system::{History, ProcessOrder, Reading, Sampler, Status},
     widgets::entry,
 };
 use egui::{Context, TextureHandle, TextureOptions, Ui};
@@ -42,6 +42,10 @@ enum Sort {
 const SORTS: [(Sort, char, &str); 3] =
     [(Sort::Name, 'a', "name"), (Sort::New, 'n', "new"), (Sort::Random, 'r', "random")];
 
+/// The orders of the machine's processes, picked in the same guide.
+const PROCESS_SORTS: [(ProcessOrder, char, &str); 2] =
+    [(ProcessOrder::Cpu, 'c', "tasks by cpu"), (ProcessOrder::Memory, 'm', "tasks by memory")];
+
 pub struct Hub {
     apps: Vec<App>,
     keys: Keymap,
@@ -51,6 +55,8 @@ pub struct Hub {
     sort: Sort,
     /// That order is inverted.
     reverse: bool,
+    /// What the machine's processes are listed by.
+    process_order: ProcessOrder,
     /// Picks the order of the random sort.
     seed: u64,
     /// The keybinds list is open.
@@ -85,6 +91,7 @@ impl Hub {
             prompt: fresh(),
             sort: Sort::Name,
             reverse: false,
+            process_order: ProcessOrder::default(),
             seed: 0,
             help: false,
             launch: None,
@@ -173,20 +180,29 @@ impl Hub {
         }
         let (time, date) = (self.time.time(), self.time.date());
         let (reading, history, status) = (self.reading.clone(), self.history.clone(), self.status.clone());
-        let (help, keys) = (self.help, self.keys.clone());
+        let (help, keys, order) = (self.help, self.keys.clone(), self.process_order);
+        let mut picked = None;
         hub::split(
             ui,
             |ui| {
                 if help {
-                    let sorts = SORTS.map(|(_, letter, name)| (letter, name));
+                    let sorts: Vec<_> = SORTS
+                        .map(|(_, letter, name)| (letter, name))
+                        .into_iter()
+                        .chain(PROCESS_SORTS.map(|(_, letter, name)| (letter, name)))
+                        .collect();
                     hub::keys(ui, &routing::single_list_help(&keys, &sorts));
                 } else {
-                    let shown = monitor::Shown { reading: &reading, history: &history, status: &status };
-                    monitor::show(ui, monitor::Time { time: &time, date: &date }, shown);
+                    let shown = monitor::Shown { reading: &reading, history: &history, status: &status, order };
+                    picked = monitor::show(ui, monitor::Time { time: &time, date: &date }, shown);
                 }
             },
             |ui| self.apps_page(ui),
         );
+        if let Some(order) = picked {
+            self.process_order = order;
+            ui.ctx().request_repaint();
+        }
     }
 
     /// The search field or the sort guide while open, and under it the applications as tiles.
@@ -195,6 +211,11 @@ impl Hub {
             .iter()
             .map(|&(sort, letter, name)| entry(&letter.to_string(), name, sort == self.sort))
             .chain([entry(&INVERT.to_string(), "invert", self.reverse)])
+            .chain(
+                PROCESS_SORTS
+                    .iter()
+                    .map(|&(order, letter, name)| entry(&letter.to_string(), name, order == self.process_order)),
+            )
             .collect();
         let prompt = &mut self.prompt;
         if let Some(letter) = hub::head(ui, |ui| prompt.controls(ui, "hub", &sorts, true)) {
@@ -245,6 +266,8 @@ impl Hub {
         } else if let Some(&(sort, ..)) = SORTS.iter().find(|s| s.1 == letter) {
             let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
             (self.sort, self.reverse, self.seed) = (sort, false, seed);
+        } else if let Some(&(order, ..)) = PROCESS_SORTS.iter().find(|s| s.1 == letter) {
+            self.process_order = order;
         } else {
             return;
         }
@@ -340,6 +363,16 @@ mod tests {
         assert_eq!(hub.results(), vec![2, 1, 0]);
         press(&ctx, &mut hub, Key::Enter);
         assert_eq!(launched(&mut hub), Some("c".into()));
+    }
+
+    #[test]
+    fn the_sort_guide_also_orders_the_processes() {
+        let (ctx, mut hub) = (Context::default(), hub_of(3));
+        press(&ctx, &mut hub, Key::Escape);
+        press(&ctx, &mut hub, Key::S);
+        press(&ctx, &mut hub, Key::M);
+        assert_eq!(hub.process_order, ProcessOrder::Memory);
+        assert_eq!(hub.results(), vec![0, 1, 2]);
     }
 
     #[test]

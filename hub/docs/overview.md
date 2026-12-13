@@ -30,6 +30,8 @@ EGL. Source in `hub/src/`:
   the search. "New" is by the desktop file's status change time (when it was installed). Tab does nothing. The compositor
   brings the windows back when the new window appears. `Exec` runs through `sh -c '{ ... ; } &'` so the hub never
   collects zombies. `Terminal=true` apps run with `$TERMINAL -e` (xterm if unset).
+- The processes are listed by CPU or memory: `s` then `c` or `m`, or a click on the column's glyph. The order is kept
+  while the hub runs.
 - Ctrl `+`, `-` and `0` zoom (egui's zoom factor on top of the output's scale); it is remembered. The zoom changes the
   apps and the keybinds list, not the panel: that is sized to the screen's height (`monitor::scale`), so it stays as large
   until the zoom would take it under 0.75 of the draft's scale.

@@ -11,7 +11,9 @@ use deskkit::{
     playbar::{self, Data},
     prompt::{INVERT, Prompt},
     routing,
-    system::{Battery, Bluetooth, Device, DeviceKind, Disk, History, Process, Reading, Status, Volume, Wifi},
+    system::{
+        Battery, Bluetooth, Device, DeviceKind, Disk, History, Process, ProcessOrder, Reading, Status, Volume, Wifi,
+    },
     widgets::{Entry, entry, error, field, guide, list, note, numbered_row},
 };
 use egui::{Sense, TextureHandle, Ui};
@@ -55,6 +57,8 @@ pub struct State {
     /// The hub's search, sort and highlight, and whether its apps are inverted.
     pub apps: Prompt,
     apps_reverse: bool,
+    /// What the hub's processes are listed by.
+    process_order: ProcessOrder,
     /// The plain field takes the keyboard on its first frame.
     pub focus: bool,
     pub albums: Vec<Album>,
@@ -89,6 +93,7 @@ impl Default for State {
                 apps
             },
             apps_reverse: false,
+            process_order: ProcessOrder::default(),
             sort: 0,
             focus: false,
             albums: fake::albums(),
@@ -150,6 +155,8 @@ impl State {
         match letter {
             INVERT => self.apps_reverse = !self.apps_reverse,
             'a' | 'n' | 'r' => self.apps_reverse = false,
+            'c' => self.process_order = ProcessOrder::Cpu,
+            'm' => self.process_order = ProcessOrder::Memory,
             _ => return,
         }
         self.apps.done_sorting();
@@ -199,6 +206,7 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "system stats", show: system_stats, keys: None },
     Specimen { name: "system stats bare", show: system_stats_bare, keys: None },
     Specimen { name: "system stats idle", show: system_stats_idle, keys: None },
+    Specimen { name: "system stats by memory", show: system_stats_by_memory, keys: None },
     Specimen { name: "hub", show: hub_page, keys: Some(APPS_KEYS) },
     Specimen { name: "hub keys", show: hub_keys, keys: None },
     Specimen { name: "grant prompt", show: grant_prompt, keys: None },
@@ -565,7 +573,10 @@ fn notes(ui: &mut Ui, _: &mut State, _: &Ctx) {
 /// The hub with `?`: the keybinds in the side's place, as the player's.
 fn hub_keys(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     let panel = |ui: &mut Ui| {
-        let keys = routing::single_list_help(&Default::default(), &[('a', "name"), ('n', "new"), ('r', "random")]);
+        let keys = routing::single_list_help(
+            &Default::default(),
+            &[('a', "name"), ('n', "new"), ('r', "random"), ('c', "tasks by cpu"), ('m', "tasks by memory")],
+        );
         hub::keys(ui, &keys);
     };
     hub::split(ui, panel, |ui| hub_apps(ui, st, cx));
@@ -625,7 +636,7 @@ fn fake_machine() -> (Reading, History) {
         .map(|(i, name)| Process {
             name: (*name).into(),
             cpu: 0.08 / (i + 1) as f32,
-            memory: 1_400_000 / (i as u64 + 1),
+            memory: 1_400_000 / (i as u64 * 5 % 12 + 1),
         })
         .collect();
     let reading = Reading {
@@ -677,20 +688,33 @@ fn fake_status() -> Status {
     }
 }
 
-/// The panel on the fake machine with these links.
-fn fake_panel(ui: &mut Ui, reading: &Reading, history: &History, status: &Status) {
-    monitor::show(ui, FAKE_TIME, monitor::Shown { reading, history, status });
+/// The panel on the fake machine with these links. Returns the order a click on a column of its processes picked.
+fn fake_panel(
+    ui: &mut Ui,
+    order: ProcessOrder,
+    reading: &Reading,
+    history: &History,
+    status: &Status,
+) -> Option<ProcessOrder> {
+    monitor::show(ui, FAKE_TIME, monitor::Shown { reading, history, status, order })
+}
+
+/// The panel alone, keeping the order picked on it.
+fn lone_panel(ui: &mut Ui, st: &mut State, reading: &Reading, history: &History, status: &Status) {
+    if let Some(order) = fake_panel(ui, st.process_order, reading, history, status) {
+        st.process_order = order;
+    }
 }
 
 /// The hub's panel alone: the clock and the machine.
-fn system_stats(ui: &mut Ui, _: &mut State, _: &Ctx) {
+fn system_stats(ui: &mut Ui, st: &mut State, _: &Ctx) {
     let (reading, history) = fake_machine();
-    fake_panel(ui, &reading, &history, &fake_status());
+    lone_panel(ui, st, &reading, &history, &fake_status());
 }
 
 /// The panel where much is off or missing: radios off, sound muted, several devices with long names, no battery, swap or
 /// backlight.
-fn system_stats_bare(ui: &mut Ui, _: &mut State, _: &Ctx) {
+fn system_stats_bare(ui: &mut Ui, st: &mut State, _: &Ctx) {
     let (mut reading, history) = fake_machine();
     (reading.battery, reading.watts, reading.seconds_left, reading.swap_total) = (None, None, None, 0);
     reading.disks.truncate(1);
@@ -705,25 +729,30 @@ fn system_stats_bare(ui: &mut Ui, _: &mut State, _: &Ctx) {
         input: None,
         brightness: None,
     };
-    fake_panel(ui, &reading, &history, &status);
+    lone_panel(ui, st, &reading, &history, &status);
 }
 
 /// The panel with nothing connected over Bluetooth and a single disk.
-fn system_stats_idle(ui: &mut Ui, _: &mut State, _: &Ctx) {
+fn system_stats_idle(ui: &mut Ui, st: &mut State, _: &Ctx) {
     let (mut reading, history) = fake_machine();
     reading.disks.truncate(1);
     let status = Status { bluetooth: Some(Bluetooth { on: true, devices: Vec::new() }), ..fake_status() };
-    fake_panel(ui, &reading, &history, &status);
+    lone_panel(ui, st, &reading, &history, &status);
+}
+
+/// The panel with its processes listed by memory.
+fn system_stats_by_memory(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let (reading, history) = fake_machine();
+    fake_panel(ui, ProcessOrder::Memory, &reading, &history, &fake_status());
 }
 
 /// The whole hub, split as the player's page: the machine, then the search or the sort list and the apps as tiles. The
 /// apps repeat, to fill a large screen and to scroll in a small one.
 fn hub_page(ui: &mut Ui, st: &mut State, cx: &Ctx) {
-    let panel = |ui: &mut Ui| {
-        let (reading, history) = fake_machine();
-        fake_panel(ui, &reading, &history, &fake_status());
-    };
-    hub::split(ui, panel, |ui| hub_apps(ui, st, cx));
+    let (reading, history) = fake_machine();
+    let (order, mut picked) = (st.process_order, None);
+    hub::split(ui, |ui| picked = fake_panel(ui, order, &reading, &history, &fake_status()), |ui| hub_apps(ui, st, cx));
+    st.process_order = picked.unwrap_or(st.process_order);
 }
 
 fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx) {
@@ -732,6 +761,8 @@ fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx) {
         entry("n", "new", false),
         entry("r", "random", false),
         entry("i", "invert", st.apps_reverse),
+        entry("c", "tasks by cpu", st.process_order == ProcessOrder::Cpu),
+        entry("m", "tasks by memory", st.process_order == ProcessOrder::Memory),
     ];
     let prompt = &mut st.apps;
     if let Some(letter) = hub::head(ui, |ui| prompt.controls(ui, "apps", &entries, cx.focused)) {
