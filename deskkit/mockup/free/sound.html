@@ -1,0 +1,145 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hub: compact, levels panel</title>
+<!-- quiet.html with compact arc gauges in place of the long meters, and glyphs in place of most labels. The device
+     glyphs would come from BlueZ's Icon property. Fake data. -->
+<style>
+@font-face { font-family:Sans; src:url(../fonts/Figtree.ttf); font-weight:300 900; }
+html, body { margin:0; background:#000; }
+svg { display:block; width:100vw; height:auto; }
+text { font-family:Sans; font-size:14px; fill:#77777f; font-variant-numeric:tabular-nums; }
+.v { fill:#dcdce0; }
+.h { fill:#dcdce0; font-size:15px; font-weight:600; }
+</style>
+<svg id="s" viewBox="0 0 1920 1080"></svg>
+<script>
+const RULE = '#161619', FILL = '#a9a9b1', TRACK = '#1d1d21', EDGE = '#34343a', PLATE = '#1b1b1f';
+let out = '';
+const add = s => { out += s; };
+const line = (x1, y1, x2, y2, c = RULE) => add(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}"/>`);
+const rect = (x, y, w, h, fill) => add(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}"/>`);
+const text = (x, y, s, cls = '', extra = '') => add(`<text x="${x}" y="${y}" class="${cls}" ${extra}>${s}</text>`);
+const end = 'text-anchor="end"', mid = 'text-anchor="middle"';
+const poly = (pts, fill, stroke) => add(`<polygon points="${pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="${fill}" stroke="${stroke}" stroke-linejoin="round"/>`);
+const graph = (x, y, w, h, f) => {
+  const pts = Array.from({ length: 60 }, (_, i) => [x + i * w / 59, y + h - h * f(i)]);
+  add(`<polyline points="${pts.join(' ')}" fill="none" stroke="${FILL}" stroke-width="1.5"/>`);
+};
+const load = i => Math.max(.03, .14 + .1 * Math.sin(i / 3) + .08 * Math.sin(i / 1.3) + (i > 38 && i < 46 ? .45 : 0));
+const net = i => (i > 20 && i < 34 ? .8 : .06) + .1 * Math.abs(Math.sin(i));
+
+// ---- no rules: the sections are told apart by the room between them ----
+const X0 = 48, X1 = 696, X2 = 1872, Y0 = 32, Y1 = 1048;
+
+const L = X0 + 24, R = X1 - 24;
+const heading = (y, name, note = '') => { text(L, y, name, 'h'); text(R, y, note, '', end); };
+const GLYPH = {
+  wifi: 'M1.5 6a9.5 9.5 0 0 1 13 0M4 8.8a6 6 0 0 1 8 0M6.6 11.5a2.5 2.5 0 0 1 2.8 0', bt: 'M4.5 5l7 6-3.5 3V2l3.5 3-7 6',
+  bat: 'M1.5 5h11v6h-11zM14.5 7v2M3.5 7h6v2h-6z', vol: 'M2 6h3l3.5-3v10L5 10H2zM11 5.5a4 4 0 0 1 0 5',
+  micoff: 'M6 4a2 2 0 0 1 4 0v4a2 2 0 0 1-4 0zM3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V15M2 2l12 12',
+  sun: 'M8 5.2a2.8 2.8 0 1 0 0 5.6a2.8 2.8 0 1 0 0-5.6M8 1v1.8M8 13.2V15M1 8h1.8M13.2 8H15M3 3l1.3 1.3M11.7 11.7L13 13M3 13l1.3-1.3M11.7 4.3L13 3',
+  mem: 'M2 4.5h12v6H2zM5 10.5V13M8 10.5V13M11 10.5V13', swap: 'M3 6h10l-3-3M13 10H3l3 3', disk: 'M2 3h12v10H2zM2 9.5h12M11 11.3h1',
+  headphones: 'M2.5 11V8a5.5 5.5 0 0 1 11 0v3M2.5 9.5h2.5v4H2.5zM11 9.5h2.5v4H11z',
+  mouse: 'M4.5 6a3.5 3.5 0 0 1 7 0v4a3.5 3.5 0 0 1-7 0zM8 2.5V7', keyboard: 'M1.5 4h13v8h-13zM4 6.5h1M7.5 6.5h1M11 6.5h1M5 9.5h6',
+  down: 'M8 2v11M4 9l4 4 4-4', up: 'M8 14V3M4 7l4-4 4 4', temp: 'M6.5 9V3.5a1.5 1.5 0 0 1 3 0V9a3 3 0 1 1-3 0z',
+  freq: 'M1 8h3l2-5 4 10 2-5h3', clock: 'M8 2a6 6 0 1 0 0 12a6 6 0 1 0 0-12M8 4.5V8l2.5 1.5',
+  cpu: 'M4 4h8v8H4zM6.5 1.5V4M9.5 1.5V4M6.5 12v2.5M9.5 12v2.5M1.5 6.5H4M1.5 9.5H4M12 6.5h2.5M12 9.5h2.5',
+};
+// A glyph centred on (x, y), `s` points square.
+const glyph = (name, x, y, s = 16, c = '#77777f') => add(`<path transform="translate(${x - s / 2} ${y - s / 2}) scale(${s / 16})" d="${GLYPH[name]}" fill="none" stroke="${c}" stroke-width="${22 / s}"/>`);
+// The one level widget: a three-quarter arc round its glyph and one line under it.
+const gauge = (col, y, name, f, value, at_x) => {
+  const x = at_x ?? L + 30 + col * 112, r = 27;
+  const at = t => `${(x + r * Math.cos(t)).toFixed(1)} ${(y + r * Math.sin(t)).toFixed(1)}`;
+  const arc = (part, c) => add(`<path d="M${at(Math.PI * .75)}A${r} ${r} 0 ${part * 1.5 > 1 ? 1 : 0} 1 ${at(Math.PI * (.75 + 1.5 * part))}" fill="none" stroke="${c}" stroke-width="4"/>`);
+  arc(1, TRACK); if (f) arc(Math.max(.03, f), FILL);
+  glyph(name, x, y, 20, '#dcdce0');
+  text(x, y + 47, value, 'v', mid + ' style="font-size:15px;font-weight:500"');
+};
+
+// ---- time ----
+text(L - 4, 143, '14:07', 'v', 'style="font-size:104px;font-weight:500;letter-spacing:-3px;fill:#fff"');
+text(R, 143, 'Saturday, 12 December', '', end + ' style="font-size:17px"');
+
+// ---- processor ----
+glyph('cpu', L + 8, 212, 18, '#dcdce0');
+glyph('temp', 546, 212); text(560, 217, '54°'); glyph('freq', 598, 212); text(R, 217, '3.20 GHz', '', end);
+{
+  const C = Math.cos(Math.PI / 6), ox = 176, oy = 250, step = 34, long = 90;
+  const P = (x, y, z = 0) => [ox + (x - y) * C, oy + (x + y) / 2 - z];
+  const prism = (x, y, z, w, d, h, [top, left, right, edge]) => {
+    poly([P(x, y + d, z), P(x + w, y + d, z), P(x + w, y + d, z + h), P(x, y + d, z + h)], left, edge);
+    poly([P(x + w, y, z), P(x + w, y + d, z), P(x + w, y + d, z + h), P(x + w, y, z + h)], right, edge);
+    poly([P(x, y, z + h), P(x + w, y, z + h), P(x + w, y + d, z + h), P(x, y + d, z + h)], top, edge);
+  };
+  const empty = ['#000', '#000', '#000', EDGE], full = [FILL, '#696971', '#48484f', '#000'];
+  prism(-10, -8, -12, 8 * step + 10, long + 16, 8, empty);
+  [34, 8, 61, 5, 12, 22, 3, 100].forEach((v, i) => {
+    const f = Math.max(.03, v / 100);
+    prism(i * step, 0, 0, 26, long, 22, empty);
+    prism(i * step, long * (1 - f), 0, 26, long * f, 22, full);
+  });
+}
+text(570, 296, '12%', 'v', mid + ' style="font-size:40px;font-weight:600;fill:#fff"');
+gauge(null, 362, 'mem', .33, '5.1 GB', 570);
+
+// ---- levels ----
+gauge(null, 490, 'bat', .82, '4 h 10 m', 186);
+// speaker, microphone and screen in one place, in the column the Bluetooth devices use
+[['vol', .74, '74%', 482], ['micoff', 0, 'off', 508], ['sun', .6, '60%', 534]].forEach(([g, f, v, y]) => {
+  glyph(g, 405, y, 18, '#dcdce0');
+  rect(427, y - 4, 190, 8, TRACK); if (f) rect(427, y - 4, 190 * f, 8, FILL);
+  text(R, y + 5, v, 'v', end);
+});
+
+// ---- disks: one panel, the glyph with the rates beside it, then the volumes ----
+glyph('disk', L + 8, 596, 18, '#dcdce0'); text(L + 30, 601, '↓ 1.2 MB/s   ↑ 84 KB/s', '', 'style="white-space:pre"');
+// With one partition it goes on the same line as the glyph and the rates (?disks=1 shows it).
+const mounts = [['/', '290 / 476 GB', .61], ['/home', '750 / 916 GB', .82]].slice(0, Number(new URLSearchParams(location.search).get('disks') ?? 2));
+mounts.forEach(([n, v, f], i) => {
+  const one = mounts.length === 1, y = one ? 596 : 634 + i * 30;
+  text(one ? 300 : L + 30, y + 5, n, 'v'); text(R - 142, y + 5, v, '', end);
+  rect(R - 130, y - 4, 130, 8, TRACK); rect(R - 130, y - 4, 130 * f, 8, FILL);
+});
+
+// ---- connections: Wi-Fi and its traffic on the left, Bluetooth devices on the right ----
+glyph('wifi', L + 8, 732, 18, '#dcdce0'); text(L + 30, 737, 'Homelab 5G', 'v'); text(L + 30, 755, '−52 dBm · 5.2 GHz', '', 'style="font-size:12px"');
+[['down', '2.4 MB/s', 788, net], ['up', '38 KB/s', 820, i => .1 + .5 * Math.abs(Math.sin(i / 5))]].forEach(([g, v, y, f]) => {
+  glyph(g, L + 8, y); text(L + 30, y + 5, v, 'v'); graph(L + 112, y - 9, 130, 18, f);
+});
+glyph('bt', 405, 732, 18, '#dcdce0');
+[['headphones', 'WH-1000XM4', '80%', .8], ['mouse', 'MX Master 3', '55%', .55], ['keyboard', 'K380 Keyboard', '', null]].forEach(([g, n, v, f], i) => {
+  const y = 764 + i * 30, x = 405;
+  glyph(g, x, y, 18); text(x + 22, y + 5, n, 'v');
+  if (f === null) return;
+  text(R - 40, y + 5, v, '', end);
+  rect(R - 30, y - 4, 30, 8, TRACK); rect(R - 30, y - 4, 30 * f, 8, FILL);
+});
+
+// ---- processes ----
+heading(895, 'Processes');
+glyph('cpu', R - 104, 890); glyph('mem', R - 20, 890);
+glyph('clock', 462, 890); text(476, 895, '3 d 4 h'); text(L + 90, 895, '412');
+[['firefox', '8.2%', '1.4 GB'], ['rio', '3.1%', '212 MB'], ['compositor', '1.7%', '96 MB'], ['Isolated Web Co', '1.2%', '640 MB'], ['mpd', '0.6%', '38 MB']]
+  .forEach(([n, c, m], i) => { const y = 923 + i * 25; text(L, y, n, 'v'); text(R - 90, y, c, '', end); text(R, y, m, '', end); });
+
+// ---- search: deskkit's field, as the hub has it ----
+add(`<g fill="none" stroke="#77777f" stroke-width="1.5"><circle cx="${X1 + 30}" cy="62" r="5.5"/><path d="M${X1 + 34} 66l4.5 4.5"/></g>`);
+rect(X1 + 48, 55, 1, 18, '#dcdce0');
+
+// ---- apps ----
+const ic = '/usr/share/icons/hicolor/';
+const APPS = [['Firefox', ic + '256x256/apps/firefox.png'], ['Files', ic + 'scalable/apps/org.gnome.Nautilus.svg'],
+  ['Terminal', ic + 'scalable/apps/rio.svg'], ['Telegram', ic + '256x256/apps/org.telegram.desktop.png'],
+  ['Discord', ic + '256x256/apps/discord.png'], ['Emacs', ic + 'scalable/apps/emacs.svg'], ['GIMP', ic + '256x256/apps/gimp.png'],
+  ['mpv', ic + '128x128/apps/mpv.png'], ['btop++', ic + 'scalable/apps/btop.svg'], ['Bluetooth', ic + '256x256/status/blueman.png']];
+const cols = 6, rows = 5, head = 96, cw = (X2 - X1) / cols, ch = (Y1 - head) / rows;
+for (let i = 0; i < cols * rows; i++) {
+  const [n, src] = APPS[i % APPS.length], x = X1 + (i % cols) * cw, y = head + Math.floor(i / cols) * ch;
+  const cx = x + cw / 2;
+  if (i === 0) rect(cx - 82, y + 12, 164, ch - 24, PLATE);
+  add(`<image href="file://${src}" x="${cx - 40}" y="${y + 40}" width="80" height="80"/>`);
+  text(cx, y + 154, n, 'v', mid + ' style="font-size:15px"');
+}
+document.getElementById('s').innerHTML = out;
+</script>

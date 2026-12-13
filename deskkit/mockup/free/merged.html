@@ -1,0 +1,173 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hub: merged</title>
+<!-- A free-form draft: A5 (pure black, Figtree, white bars, plain icons) on the blueprint's drawing sheet (hairlines,
+     dot grid, isometric figures), without the blue. Fake data. -->
+<style>
+@font-face { font-family:Sans; src:url(../fonts/Figtree.ttf); font-weight:300 900; }
+@font-face { font-family:Mono; src:url(../fonts-try/GeistMono.ttf); font-weight:100 900; }
+html, body { margin:0; background:#000; }
+svg { display:block; width:100vw; height:auto; }
+text { font-family:Sans; font-size:15px; font-weight:400; fill:#a5a5ac; font-variant-numeric:tabular-nums; }
+.s { fill:#fff; font-weight:600; }
+.w { fill:#fff; font-weight:500; }
+.b { fill:#fff; font-weight:700; }
+.lab { font-family:Mono; font-size:12px; letter-spacing:1px; fill:#8a8a92; }
+.h { font-size:20px; font-weight:600; fill:#fff; }
+</style>
+<svg id="s" viewBox="0 0 1920 1080"></svg>
+<script>
+const BG = '#000', RULE = '#1f1f23', INK = '#6e6e76', FAINT = '#303035', PLATE = '#26262a';
+// The grey ramp that took the blue's place: what is full is white, what is only partly in play is mid grey.
+const LIT = '#ffffff';
+let out = '';
+const add = s => { out += s; };
+const line = (x1, y1, x2, y2, c = RULE, extra = '') => add(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" ${extra}/>`);
+const rect = (x, y, w, h, fill, stroke = 'none', r = 0, extra = '') => add(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" ${extra}/>`);
+const text = (x, y, s, cls = '', extra = '') => add(`<text x="${x}" y="${y}" class="${cls}" ${extra}>${s}</text>`);
+const end = 'text-anchor="end"', mid = 'text-anchor="middle"';
+const poly = (pts, fill, stroke) => add(`<polygon points="${pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="${fill}" stroke="${stroke}" stroke-linejoin="round"/>`);
+
+// ---- isometric solids ----
+const C = Math.cos(Math.PI / 6);
+const iso = (ox, oy) => (x, y, z = 0) => [ox + (x - y) * C, oy + (x + y) / 2 - z];
+const TONE = {
+  line: [BG, BG, BG, INK], ghost: ['none', 'none', 'none', FAINT], grey: ['#8c8c94', '#5c5c64', '#404047', '#a5a5ac'],
+  white: [LIT, '#b4b4bb', '#7e7e86', LIT],
+};
+function prism(P, x, y, z, w, d, h, tone = 'line') {
+  const [top, left, right, edge] = TONE[tone];
+  poly([P(x, y + d, z), P(x + w, y + d, z), P(x + w, y + d, z + h), P(x, y + d, z + h)], left, edge);
+  poly([P(x + w, y, z), P(x + w, y + d, z), P(x + w, y + d, z + h), P(x + w, y, z + h)], right, edge);
+  poly([P(x, y, z + h), P(x + w, y, z + h), P(x + w, y + d, z + h), P(x, y + d, z + h)], top, edge);
+}
+// An upright disc or cylinder seen from the same angle.
+function puck(cx, cy, r, h, tone = 'line') {
+  const [top, side, , edge] = TONE[tone], rx = r * 1.22, ry = r * 0.71;
+  add(`<path d="M${cx - rx} ${cy - h}V${cy}A${rx} ${ry} 0 0 0 ${cx + rx} ${cy}V${cy - h}Z" fill="${side}" stroke="${edge}"/>`);
+  add(`<ellipse cx="${cx}" cy="${cy - h}" rx="${rx}" ry="${ry}" fill="${top}" stroke="${edge}"/>`);
+}
+// A mono callout with a leader that ends in a dot on the thing it names.
+function callout(x, y, tx, ty, label, anchor = 'middle') {
+  line(x, y, tx, ty, '#565b66'); add(`<circle cx="${x}" cy="${y}" r="2" fill="#8b909b"/>`);
+  const w = label.length * 7.6 + 12, lx = anchor === 'middle' ? tx - w / 2 : anchor === 'end' ? tx - w + 6 : tx - 6;
+  rect(lx, ty - 18, w, 17, BG);
+  text(anchor === 'middle' ? tx : tx, ty - 5, label, 'lab', `text-anchor="${anchor}"`);
+}
+function cell(x, y, w, h, fig, dots = true) {
+  if (dots) rect(x + 1, y + 1, w - 2, h - 2, 'url(#dots)');
+  if (fig) { rect(x + 1, y + 1, 70, 30, BG); text(x + 14, y + 21, fig, 'lab'); }
+}
+
+add(`<defs><pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="9" cy="9" r="0.9" fill="#1d2026"/></pattern>
+</defs>`);
+
+// ---- the sheet: rules run on past their cells ----
+const X0 = 48, XM = 372, X1 = 696, X2 = 1872, Y0 = 32, Y1 = 1048;
+for (const x of [X0, X1, X2]) line(x, 0, x, 1080);
+for (const y of [Y0, Y1]) line(0, y, 1920, y);
+for (const y of [232, 532, 740, 916]) line(X0, y, X1, y);
+line(XM, 532, XM, Y1);
+
+// ---- clock ----
+text(X0 + 26, 164, '14:07', 's', 'style="font-size:132px;font-weight:400;letter-spacing:-5px"');
+text(X1 - 24, 74, 'SATURDAY', 'lab', end); text(X1 - 24, 96, '12 December', 'w', end + ' style="font-size:16px"');
+text(X1 - 24, 144, '412 tasks', '', end); text(X1 - 24, 164, 'up 3 d 4 h', '', end);
+text(X0 + 30, 206, 'load 0.42 · 3.20 GHz · 54 °C');
+
+// ---- FIG_01: processor, one cell per core in a cradle, filled along its length by the load ----
+cell(X0, 232, X1 - X0, 300, 'FIG_01');
+{
+  const P = iso(184, 283), step = 40, long = 112, cores = [34, 8, 61, 5, 12, 22, 3, 100];
+  prism(P, -12, -10, -14, 8 * step + 14, long + 20, 10);
+  cores.forEach((v, i) => {
+    const x = i * step, f = Math.max(0.03, v / 100);
+    prism(P, x, 0, 0, 30, long, 28);
+    prism(P, x, long * (1 - f), 0, 30, long * f, 28, v >= 60 ? 'white' : 'grey');
+  });
+  cores.forEach((v, i) => {
+    const [x, y] = P(i * step + 15, long + 34, 0);
+    text(x, y + 6, v + '%', v >= 60 ? 'b' : 'w', mid + ' style="font-size:13px"');
+    text(x, y + 21, 'C' + i, 'lab', mid + ' style="font-size:10px"');
+  });
+  text(486, 300, '12%', 's', 'style="font-size:56px"'); text(X1 - 24, 262, 'CPU', 'lab', end);
+  const pts = Array.from({ length: 60 }, (_, i) => [486 + i * 186 / 59, 384 - 52 * Math.max(.03, .14 + .1 * Math.sin(i / 3) + .08 * Math.sin(i / 1.3) + (i > 38 && i < 46 ? .45 : 0))]);
+  poly([[486, 384], ...pts, [672, 384]], '#1c1c20', 'none');
+  add(`<polyline points="${pts.join(' ')}" fill="none" stroke="${LIT}" stroke-width="2"/>`); line(486, 384.5, 672, 384.5, FAINT);
+}
+
+// ---- FIG_02: battery, one tank ----
+cell(X0, 532, XM - X0, 208, 'FIG_02');
+{
+  const cx = 134, cy = 692, h = 94;
+  puck(cx, cy, 44, h, 'ghost'); puck(cx, cy, 44, h * 0.82, 'white');
+  for (const q of [.25, .5, .75]) line(cx + 58, cy - h * q, cx + 66, cy - h * q, INK);
+  text(226, 632, '82%', 's', 'style="font-size:48px"');
+  text(228, 668, '4 h 10 m left', 'w'); text(228, 690, '7.2 W');
+}
+
+// ---- storage: plain meters ----
+cell(XM, 532, X1 - XM, 208, null, false);
+text(XM + 20, 563, 'Storage', 'h'); text(X1 - 20, 560, '↓1.2M ↑84K', 'lab', end);
+[['ram', '5.1 / 15.5G', .33], ['swap', '.16 / 8G', .02], ['/', '290 / 476G', .61], ['/home', '750 / 916G', .82]].forEach(([n, v, f], i) => {
+  const y = 589 + i * 40, w = X1 - XM - 40;
+  text(XM + 20, y, n, 'w'); text(X1 - 20, y, v, '', end);
+  rect(XM + 20, y + 8, w, 8, FAINT); rect(XM + 20, y + 8, Math.max(3, w * f), 8, LIT);
+});
+
+// ---- links: a plain glyph, the names, nothing around them ----
+cell(X0, 740, XM - X0, 176, null, false);
+const glyph = (d, x, y) => add(`<path transform="translate(${x} ${y - 13}) scale(1.1)" d="${d}" fill="none" stroke="#fff" stroke-width="1.5"/>`);
+glyph('M1.5 6a9.5 9.5 0 0 1 13 0M4 8.8a6 6 0 0 1 8 0M6.6 11.5a2.5 2.5 0 0 1 2.8 0', X0 + 20, 773);
+text(X0 + 52, 772, 'Homelab 5G', 'w', 'style="font-size:17px"'); text(X0 + 52, 791, '−52 dBm · 5.2 GHz', '', 'style="font-size:13px"');
+glyph('M4.5 5l7 6-3.5 3V2l3.5 3-7 6', X0 + 20, 830);
+[['WH-1000XM4', '80%'], ['MX Master 3', '55%'], ['K380 Keyboard', '']].forEach(([n, b], i) => {
+  text(X0 + 52, 830 + i * 26, n, 'w', 'style="font-size:15px"'); text(XM - 20, 830 + i * 26, b, '', end);
+});
+
+// ---- FIG_03: levels, as knobs ----
+cell(XM, 740, X1 - XM, 176, 'FIG_03');
+[['VOLUME', .74, 'mic off', XM + 90], ['BRIGHTNESS', .6, 'screen', XM + 234]].forEach(([n, f, note, cx]) => {
+  const y = 836, a = Math.PI * (0.75 + 1.5 * f), rx = 46, ry = 28;
+  puck(cx, y, 32, 12, 'ghost');
+  const at = t => `${cx + rx * Math.cos(t)} ${y - 12 + ry * Math.sin(t)}`;
+  add(`<path d="M${at(Math.PI * .75)}A${rx} ${ry} 0 ${f * 1.5 > 1 ? 1 : 0} 1 ${at(a)}" fill="none" stroke="${LIT}" stroke-width="3"/>`);
+  puck(cx, y - 4, 22, 14, 'line');
+  line(cx, y - 18, cx + 22 * Math.cos(a), y - 18 + 13 * Math.sin(a), LIT, 'stroke-width="2"');
+  text(cx, 884, `${n} <tspan class="w">${f * 100}%</tspan>`, 'lab', mid); text(cx, 902, note, 'lab', mid);
+});
+
+// ---- processes and network ----
+cell(X0, 916, XM - X0, 132, null, false);
+[['firefox', '8.2%', '1.4G'], ['rio', '3.1%', '212M'], ['compositor', '1.7%', '96M'], ['Isolated Web Co', '1.2%', '640M'], ['mpd', '0.6%', '38M']].forEach(([n, c, m], i) => {
+  const y = 942 + i * 23; text(X0 + 20, y, n, 'w'); text(XM - 82, y, c, '', end); text(XM - 20, y, m, '', end);
+});
+cell(XM, 916, X1 - XM, 132, null, false);
+[['↓', '2.4 MB/s', 942, i => (i > 20 && i < 34 ? .8 : .06) + .1 * Math.abs(Math.sin(i))], ['↑', '38 KB/s', 1000, i => .05 + .3 * Math.abs(Math.sin(i / 5))]].forEach(([a, v, y, f]) => {
+  text(XM + 20, y, a + ' ' + v, 'w', 'style="font-size:15px"');
+  const pts = Array.from({ length: 60 }, (_, i) => [XM + 20 + i * 284 / 59, y + 32 - 22 * f(i)]);
+  add(`<polyline points="${pts.join(' ')}" fill="none" stroke="${LIT}" stroke-width="1.5"/>`); line(XM + 20, y + 32.5, X1 - 20, y + 32.5, FAINT);
+});
+
+// ---- search ----
+line(X1, 128, X2, 128);
+add(`<g fill="none" stroke="#fff" stroke-width="2"><circle cx="${X1 + 36}" cy="78" r="7"/><path d="M${X1 + 41} 83l6 6"/></g>`);
+rect(X1 + 70, 68, 2, 24, LIT);
+text(X2 - 24, 85, '40 APPLICATIONS', 'lab', end);
+
+// ---- apps ----
+const ic = '/usr/share/icons/hicolor/';
+const APPS = [['Firefox', ic + '256x256/apps/firefox.png'], ['Files', ic + 'scalable/apps/org.gnome.Nautilus.svg'],
+  ['Terminal', ic + 'scalable/apps/rio.svg'], ['Telegram', ic + '256x256/apps/org.telegram.desktop.png'],
+  ['Discord', ic + '256x256/apps/discord.png'], ['Emacs', ic + 'scalable/apps/emacs.svg'], ['GIMP', ic + '256x256/apps/gimp.png'],
+  ['mpv', ic + '128x128/apps/mpv.png'], ['btop++', ic + 'scalable/apps/btop.svg'], ['Bluetooth', ic + '256x256/status/blueman.png']];
+const cols = 6, rows = 5, cw = (X2 - X1) / cols, ch = (Y1 - 128) / rows;
+for (let i = 0; i < cols * rows; i++) {
+  const [n, src] = APPS[i % APPS.length], x = X1 + (i % cols) * cw, y = 128 + Math.floor(i / cols) * ch, sel = i === 0;
+  const cx = x + cw / 2;
+  if (sel) rect(cx - 82, y + 14, 164, ch - 28, PLATE);
+  add(`<image href="file://${src}" x="${cx - 40}" y="${y + 38}" width="80" height="80"/>`);
+  text(cx, y + 152, n, 'w', mid + ` style="font-size:16px;fill:#fff;font-weight:500"`);
+}
+document.getElementById('s').innerHTML = out;
+</script>
