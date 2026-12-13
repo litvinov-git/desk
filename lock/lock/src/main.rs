@@ -90,6 +90,8 @@ struct App {
 
     egui: egui::Context,
     raster: Raster,
+    /// Whether the words are drawn yet: not before the desktop's font is there, or has been waited for long enough.
+    words: bool,
     /// Set to leave the event loop with this exit status.
     exit: Option<i32>,
 }
@@ -141,14 +143,15 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         results: results.clone(),
         egui: egui::Context::default(),
         raster: Raster::default(),
+        words: false,
         exit: None,
     };
 
     // The lock is asked for before anything else, so that the session is held as early as possible.
     app.lock = Some(app.session_lock_state.lock(&qh).map_err(|err| format!("no ext-session-lock: {err}"))?);
 
-    // The portal lookup for the desktop's fonts can take a second, so not on this thread; egui's own font is used
-    // until it is done.
+    // The portal lookup for the desktop's fonts can take a second, so not on this thread. The screen is black until it
+    // is done, rather than showing another font first; after a second the timer below gives up on it.
     let (egui, fonts_done) = (app.egui.clone(), results.clone());
     std::thread::spawn(move || {
         deskkit::theme::install(&egui, &deskkit::theme::Theme::desk());
@@ -158,6 +161,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     // The clock and the battery.
     handle.insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, app| {
         app.battery = system::battery();
+        app.show_words();
         app.redraw();
         TimeoutAction::ToDuration(Duration::from_secs(1))
     })?;
@@ -180,10 +184,19 @@ impl App {
                 self.redraw();
             }
             Message::FontsReady => {
-                for screen in &mut self.screens {
-                    screen.drawn = None;
-                }
+                // Also when the words are already up in egui's own font.
+                self.words = false;
+                self.show_words();
                 self.redraw();
+            }
+        }
+    }
+
+    /// Has every monitor painted again with the words on it, if they are not there yet.
+    fn show_words(&mut self) {
+        if !std::mem::replace(&mut self.words, true) {
+            for screen in &mut self.screens {
+                screen.drawn = None;
             }
         }
     }
@@ -243,10 +256,12 @@ impl App {
             viewports: [(egui::ViewportId::ROOT, viewport)].into_iter().collect(),
             ..Default::default()
         };
-        let context = self.egui.clone();
+        let (context, words) = (self.egui.clone(), self.words);
         let mut output = context.run_ui(input, |_| {
-            let painter = context.layer_painter(egui::LayerId::background());
-            lock::draw(&painter, screen, content);
+            if words {
+                let painter = context.layer_painter(egui::LayerId::background());
+                lock::draw(&painter, screen, content);
+            }
         });
         self.raster.update(&mut output.textures_delta);
         let primitives = context.tessellate(output.shapes, output.pixels_per_point);

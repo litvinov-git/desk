@@ -41,8 +41,9 @@ Decided, with the user: the time, the date, the password field and, under it, pi
 and the battery, straight on black. No boxes around the clock or the password area, and no key hints at the foot. Nothing
 is shown that the lock did not show before: no user name, media or notifications.
 
-The font is deskkit's, set up on a thread because FastFrame asks the desktop portal, so the first frame uses egui's own
-font. Sizes grow with the monitor's height over 1080 px.
+The font is deskkit's, set up on a thread because FastFrame asks the desktop portal. Until it is there (about 0.1 s) the
+screen is plain black, so no other font flashes first; after 1 s the words are drawn in egui's own font, so that a
+lookup that hangs does not leave the lock blank. Sizes grow with the monitor's height over 1080 px.
 
 egui renders on the CPU (`deskkit::raster`): a few hundred triangles when the content changes (each minute, on a key, when
 the battery or layout changes). The layout names are read from the keymap the compositor sends.
