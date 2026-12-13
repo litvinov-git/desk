@@ -1849,6 +1849,7 @@ dependencies = [
  "deskkit",
  "egui",
  "egui_glow",
+ "fastframe-scroll",
  "fastframe-ui",
  "glow",
  "glutin",
@@ -1858,6 +1859,7 @@ dependencies = [
  "resvg",
  "smithay-client-toolkit 0.20.0",
  "wayland-backend",
+ "zbus 5.19.0",
 ]
 
 [[package]]

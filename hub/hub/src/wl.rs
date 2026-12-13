@@ -56,7 +56,7 @@ use smithay_client_toolkit::{
     shm::{Shm, ShmHandler},
 };
 
-use crate::{input, ui::Hub};
+use crate::{input, ui::Hub, zoom};
 
 /// The namespace the compositor knows the hub's surface by (`hub.namespace` in its config).
 const NAMESPACE: &str = "hub";
@@ -114,6 +114,9 @@ struct App {
 
     ctx: egui::Context,
     hub: Hub,
+    scrolling: fastframe_scroll::Scrolling,
+    /// The UI scale of Ctrl +/- as last saved.
+    zoom: f32,
     in_pass: Arc<AtomicBool>,
     started: Instant,
     next_tick: Instant,
@@ -163,8 +166,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         });
     }
     deskkit::file::install_watched(&ctx);
+    let zoom = zoom::load();
+    ctx.set_zoom_factor(zoom);
 
     let now = Instant::now();
+    let hub = Hub::new(&ctx);
     let mut app = App {
         conn,
         loop_handle,
@@ -188,7 +194,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         pointer_at: pos2(0.0, 0.0),
         events: Vec::new(),
         ctx,
-        hub: Hub::new(),
+        hub,
+        scrolling: Default::default(),
+        zoom,
         in_pass,
         started: now,
         next_tick: now + TICK,
@@ -273,22 +281,26 @@ impl App {
         let _ = egl.set_swap_interval(&gl.context, SwapInterval::DontWait);
 
         let ctx = self.ctx.clone();
-        ctx.set_pixels_per_point(scale as f32);
-        self.hub.set_scale(scale as f32);
-        let events = if index == self.active { std::mem::take(&mut self.events) } else { Vec::new() };
+        // The output's scale is the native one; egui's zoom (Ctrl +/-) is on top of it, so a point is `zoom` logical
+        // pixels of the surface.
+        let zoom = ctx.zoom_factor();
+        self.hub.set_scale(scale as f32 * zoom);
+        let mut events = if index == self.active { std::mem::take(&mut self.events) } else { Vec::new() };
+        zoom::to_points(&mut events, zoom);
         let mut input = RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(w as f32, h as f32))),
+            screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(w as f32, h as f32) / zoom)),
             time: Some(self.started.elapsed().as_secs_f64()),
             focused: self.keyboard_focus,
             events,
             ..Default::default()
         };
+        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale as f32);
         deskkit::input::drop_tab(&mut input);
         self.in_pass.store(true, Ordering::Relaxed);
-        let hub = &mut self.hub;
-        let mut fill = egui::Color32::BLACK;
+        let (hub, scrolling) = (&mut self.hub, &mut self.scrolling);
         let mut output = ctx.run_ui(input, |ui| {
-            fill = ui.visuals().panel_fill;
+            // First thing in the frame, before any scroll area reads the input.
+            scrolling.apply(ui.ctx());
             // The pages bring their own margins and fill.
             hub.show(ui);
         });
@@ -299,7 +311,16 @@ impl App {
             let at = Instant::now() + delay.max(FRAME);
             self.repaint_at = Some(self.repaint_at.map_or(at, |t| t.min(at)));
         }
-        let [r, g, b, a] = fill.to_normalized_gamma_f32();
+        // A new zoom takes effect in the pass after the key: every surface is drawn again with it.
+        let now = ctx.zoom_factor();
+        if (now - zoom).abs() > 1e-3 {
+            self.repaint_at = Some(Instant::now());
+        }
+        if (now - self.zoom).abs() > 1e-3 {
+            self.zoom = now;
+            zoom::save(now);
+        }
+        let [r, g, b, a] = deskkit::theme::quiet::GROUND.to_normalized_gamma_f32();
         let primitives = ctx.tessellate(std::mem::take(&mut output.shapes), output.pixels_per_point);
         // Safety: the context is current on this thread.
         unsafe {

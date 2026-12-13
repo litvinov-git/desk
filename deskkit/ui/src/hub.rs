@@ -1,113 +1,119 @@
-//! The pieces of the hub (the launcher): a large clock, the apps as tiles of the item grid, and the split view they are
-//! in (the machine's panel is `monitor`). Ported from the drafts `hub` and `clock` (`deskkit/mockup/drafts/`); the numbers
-//! are the ones measured there.
+//! The pieces of the hub (the launcher): its look (`theme::quiet`, the bundled font), the split view with the machine's
+//! panel (`monitor`) beside the apps, the apps' head (the search or the sort guide) and the app tiles. Ported from
+//! `deskkit/mockup/free/narrow.html`; the positions are the ones there.
 
-use crate::{grid, image::Picture, layout, widgets::soft};
-use egui::{Align, Align2, FontId, Rect, Response, Sense, TextureHandle, Ui, UiBuilder, pos2, vec2};
+use crate::{
+    grid, monitor,
+    theme::{self, quiet},
+    widgets,
+};
+use egui::{
+    Align, Align2, FontId, Frame, Layout, Margin, Panel, Rect, Response, Sense, TextureHandle, Ui, UiBuilder, pos2,
+    vec2,
+};
 
 /// An app's icon on its tile, in points.
-pub const ICON: f32 = 64.0;
-/// How the app tiles are sized: the item grid's tiles, lower than they are wide, as an icon needs less room than a cover.
-pub const TILES: grid::Opts = grid::Opts { min_side: 140.0, aspect: 0.75, text_h: 48.0 };
-/// The width of the column the search field, the sort guide and the keybinds are in.
-const COLUMN: f32 = 480.0;
-/// The room kept for the search field or the sort guide, open or not, so the grid does not move.
-const PROMPT_H: f32 = 44.0;
+pub const ICON: f32 = 80.0;
+/// The hub's text size.
+const TEXT: f32 = 14.0;
+/// The margins of the apps' page at its right and foot, and where its grid starts.
+const RIGHT: f32 = 48.0;
+const BOTTOM: f32 = 32.0;
+const HEAD: f32 = 96.0;
+/// The plate behind the highlighted tile.
+const PLATE: (f32, f32) = (160.0, 166.0);
 
-/// One app as a tile: its icon (the name's first letter without one), its name and what it is, with no plate behind.
-/// `lit` is the highlighted tile. Clicking the picture is the response's click.
-pub fn app_tile(
-    ui: &mut Ui,
-    fit: &grid::Fit,
-    lit: bool,
-    name: &str,
-    description: &str,
-    icon: Option<&TextureHandle>,
-) -> Response {
-    let response = grid::cell(ui, fit, lit, Picture::Icon(icon, ICON), name, description);
-    if icon.is_none() {
-        let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
-        let font = FontId::proportional(ICON * 0.75);
-        ui.painter().text(response.rect.center(), Align2::CENTER_CENTER, initial, font, ui.visuals().weak_text_color());
+/// The tiles: columns as the screen allows, the text under the icon as high as a row's pitch asks.
+pub const TILES: grid::Opts = grid::Opts { min_side: 172.0, aspect: 1.0, text_h: 6.0 };
+
+/// Gives `ui` and what is drawn in it the hub's colours and font.
+fn look(ui: &mut Ui) {
+    let family = theme::figtree(ui.ctx(), 400);
+    let style = ui.style_mut();
+    for (name, font) in &mut style.text_styles {
+        if *name != egui::TextStyle::Monospace {
+            font.family = family.clone();
+            font.size *= TEXT / 13.0;
+        }
     }
-    response
+    let visuals = &mut style.visuals;
+    visuals.panel_fill = quiet::GROUND;
+    visuals.weak_text_color = Some(quiet::DIM);
+    visuals.widgets.noninteractive.fg_stroke.color = quiet::INK;
 }
 
-/// The date's text size under a time of `time_size`.
-fn date_size(time_size: f32) -> f32 {
-    (time_size * 0.14).round().clamp(15.0, 26.0)
-}
-
-/// The height the clock takes: the rows of the browser's line heights in the draft.
-pub fn clock_height(time_size: f32) -> f32 {
-    time_size * 1.2 + date_size(time_size) * 1.25
-}
-
-/// The time, large (`size`), and the date under it, both on the centre line.
-pub fn clock(ui: &mut Ui, time: &str, date: &str, size: f32) {
-    let width = ui.available_width();
-    let (bright, text) = (ui.visuals().strong_text_color(), soft(ui));
-    let spacing = std::mem::take(&mut ui.spacing_mut().item_spacing.y);
-    for (s, size, row, color) in
-        [(time, size, size * 1.2, bright), (date, date_size(size), date_size(size) * 1.25, text)]
-    {
-        let (rect, _) = ui.allocate_exact_size(vec2(width, row), Sense::hover());
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, s, FontId::proportional(size), color);
-    }
-    ui.spacing_mut().item_spacing.y = spacing;
-}
-
-/// The hub's two pages, split as the player's: `panel` where it has Now playing, `main` in the rest.
+/// The hub's two pages: `panel` (the machine) at the left of a wide window and at the top of a tall one, `main` (the
+/// apps) in the rest. The panel is as large as `monitor::scale` draws it in its half.
 pub fn split(ui: &mut Ui, panel: impl FnOnce(&mut Ui), main: impl FnOnce(&mut Ui)) {
+    look(ui);
     let avail = ui.available_size();
-    let (side, mut frame) = layout::side_panel(ui.style(), avail, layout::Sides::default(), false);
-    // There is no playbar under the pages.
-    if avail.x > avail.y {
-        frame.inner_margin.bottom = layout::MARGIN;
-    }
-    side.frame(frame).show(ui, panel);
-    egui::CentralPanel::default().frame(layout::grid(ui.style(), false)).show(ui, main);
-}
-
-/// Where the parts of the apps' page go.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Slots {
-    /// The search field or the sort guide: a column on the centre line.
-    pub prompt: Rect,
-    /// The app tiles: the whole width, down to the foot.
-    pub grid: Rect,
-}
-
-/// The column on the centre line of `rect`, for what would be too wide across the whole page.
-pub fn column(rect: Rect) -> Rect {
-    let width = rect.width().min(COLUMN);
-    Rect::from_min_size(pos2(rect.center().x - width / 2.0, rect.top()), vec2(width, rect.height()))
-}
-
-/// The slots in `area`: the search, then the grid. The numbers are those of the draft `hub`.
-pub fn slots(area: Rect) -> Slots {
-    let prompt = column(Rect::from_min_size(area.min, vec2(area.width(), PROMPT_H)));
-    let top = prompt.bottom().min(area.bottom());
-    Slots { prompt, grid: Rect::from_min_max(pos2(area.left(), top), area.max) }
+    let wide = avail.x > avail.y;
+    let half = if wide { vec2(avail.x / 2.0, avail.y) } else { vec2(avail.x, avail.y / 2.0) };
+    let scale = monitor::scale(half);
+    let (before, column) = (monitor::BEFORE * scale, monitor::WIDTH * scale);
+    let (side, size) = if wide {
+        (Panel::left("side_panel"), (before + column + monitor::AFTER * scale).round())
+    } else {
+        (Panel::top("side_panel"), half.y.floor())
+    };
+    let frame = Frame::new().fill(quiet::GROUND);
+    side.exact_size(size).resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
+        let room = ui.max_rect();
+        let rect = Rect::from_min_size(room.min + vec2(before, 0.0), vec2(column, room.height()));
+        place(ui, rect, panel);
+    });
+    let left = if wide { 0 } else { before as i8 };
+    let margin = Margin { left, right: (RIGHT - grid::SPARE) as i8, top: 0, bottom: BOTTOM as i8 };
+    egui::CentralPanel::default().frame(Frame::new().fill(quiet::GROUND).inner_margin(margin)).show(ui, main);
 }
 
 /// Runs `add` in a child of `ui` limited to `rect`.
-pub fn place<R>(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(Align::Min)));
-    add(&mut child)
+fn place(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) {
+    add(&mut ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min))));
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The keybinds list where the panel is: (action, keys) pairs.
+pub fn keys(ui: &mut Ui, pairs: &[(String, String)]) {
+    ui.add_space(32.0);
+    let size = egui::TextStyle::Body.resolve(ui.style()).size;
+    widgets::list(ui, pairs, size, true);
+}
 
-    #[test]
-    fn the_grid_is_under_the_search_and_fills_the_page() {
-        for (w, h) in [(548.0, 570.0), (1700.0, 1410.0), (300.0, 200.0)] {
-            let area = Rect::from_min_size(pos2(15.0, 15.0), vec2(w, h));
-            let s = slots(area);
-            assert!(area.contains_rect(s.prompt) && area.contains_rect(s.grid));
-            assert!(s.prompt.bottom() <= s.grid.top() && s.grid.bottom() == area.bottom());
+/// The top of the apps' page: `controls` (the search field or the sort guide, while open) in a band of its own, so the
+/// grid under it stays where it is.
+pub fn head<R>(ui: &mut Ui, controls: impl FnOnce(&mut Ui) -> R) -> R {
+    let height = HEAD.min((ui.available_height() * 0.12).floor().max(48.0));
+    let (band, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let rect = Rect::from_min_max(pos2(band.left() + 22.0, band.bottom() - 46.0), band.max);
+    let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
+    controls(&mut child)
+}
+
+/// One app as a tile: its icon (the name's first letter without one) and its name; the highlighted one (`lit`) has a
+/// plate behind it. A click anywhere on the tile is the response's click.
+pub fn app_tile(ui: &mut Ui, fit: &grid::Fit, lit: bool, name: &str, icon: Option<&TextureHandle>) -> Response {
+    let (cell, response) = ui.allocate_exact_size(vec2(fit.side, fit.cell_h), Sense::click());
+    // The middle of the row's pitch, which is the cell and the gap under it.
+    let middle = pos2(cell.center().x, cell.top() + (fit.cell_h + fit.gap) / 2.0);
+    let plate = Rect::from_center_size(middle, vec2(PLATE.0.min(fit.side), PLATE.1));
+    let painter = ui.painter();
+    if lit {
+        painter.rect_filled(plate, 0.0, quiet::PLATE);
+    }
+    let picture = Rect::from_min_size(pos2(middle.x - ICON / 2.0, middle.y - 55.0), vec2(ICON, ICON));
+    let family = theme::figtree(ui.ctx(), 400);
+    match icon {
+        Some(texture) => egui::Image::new(texture).paint_at(ui, picture),
+        None => {
+            let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
+            let font = FontId::new(ICON * 0.75, family.clone());
+            painter.text(picture.center(), Align2::CENTER_CENTER, initial, font, quiet::DIM);
         }
     }
+    let mut job = egui::text::LayoutJob::simple_singleline(name.to_string(), FontId::new(15.0, family), quiet::INK);
+    job.wrap = egui::text::TextWrapping::truncate_at_width((plate.width() - 12.0).max(0.0));
+    let galley = painter.layout_job(job);
+    let at = pos2(middle.x - galley.size().x / 2.0, middle.y + 54.0 - galley.size().y / 2.0);
+    painter.galley(at, galley, quiet::INK);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

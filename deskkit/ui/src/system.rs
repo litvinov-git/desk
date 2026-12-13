@@ -39,6 +39,75 @@ fn read_from(supplies: &Path) -> Option<Battery> {
     (count > 0).then(|| Battery { percent: (total / count) as u8, plugged })
 }
 
+/// The machine's links and levels: what a dock or a phone's quick settings show. `None` is what the machine does not
+/// have (or cannot be asked about). The application reads it; `monitor` shows it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Status {
+    pub wifi: Option<Wifi>,
+    pub bluetooth: Option<Bluetooth>,
+    pub output: Option<Volume>,
+    pub input: Option<Volume>,
+    /// The screen's brightness, 0 to 1.
+    pub brightness: Option<f32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Wifi {
+    /// The radio is not blocked.
+    pub on: bool,
+    /// The network it is connected to.
+    pub network: Option<String>,
+    /// In dBm.
+    pub signal: Option<i8>,
+    /// In MHz.
+    pub frequency: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Bluetooth {
+    pub on: bool,
+    /// The connected devices.
+    pub devices: Vec<Device>,
+}
+
+/// A connected Bluetooth device.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Device {
+    pub name: String,
+    /// In percent, where the device says.
+    pub battery: Option<u8>,
+    pub kind: DeviceKind,
+}
+
+/// What a device is, for its glyph.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DeviceKind {
+    Headphones,
+    Mouse,
+    Keyboard,
+    #[default]
+    Other,
+}
+
+impl DeviceKind {
+    /// From the icon name BlueZ gives a device.
+    pub fn from_icon(name: &str) -> Self {
+        match name {
+            n if n.starts_with("audio-") => Self::Headphones,
+            "input-mouse" | "input-tablet" => Self::Mouse,
+            "input-keyboard" => Self::Keyboard,
+            _ => Self::Other,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Volume {
+    /// 0 to 1, more where amplified.
+    pub level: f32,
+    pub muted: bool,
+}
+
 /// A mounted filesystem.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Disk {

@@ -6,7 +6,7 @@
 - Input and the highlight model: `keys` (`keys.md`: `Bind` and `Keymap`, the keybinds every app has: search, sort, help, view, options, motion), `nav` (`Direction`: up, left, down, right; `Nav`: a move or Enter), `input` (keys matched against egui events), `prompt` (search, sort and the highlighted item),
   `focus` (which region has the focus; `Regions<R>` is plain rectangles, the rest is egui glue), `search` (`fuzzy(items, query)`: the indices matching loosely, best first; `weighted` the same over several texts per item), `text` (`fmt_time`: `3:07`, `1:12:30`; `capitalized`), `routing` (what a key event asks for, shared by the apps' `on_event`).
 - Components: `widgets` (key guide, list rows, inline field), `items` (a list or a grid with the highlight built in), `grid`
-  (its tiles), `image` (a picture: texture, loaded image or blank), `page` (a picture with details), `playbar`, `hub` (the hub's clock, app tile and layout), `monitor` (the hub's machine panel), `layout` (margins and
+  (its tiles), `image` (a picture: texture, loaded image or blank), `page` (a picture with details), `playbar`, `hub` (the hub's look, app tile and layout), `monitor` (the hub's machine panel), `glyph` (its line drawings), `layout` (margins and
   the side panel).
 - The machine: `system` (processor, memory, disk, network, battery and process readings), `battery` (its indicator).
 - Screens drawn without a GPU: `password` (the field), `lock` (the lock screen), `grant` (the grant prompt), `capture`

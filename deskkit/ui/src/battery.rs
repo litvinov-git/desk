@@ -10,24 +10,24 @@ const GAUGE: egui::Vec2 = vec2(28.0, 14.0);
 const NUB: egui::Vec2 = vec2(2.0, 6.0);
 /// Between the percentage and the gauge.
 const GAP: f32 = 8.0;
+pub const GAUGE_WIDTH: f32 = GAUGE.x + NUB.x;
 
 /// The width of the whole indicator with text of `size`.
 pub fn width(painter: &Painter, battery: Battery, size: f32) -> f32 {
     let text = painter.layout_no_wrap(label(battery), FontId::proportional(size), Color32::WHITE);
-    text.size().x + GAP + GAUGE.x + NUB.x
+    text.size().x + GAP + GAUGE_WIDTH
 }
 
 fn label(battery: Battery) -> String {
     format!("{}%", battery.percent)
 }
 
-/// The percentage and the gauge, ending at `right`, in the `quiet` colour unless the charge needs attention.
-/// `background` is what is under it, to set the bolt off.
-pub fn draw(painter: &Painter, right: Pos2, battery: Battery, size: f32, quiet: Color32, background: Color32) {
+/// The gauge alone, ending at `right`, `GAUGE_WIDTH` wide. Returns the colour it was drawn in.
+pub fn gauge(painter: &Painter, right: Pos2, battery: Battery, quiet: Color32, background: Color32) -> Color32 {
     let low = !battery.plugged && battery.percent <= LOW;
     let tint = if low { ERROR } else { quiet };
 
-    let body = Rect::from_min_size(right - vec2(GAUGE.x + NUB.x, GAUGE.y / 2.0), GAUGE);
+    let body = Rect::from_min_size(right - vec2(GAUGE_WIDTH, GAUGE.y / 2.0), GAUGE);
     let tip = pos2(body.right(), right.y - NUB.y / 2.0);
     painter.rect_filled(Rect::from_min_size(tip, NUB), 0.0, tint);
     painter.rect_stroke(body, 0.0, Stroke::new(1.0, tint), StrokeKind::Inside);
@@ -38,8 +38,14 @@ pub fn draw(painter: &Painter, right: Pos2, battery: Battery, size: f32, quiet: 
     if battery.plugged {
         bolt(painter, body.center(), tint, background);
     }
+    tint
+}
 
-    let at = pos2(body.left() - GAP, right.y);
+/// The percentage and the gauge, ending at `right`, in the `quiet` colour unless the charge needs attention.
+/// `background` is what is under it, to set the bolt off.
+pub fn draw(painter: &Painter, right: Pos2, battery: Battery, size: f32, quiet: Color32, background: Color32) {
+    let tint = gauge(painter, right, battery, quiet, background);
+    let at = pos2(right.x - GAUGE_WIDTH - GAP, right.y);
     painter.text(at, Align2::RIGHT_CENTER, label(battery), FontId::proportional(size), tint);
 }
 

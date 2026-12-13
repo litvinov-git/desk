@@ -1,16 +1,27 @@
 # `deskkit/ui/src/monitor.rs`
 
-The machine at a glance, as `btop` shows it but quiet: the hub's side panel. Ported from the draft `system-stats`
-(`HUB.panel` in `deskkit/mockup/drafts/hub-parts.js`); the gallery's specimen is `system stats`.
+The hub's side panel: one column (`WIDTH`, 440 pt at the draft's scale) on black, parted by rules that fade out towards both ends. Ported from
+`deskkit/mockup/free/narrow.html`, whose positions it keeps. The gallery's specimens are `system stats` and
+`system stats bare` (radios off, muted, one disk, long device names, things missing) and `system stats idle` (nothing
+connected over Bluetooth).
 
-`show(ui, Time { time, date }, &Reading, &History)` fills the room left in `ui`:
+`show(ui, Time { time, date }, Shown { reading, history, status })` fills the room left in `ui`, top to bottom:
 
-- the clock (`hub::clock`), sized by the panel;
-- CPU: total, frequency, temperature, load; a graph of the last `system::HISTORY` readings; each processor;
-- memory and swap; up to three disks and what is read and written; network down and up with a graph each, scaled to its
-  own largest; the battery with its power and the time left;
-- processes by CPU (memory where equal): as many rows as the room below has, none under three.
+- the time, large; the battery (glyph filled to the charge; the time left, "Plugged in" or the percentage) over the date;
+- the processors: temperature and frequency; a tray of slabs, one a processor, each filled from the front to its load
+  (the tray keeps its size for any number); the total use and the memory's beside it; tasks, uptime and up to five
+  processes;
+- Wi-Fi (name, signal and band, "off" or "not connected") with the traffic both ways and a line each; beside it
+  Bluetooth and up to four devices with a glyph by kind (`system::DeviceKind`), battery and a short bar ("+n" for more, "none connected" or "off" without any: paired devices are not listed);
+- brightness, volume and microphone side by side; muted is an empty bar and "off";
+- what the disks read and write, and a row for each. A single disk has no name and is on that one line.
 
-A section that does not fit is left out. A wide, low room (a tall window's top panel) holds two columns. The graphs are
-columns on a base line, filled with `widgets.active.bg_fill` under a 1 pt cap in the weak colour; meters are 3 pt bars.
-No new theme tokens. Section names strong, numbers monospace and weak, all at 11 pt.
+**Size.** The draft is for a screen 1080 pt high. `scale(room)` draws everything that much larger or smaller on another
+height (no smaller than 0.75, no wider than half the window), and the space left is shared between the sections, so the
+last one ends at the foot. Positions in the code are the draft's; `Page` maps them to the screen.
+
+What the machine does not have is left out. In a low room the processes get fewer rows, then the sections that do not fit
+are dropped from the foot up. There are no words for headings: the glyphs are `glyph.rs`. Colours are `theme::quiet`, the
+text is the bundled Figtree (`theme::figtree`).
+
+The design has no swap, load average, per processor percentages or watts.

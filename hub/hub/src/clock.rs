@@ -51,9 +51,9 @@ impl Local {
         format!("{:02}:{:02}", self.hour, self.minute)
     }
 
-    /// "Saturday, 12 December".
+    /// "Sat, 12 December".
     pub fn date(&self) -> String {
-        format!("{}, {} {}", DAYS[self.weekday], self.day, MONTHS[self.month])
+        format!("{}, {} {}", &DAYS[self.weekday][..3], self.day, MONTHS[self.month])
     }
 }
 
@@ -64,6 +64,6 @@ mod tests {
     #[test]
     fn text_of_a_time() {
         let local = Local { hour: 7, minute: 5, weekday: 6, day: 12, month: 11 };
-        assert_eq!((local.time().as_str(), local.date().as_str()), ("07:05", "Saturday, 12 December"));
+        assert_eq!((local.time().as_str(), local.date().as_str()), ("07:05", "Sat, 12 December"));
     }
 }

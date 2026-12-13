@@ -50,7 +50,7 @@ keys for list behaviour. If it does, that belongs in deskkit.
 | Several regions | `routing::command` + `routing::closes_help`; follow `Gallery::on_event` (`deskkit/gallery/src/main.rs`) and `player/egui/src/input.rs` |
 | Highlight, search, sort state | `prompt::Prompt<T>` (`Prompt::lit()`); `controls` draws the field or sort guide, `matches` filters; `bring_back`, `go`, `handle`, `close_after_play`, `done_sorting` |
 | Scrolling list / grid of items | `items::list` / `items::grid` (highlight, Enter, click, pointer, scroll built in) |
-| Tile (picture, name, muted line) | `grid::cell`, sized by `grid::Opts`; an app `hub::app_tile` (`hub::TILES`) |
+| Tile (picture, name, muted line) | `grid::cell`, sized by `grid::Opts`; an app `hub::app_tile` |
 | Rows | `widgets::row`, `widgets::numbered_row` |
 | Name/value details, keybinds list | `widgets::list(ui, pairs, size, keys)` |
 | Choices or actions picked by a letter | `widgets::guide` with `widgets::entry` |
@@ -65,9 +65,10 @@ keys for list behaviour. If it does, that belongs in deskkit.
 | Fuzzy search over several weighted texts | `search::weighted` |
 | Pointer takes the focus, arrows the app used | `focus::pointed`, `focus::follow_pointer`, `input::plain_arrow` |
 | Lock screen | `lock::draw` |
-| Clock, hub layout | `hub::split`, `hub::clock`, `hub::slots`, `hub::place`, `hub::column` |
-| Machine panel (CPU, memory, disks, network, processes) | `monitor::show` |
-| Machine readings, battery | `system::Sampler`, `system::History`, `system::battery`, `battery::draw` |
+| Hub layout, its app tiles and keys list | `hub::split`, `hub::head`, `hub::app_tile`, `hub::keys` |
+| Line drawings (the hub's only) | `glyph::paint` |
+| Machine panel (time, CPU, memory, processes, links, levels, disks) | `monitor::show` |
+| Machine readings, battery | `system::Sampler`, `system::History`, `system::Status`, `system::battery`, `battery::draw` |
 | Password field, grant screen, no-GPU drawing | `password::draw`, `grant::draw`, `raster::Raster` |
 | Overlay over a frozen screen (dim, frame, key guide bar) | `capture::draw`, `capture::entries`, `raster::shade` |
 | Keys of a client that reads Wayland itself | `input::key_event` |
@@ -99,6 +100,8 @@ keys for list behaviour. If it does, that belongs in deskkit.
 - The compositor uses the same directions (`Super` + `i j k l`, `compositor/compositor/src/config.rs`): do not take `Super`.
 
 ## Look
+- The hub has its own look, chosen by the user (`deskkit/ui/docs/hub.md`): black, `theme::quiet`, the bundled Figtree (`hub/docs/design.md`),
+  glyphs for words and faint fading rules between its panel's sections. The points below are for everything else.
 - Colours only from `theme::Palette` or `ui.visuals()`; sizes from `theme::Metrics` (`theme::metrics(ctx)`) and the body
   text style. A new token goes into `theme.rs` and the mockup (`kit.js` `DEFAULTS`, `kit.css`).
 - Dark only, **square corners** (radius 0), flat: no shadows, gradients, rounded boxes, separator lines, or boxes around

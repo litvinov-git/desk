@@ -11,7 +11,7 @@ use deskkit::{
     playbar::{self, Data},
     prompt::{INVERT, Prompt},
     routing,
-    system::{Battery, Disk, History, Process, Reading},
+    system::{Battery, Bluetooth, Device, DeviceKind, Disk, History, Process, Reading, Status, Volume, Wifi},
     widgets::{Entry, entry, error, field, guide, list, note, numbered_row},
 };
 use egui::{Sense, TextureHandle, Ui};
@@ -149,7 +149,7 @@ impl State {
     fn sort_apps(&mut self, letter: char) {
         match letter {
             INVERT => self.apps_reverse = !self.apps_reverse,
-            'n' => self.apps_reverse = false,
+            'a' | 'n' | 'r' => self.apps_reverse = false,
             _ => return,
         }
         self.apps.done_sorting();
@@ -196,8 +196,9 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "pictures", show: pictures, keys: None },
     Specimen { name: "battery", show: batteries, keys: None },
     Specimen { name: "notes", show: notes, keys: None },
-    Specimen { name: "clock", show: clock, keys: None },
     Specimen { name: "system stats", show: system_stats, keys: None },
+    Specimen { name: "system stats bare", show: system_stats_bare, keys: None },
+    Specimen { name: "system stats idle", show: system_stats_idle, keys: None },
     Specimen { name: "hub", show: hub_page, keys: Some(APPS_KEYS) },
     Specimen { name: "hub keys", show: hub_keys, keys: None },
     Specimen { name: "grant prompt", show: grant_prompt, keys: None },
@@ -447,12 +448,6 @@ const APPS: &[(&str, &str)] = &[
     ("Zed", ""),
 ];
 
-/// The clock and date.
-fn clock(ui: &mut Ui, _: &mut State, _: &Ctx) {
-    ui.add_space(90.0);
-    hub::clock(ui, "14:07", "Saturday, 12 December", 160.0);
-}
-
 fn grant_prompt(ui: &mut Ui, _: &mut State, _: &Ctx) {
     let row = |label: &str, value: &str| (label.to_string(), value.to_string());
     let content = grant::Content {
@@ -567,19 +562,13 @@ fn notes(ui: &mut Ui, _: &mut State, _: &Ctx) {
     error(ui, "Could not connect to MPD at 127.0.0.1:6600: Connection refused (os error 111). Retrying every second.");
 }
 
-/// The hub with `?`: the keybinds in the place of the apps.
-fn hub_keys(ui: &mut Ui, _: &mut State, _: &Ctx) {
+/// The hub with `?`: the keybinds in the side's place, as the player's.
+fn hub_keys(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     let panel = |ui: &mut Ui| {
-        let (reading, history) = fake_machine();
-        monitor::show(ui, FAKE_TIME, &reading, &history);
+        let keys = routing::single_list_help(&Default::default(), &[('a', "name"), ('n', "new"), ('r', "random")]);
+        hub::keys(ui, &keys);
     };
-    hub::split(ui, panel, |ui| {
-        let slots = hub::slots(ui.available_rect_before_wrap());
-        hub::place(ui, hub::column(slots.grid), |ui| {
-            let keys = routing::single_list_help(&Default::default(), &[('n', "name")]);
-            list(ui, &keys, body(ui), true);
-        });
-    });
+    hub::split(ui, panel, |ui| hub_apps(ui, st, cx));
 }
 
 /// The overlay choosing one of several windows on one of several monitors.
@@ -664,12 +653,67 @@ fn fake_machine() -> (Reading, History) {
     (reading, history)
 }
 
-const FAKE_TIME: monitor::Time<'static> = monitor::Time { time: "14:07", date: "Saturday, 12 December" };
+const FAKE_TIME: monitor::Time<'static> = monitor::Time { time: "14:07", date: "Sat, 12 December" };
+
+fn device(name: &str, battery: Option<u8>, kind: DeviceKind) -> Device {
+    Device { name: name.into(), battery, kind }
+}
+
+/// The links and levels of the fake machine, everything there and on.
+fn fake_status() -> Status {
+    Status {
+        wifi: Some(Wifi { on: true, network: Some("Homelab 5G".into()), signal: Some(-52), frequency: Some(5180) }),
+        bluetooth: Some(Bluetooth {
+            on: true,
+            devices: vec![
+                device("WH-1000XM4", Some(80), DeviceKind::Headphones),
+                device("MX Master 3", Some(55), DeviceKind::Mouse),
+                device("K380 Keyboard", None, DeviceKind::Keyboard),
+            ],
+        }),
+        output: Some(Volume { level: 0.74, muted: false }),
+        input: Some(Volume { level: 0.4, muted: true }),
+        brightness: Some(0.6),
+    }
+}
+
+/// The panel on the fake machine with these links.
+fn fake_panel(ui: &mut Ui, reading: &Reading, history: &History, status: &Status) {
+    monitor::show(ui, FAKE_TIME, monitor::Shown { reading, history, status });
+}
 
 /// The hub's panel alone: the clock and the machine.
 fn system_stats(ui: &mut Ui, _: &mut State, _: &Ctx) {
     let (reading, history) = fake_machine();
-    monitor::show(ui, FAKE_TIME, &reading, &history);
+    fake_panel(ui, &reading, &history, &fake_status());
+}
+
+/// The panel where much is off or missing: radios off, sound muted, several devices with long names, no battery, swap or
+/// backlight.
+fn system_stats_bare(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let (mut reading, history) = fake_machine();
+    (reading.battery, reading.watts, reading.seconds_left, reading.swap_total) = (None, None, None, 0);
+    reading.disks.truncate(1);
+    let headset = "A headset with a very long name of its own".to_string();
+    let status = Status {
+        wifi: Some(Wifi::default()),
+        bluetooth: Some(Bluetooth {
+            on: true,
+            devices: vec![device(&headset, None, DeviceKind::Headphones), device("Mouse", Some(5), DeviceKind::Mouse)],
+        }),
+        output: Some(Volume { level: 0.3, muted: true }),
+        input: None,
+        brightness: None,
+    };
+    fake_panel(ui, &reading, &history, &status);
+}
+
+/// The panel with nothing connected over Bluetooth and a single disk.
+fn system_stats_idle(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let (mut reading, history) = fake_machine();
+    reading.disks.truncate(1);
+    let status = Status { bluetooth: Some(Bluetooth { on: true, devices: Vec::new() }), ..fake_status() };
+    fake_panel(ui, &reading, &history, &status);
 }
 
 /// The whole hub, split as the player's page: the machine, then the search or the sort list and the apps as tiles. The
@@ -677,15 +721,20 @@ fn system_stats(ui: &mut Ui, _: &mut State, _: &Ctx) {
 fn hub_page(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     let panel = |ui: &mut Ui| {
         let (reading, history) = fake_machine();
-        monitor::show(ui, FAKE_TIME, &reading, &history);
+        fake_panel(ui, &reading, &history, &fake_status());
     };
     hub::split(ui, panel, |ui| hub_apps(ui, st, cx));
 }
 
 fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx) {
-    let slots = hub::slots(ui.available_rect_before_wrap());
-    let entries = [entry("n", "name", true), entry("i", "invert", st.apps_reverse)];
-    if let Some(letter) = hub::place(ui, slots.prompt, |ui| st.apps.controls(ui, "apps", &entries, cx.focused)) {
+    let entries = [
+        entry("a", "name", true),
+        entry("n", "new", false),
+        entry("r", "random", false),
+        entry("i", "invert", st.apps_reverse),
+    ];
+    let prompt = &mut st.apps;
+    if let Some(letter) = hub::head(ui, |ui| prompt.controls(ui, "apps", &entries, cx.focused)) {
         st.sort_apps(letter);
     }
     let apps: Vec<_> = APPS.iter().cycle().take(APPS.len() * 5).collect();
@@ -696,14 +745,12 @@ fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx) {
         }
         order
     });
-    let picked = hub::place(ui, slots.grid, |ui| {
-        items::grid(ui, &mut st.apps, cx.focused, cx.pointed, order.len(), &hub::TILES, |ui, i, fit, lit| {
-            let (name, description) = apps[order[i]];
-            // The last app has no icon; the seeds are kept apart from the covers'.
-            let index = order[i] % APPS.len();
-            let icon = (index + 1 < APPS.len()).then(|| fake::icon(ui.ctx(), &mut st.covers, u64::MAX - index as u64));
-            hub::app_tile(ui, fit, lit, name, description, icon.as_ref())
-        })
+    let picked = items::grid(ui, &mut st.apps, cx.focused, cx.pointed, order.len(), &hub::TILES, |ui, i, fit, lit| {
+        let (name, _) = apps[order[i]];
+        // The last app has no icon; the seeds are kept apart from the covers'.
+        let index = order[i] % APPS.len();
+        let icon = (index + 1 < APPS.len()).then(|| fake::icon(ui.ctx(), &mut st.covers, u64::MAX - index as u64));
+        hub::app_tile(ui, fit, lit, name, icon.as_ref())
     });
     if picked.is_some() {
         st.apps.close_after_play();

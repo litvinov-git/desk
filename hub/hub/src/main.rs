@@ -6,8 +6,10 @@ mod apps;
 mod clock;
 mod icons;
 mod input;
+mod status;
 mod ui;
 mod wl;
+mod zoom;
 
 const USAGE: &str = "usage: hub [--list]";
 

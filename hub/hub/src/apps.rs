@@ -3,7 +3,7 @@
 use std::{
     collections::HashSet,
     env, fs,
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -21,6 +21,9 @@ pub struct App {
     pub icon: String,
     pub exec: String,
     pub terminal: bool,
+    /// When the desktop file was put here, in seconds: its status change time, which a package manager does not
+    /// carry over from the build.
+    pub added: i64,
 }
 
 /// The directories applications are listed in, the user's first.
@@ -53,7 +56,7 @@ pub fn load() -> Vec<App> {
                 continue;
             }
             if let Some(app) = fs::read_to_string(&path).ok().and_then(|t| parse(&id, &t, &desktop, installed)) {
-                apps.push(app);
+                apps.push(App { added: fs::metadata(&path).map_or(0, |m| m.ctime()), ..app });
             }
         }
     }
@@ -190,6 +193,7 @@ pub fn parse(id: &str, text: &str, desktop: &str, installed: impl Fn(&str) -> bo
         icon: field("Icon").to_string(),
         exec: field("Exec").to_string(),
         terminal: yes("Terminal"),
+        added: 0,
     })
     .filter(|a| !a.name.is_empty())
 }
@@ -258,6 +262,7 @@ mod tests {
             icon: String::new(),
             exec: "true".into(),
             terminal: false,
+            added: 0,
         }
     }
 

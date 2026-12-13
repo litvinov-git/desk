@@ -1,7 +1,7 @@
 # `deskkit/ui/src/layout.rs`
 
-Where the pages go: the margins and the side panel of the split view (Now playing in the player, the
-machine in the hub). What it must look like is
+Where the pages go: the margins and the side panel of the split view (Now playing in the player; the
+hub splits its own page, `hub.md`). What it must look like is
 in `UI.md` (section 3).
 
 - `Sides { right, bottom }`: the sides the side panel takes in a wide / tall window (player config `now_playing_right`,
