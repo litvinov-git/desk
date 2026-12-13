@@ -55,9 +55,51 @@ pub fn command<T>(keys: &Keymap, event: &Event, prompt: Option<&Prompt<T>>) -> C
     }
 }
 
-/// The keys of a page that is one list or grid: moves (all four arrows: such a page has no other use for left and
-/// right), Enter, search, sort, Esc and the keybinds list (`help`). An app with such a page calls this before drawing and has the desktop's keys without routing of its own. Returns the letter picked in
-/// the sort list. The events the list has used are taken out, so no widget drawn later sees them.
+/// What [`list_event`] leaves to its caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listed {
+    /// Nothing: the list dealt with it, or it was not for a list.
+    Done,
+    /// A letter in the sort list.
+    Sort(char),
+    /// The keybinds list was asked for.
+    Help,
+    /// The options of the highlighted item were asked for.
+    Options,
+}
+
+/// The keys of the focused list: moves and Enter, search, sort and Esc.
+pub fn list_event<T>(keys: &Keymap, event: &Event, prompt: &mut Prompt<T>) -> Listed {
+    match command(keys, event, Some(&*prompt)) {
+        // With no highlight, Enter only brings it back.
+        Command::Move(nav) => {
+            if !(prompt.bring_back() && nav == Nav::Enter) {
+                prompt.go(nav);
+            }
+        }
+        Command::Help => return Listed::Help,
+        Command::Options => return Listed::Options,
+        Command::Leave => prompt.item = false,
+        // A list has no other view; the focus is the caller's.
+        Command::View | Command::Focus(_) => {}
+        Command::Other => {
+            let out = prompt.handle(event, keys);
+            // The search needs a highlight: Enter picks it.
+            if prompt.takes_text() {
+                prompt.bring_back();
+            }
+            if let Out::Sort(letter) = out {
+                return Listed::Sort(letter);
+            }
+        }
+    }
+    Listed::Done
+}
+
+/// The keys of a page that is one list or grid: [`list_event`] with all four arrows (such a page has no other use for
+/// left and right) and the keybinds list (`help`). An app with such a page calls this before drawing and has the
+/// desktop's keys without routing of its own. Returns the letter picked in the sort list. The events the list has used
+/// are taken out, so no widget drawn later sees them.
 pub fn single_list<T>(ui: &egui::Ui, keys: &Keymap, prompt: &mut Prompt<T>, help: &mut bool) -> Option<char> {
     let mut sort = None;
     for event in ui.input(|i| i.events.clone()) {
@@ -66,36 +108,26 @@ pub fn single_list<T>(ui: &egui::Ui, keys: &Keymap, prompt: &mut Prompt<T>, help
             continue;
         }
         let sideways = [Direction::Left, Direction::Right].into_iter().find(|&way| keyboard::plain(&event, arrow(way)));
-        let asked = match sideways {
-            Some(way) => Command::Move(Nav::Move(way)),
-            None => command(keys, &event, Some(&*prompt)),
-        };
-        match asked {
-            // With no highlight, Enter only brings it back.
-            Command::Move(nav) => {
-                if !(prompt.bring_back() && nav == Nav::Enter) {
-                    prompt.go(nav);
-                }
-            }
-            Command::Help => *help = true,
-            Command::Leave => prompt.item = false,
-            // One list has no other view, no other region and, so far, no item options.
-            Command::View | Command::Focus(_) | Command::Options => {}
-            Command::Other => {
-                if let Out::Sort(letter) = prompt.handle(&event, keys) {
-                    sort = Some(letter);
-                }
-                // The search needs a highlight: Enter picks it.
-                if prompt.takes_text() {
-                    prompt.bring_back();
-                }
-            }
+        if let Some(way) = sideways {
+            prompt.bring_back();
+            prompt.go(Nav::Move(way));
+            continue;
+        }
+        match list_event(keys, &event, prompt) {
+            Listed::Sort(letter) => sort = Some(letter),
+            Listed::Help => *help = true,
+            // One list has, so far, no item options.
+            Listed::Done | Listed::Options => {}
         }
     }
-    // Plain arrows move the highlight, not the text cursor. Under the keybinds list nothing is typed.
-    let help = *help;
-    ui.input_mut(|i| i.events.retain(|e| !keyboard::plain_arrow(e) && !(help && matches!(e, Event::Text(_)))));
+    take_used(ui, *help);
     sort
+}
+
+/// Takes out of the frame's events what the lists have used: plain arrows move the highlight, not the text cursor, and
+/// under the keybinds list (`help`) nothing is typed.
+pub fn take_used(ui: &egui::Ui, help: bool) {
+    ui.input_mut(|i| i.events.retain(|e| !keyboard::plain_arrow(e) && !(help && matches!(e, Event::Text(_)))));
 }
 
 /// The keybinds of a [`single_list`] page as (key, what it does), with the app's sorts as (letter, name).

@@ -50,7 +50,7 @@ keys for list behaviour. If it does, that belongs in deskkit.
 | Several regions | `routing::command` + `routing::closes_help`; follow `Gallery::on_event` (`deskkit/gallery/src/main.rs`) and `player/egui/src/input.rs` |
 | Highlight, search, sort state | `prompt::Prompt<T>` (`Prompt::lit()`); `controls` draws the field or sort guide, `matches` filters; `bring_back`, `go`, `handle`, `close_after_play`, `done_sorting` |
 | Scrolling list / grid of items | `items::list` / `items::grid` (highlight, Enter, click, pointer, scroll built in) |
-| Tile (picture, name, muted line) | `grid::cell`, sized by `grid::Opts`; an app `hub::app_tile` |
+| Tile (picture, name, muted line) | `grid::cell`, sized by `grid::Opts` |
 | Rows | `widgets::row`, `widgets::numbered_row` |
 | Name/value details, keybinds list | `widgets::list(ui, pairs, size, keys)` |
 | Choices or actions picked by a letter | `widgets::guide` with `widgets::entry` |
@@ -65,9 +65,10 @@ keys for list behaviour. If it does, that belongs in deskkit.
 | Fuzzy search over several weighted texts | `search::weighted` |
 | Pointer takes the focus, arrows the app used | `focus::pointed`, `focus::follow_pointer`, `input::plain_arrow` |
 | Lock screen | `lock::draw` |
-| Hub layout, its app tiles and keys list | `hub::split`, `hub::head`, `hub::app_tile`, `hub::keys` |
+| Hub layout | `hub::columns`, `hub::column`, `hub::head`, `hub::app_row`, `hub::keys` |
 | Line drawings (the hub's only) | `glyph::paint` |
-| Machine panel (time, CPU, memory, processes, links, levels, disks) | `monitor::show` |
+| Machine panel (time, CPU, memory, links, levels, disks) | `monitor::show` |
+| Processes: list, search, sort, end one | `tasks::Tasks` |
 | Machine readings, battery | `system::Sampler`, `system::History`, `system::Status`, `system::battery`, `battery::draw` |
 | Password field, grant screen, no-GPU drawing | `password::draw`, `grant::draw`, `raster::Raster` |
 | Overlay over a frozen screen (dim, frame, key guide bar) | `capture::draw`, `capture::entries`, `raster::shade` |
@@ -81,7 +82,7 @@ keys for list behaviour. If it does, that belongs in deskkit.
   Tab does nothing: call `input::drop_tab`.
 - Up/Down and the motion keys move. Left/Right arrows move **only while typing a search**; otherwise they are the app's
   (the player seeks), and sideways movement in a grid is `j`/`l`. A page that is one list or grid
-  (`routing::single_list`: the hub) has no other use for them, so they always move there.
+  (`routing::single_list`) has no other use for them, so they always move there.
 - **Binds match egui key events, never typed text** (`deskkit/ui/src/input.rs`): the layout's Latin character, else the
   US position, so they work on Russian or Greek layouts. Modifiers must match exactly. Use `Bind::pressed`,
   `input::plain`, `input::typed`; do not compare `Event::Text` or a letter keysym. Super cannot be bound.

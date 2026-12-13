@@ -1,18 +1,23 @@
 # `deskkit/ui/src/hub.rs`
 
-The hub's pieces and its look, ported from `deskkit/mockup/free/narrow.html`. The machine's panel is `monitor.md`.
+The hub's look and layout, ported from `deskkit/mockup/free/filled.html`. Its columns are the machine (`monitor.md`), the
+applications and the processes (`tasks.md`).
 
 The hub alone has its own look: a black ground and the greys of `theme::quiet`, no accent, and the bundled Figtree. The
 other apps keep the theme's. The theme file does not change these colours.
 
-- `split(ui, panel, main)`: applies the look, then the panel at the left of a wide window (560 pt with its margins on a
-  screen 1080 pt high, larger on a higher one: `monitor::scale`) or at the top of a tall one, and `main` in the rest.
-- `head(ui, controls)`: the band above the grid where the search field or the sort guide opens, so the grid does not move
-  when they close.
-- `TILES`: the grid's sizes; 7 columns at 1920 pt, more on a wider screen.
-- `app_tile(ui, fit, lit, name, icon)`: the icon (`ICON`, 80 pt) and the name; without an icon, the name's first letter.
-  The highlighted tile has a square plate behind it. The whole tile is clicked.
-- `keys(ui, pairs)`: the keybinds list where the panel is.
-- The search field is `widgets::field` with `Input::search`, as everywhere: a line under it while it has the keyboard.
+- `look(ui)`: the colours and the font, and the black ground.
+- `columns(screen) -> Columns { scale, machine, apps, tasks }`: 560 units each, 72 apart and 48 from the sides on the
+  draft's 1920x1080, `scale` times that on another screen; a wider screen keeps the three in its middle. Where they would
+  be drawn under 0.6 of the draft, the machine is left out, then the processes.
+- `column(ui, rect, size)`: a child of `ui` for one column, its body text `size` points.
+- `head(ui, rect, scale, controls)`: the band above the apps' list where the search field or the sort guide opens, so the
+  list does not move when they close.
+- `list_room(rect, scale)` and `row_height(unit)`: where the apps' list goes and how high a row is. `unit` is the scale
+  with the UI zoom: the columns stay, what is listed follows Ctrl +/-.
+- `app_row(ui, unit, lit, name, about, icon)`: the icon (`ICON`, 40 units) or the name's first letter, the name and what
+  it is. The highlighted row has a plate and the mark of Enter. The whole row is clicked.
+- `keys(ui, keymap, sorts)`: the keybinds list, those between the columns and on a process included.
 
-The hub binary (`hub/`) uses all of it; the gallery's `hub` and `hub keys` specimens are the same on fake data.
+The hub binary (`hub/`) uses all of it; the gallery's `hub`, `hub keys` and `hub tasks …` specimens are the same on fake
+data.

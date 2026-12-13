@@ -1,119 +1,195 @@
-//! The pieces of the hub (the launcher): its look (`theme::quiet`, the bundled font), the split view with the machine's
-//! panel (`monitor`) beside the apps, the apps' head (the search or the sort guide) and the app tiles. Ported from
-//! `deskkit/mockup/free/narrow.html`; the positions are the ones there.
+//! The pieces of the hub (the launcher): its look (`theme::quiet`, the bundled font), its three columns (the machine,
+//! `monitor`; the applications; the processes, `tasks`), the head of the applications and their rows. Ported from
+//! `deskkit/mockup/free/filled.html`; the positions are the ones there.
+//!
+//! Everything is the draft's on a 1920x1080 screen and grows with the screen. The columns do not follow the UI zoom; what
+//! is listed in them does.
 
 use crate::{
-    grid, monitor,
+    keys::Keymap,
+    routing, tasks,
     theme::{self, quiet},
     widgets,
 };
 use egui::{
-    Align, Align2, FontId, Frame, Layout, Margin, Panel, Rect, Response, Sense, TextureHandle, Ui, UiBuilder, pos2,
+    Align, Align2, Color32, CornerRadius, FontId, Layout, Rect, Response, Sense, TextureHandle, Ui, UiBuilder, pos2,
     vec2,
 };
 
-/// An app's icon on its tile, in points.
-pub const ICON: f32 = 80.0;
-/// The hub's text size.
-const TEXT: f32 = 14.0;
-/// The margins of the apps' page at its right and foot, and where its grid starts.
-const RIGHT: f32 = 48.0;
-const BOTTOM: f32 = 32.0;
-const HEAD: f32 = 96.0;
-/// The plate behind the highlighted tile.
-const PLATE: (f32, f32) = (160.0, 166.0);
+/// An app's icon on its row, at the draft's scale.
+pub const ICON: f32 = 40.0;
+/// The draft's screen, and its column, the room between two and at the screen's sides.
+const SCREEN: (f32, f32) = (1920.0, 1080.0);
+const COLUMN: f32 = 560.0;
+const GAP: f32 = 72.0;
+const MARGIN: f32 = 48.0;
+/// A screen that would draw it smaller than this loses columns instead.
+const SMALLEST: f32 = 0.6;
+/// Where the apps' list starts and ends, and the height of a row.
+const LIST: (f32, f32) = (116.0, 1012.0);
+const ROW: f32 = 64.0;
 
-/// The tiles: columns as the screen allows, the text under the icon as high as a row's pitch asks.
-pub const TILES: grid::Opts = grid::Opts { min_side: 172.0, aspect: 1.0, text_h: 6.0 };
+/// Where the hub's columns are on a screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Columns {
+    /// The draft's unit on this screen.
+    pub scale: f32,
+    /// The machine, left out where two columns are all that fit.
+    pub machine: Option<Rect>,
+    pub apps: Rect,
+    /// The processes, left out where only one column fits.
+    pub tasks: Option<Rect>,
+}
 
-/// Gives `ui` and what is drawn in it the hub's colours and font.
-fn look(ui: &mut Ui) {
+/// The columns of a screen: as many of the three as fit, together in its middle.
+pub fn columns(screen: Rect) -> Columns {
+    let scale = (screen.width() / SCREEN.0).min(screen.height() / SCREEN.1).max(SMALLEST);
+    let wide = |n: f32| (n * COLUMN + (n - 1.0) * GAP + 2.0 * MARGIN) * scale;
+    let count = (2..=3).rev().find(|&n| screen.width() + 0.5 >= wide(n as f32)).unwrap_or(1);
+    let (gap, margin) = (GAP * scale, MARGIN * scale);
+    let room = screen.width() - 2.0 * margin - (count - 1) as f32 * gap;
+    let column = (COLUMN * scale).min(room / count as f32).max(0.0);
+    let left = screen.center().x - (count as f32 * column + (count - 1) as f32 * gap) / 2.0;
+    let at = |i: usize| {
+        let x = left + i as f32 * (column + gap);
+        Rect::from_min_max(pos2(x, screen.top()), pos2(x + column, screen.bottom()))
+    };
+    let (machine, apps, tasks) = match count {
+        3 => (Some(at(0)), at(1), Some(at(2))),
+        2 => (None, at(0), Some(at(1))),
+        _ => (None, at(0), None),
+    };
+    Columns { scale, machine, apps, tasks }
+}
+
+/// Gives `ui` the hub's colours and font, and paints the ground it stands on.
+pub fn look(ui: &mut Ui) {
     let family = theme::figtree(ui.ctx(), 400);
     let style = ui.style_mut();
     for (name, font) in &mut style.text_styles {
         if *name != egui::TextStyle::Monospace {
             font.family = family.clone();
-            font.size *= TEXT / 13.0;
         }
     }
     let visuals = &mut style.visuals;
     visuals.panel_fill = quiet::GROUND;
     visuals.weak_text_color = Some(quiet::DIM);
     visuals.widgets.noninteractive.fg_stroke.color = quiet::INK;
+    visuals.widgets.noninteractive.corner_radius = CornerRadius::ZERO;
+    ui.painter().rect_filled(ui.max_rect(), 0.0, quiet::GROUND);
 }
 
-/// The hub's two pages: `panel` (the machine) at the left of a wide window and at the top of a tall one, `main` (the
-/// apps) in the rest. The panel is as large as `monitor::scale` draws it in its half.
-pub fn split(ui: &mut Ui, panel: impl FnOnce(&mut Ui), main: impl FnOnce(&mut Ui)) {
-    look(ui);
-    let avail = ui.available_size();
-    let wide = avail.x > avail.y;
-    let half = if wide { vec2(avail.x / 2.0, avail.y) } else { vec2(avail.x, avail.y / 2.0) };
-    let scale = monitor::scale(half);
-    let (before, column) = (monitor::BEFORE * scale, monitor::WIDTH * scale);
-    let (side, size) = if wide {
-        (Panel::left("side_panel"), (before + column + monitor::AFTER * scale).round())
-    } else {
-        (Panel::top("side_panel"), half.y.floor())
-    };
-    let frame = Frame::new().fill(quiet::GROUND);
-    side.exact_size(size).resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
-        let room = ui.max_rect();
-        let rect = Rect::from_min_size(room.min + vec2(before, 0.0), vec2(column, room.height()));
-        place(ui, rect, panel);
-    });
-    let left = if wide { 0 } else { before as i8 };
-    let margin = Margin { left, right: (RIGHT - grid::SPARE) as i8, top: 0, bottom: BOTTOM as i8 };
-    egui::CentralPanel::default().frame(Frame::new().fill(quiet::GROUND).inner_margin(margin)).show(ui, main);
+/// A child of `ui` in `rect`, its body text `size` points.
+pub fn column(ui: &mut Ui, rect: Rect, size: f32) -> Ui {
+    let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
+    let style = child.style_mut();
+    let body = style.text_styles.get(&egui::TextStyle::Body).map_or(size, |f| f.size);
+    for (name, font) in &mut style.text_styles {
+        if *name != egui::TextStyle::Monospace {
+            font.size *= size / body;
+        }
+    }
+    child
 }
 
-/// Runs `add` in a child of `ui` limited to `rect`.
-fn place(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) {
-    add(&mut ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min))));
-}
-
-/// The keybinds list where the panel is: (action, keys) pairs.
-pub fn keys(ui: &mut Ui, pairs: &[(String, String)]) {
+/// The keybinds list, in a column: the keys of a list, those between the columns and on a process, with `sorts` the
+/// apps' orders as (letter, name).
+pub fn keys(ui: &mut Ui, keys: &Keymap, sorts: &[(char, &str)]) {
+    let processes = tasks::SORTS.map(|(_, letter, name)| (letter, name));
+    let sorts: Vec<_> = sorts.iter().copied().chain(processes).collect();
+    let mut pairs = routing::single_list_help(keys, &sorts);
+    let [_, left, _, right] = keys.focus().map(|(_, bind)| bind.label());
+    pairs.insert(1, (format!("{left}, {right}"), "Apps, processes".into()));
+    let acts = tasks::ACTIONS.map(|(_, letter, name)| (format!("Enter, {}", letter.to_uppercase()), name));
+    pairs.extend(acts.map(|(key, name)| (key, format!("Process: {name}"))));
     ui.add_space(32.0);
     let size = egui::TextStyle::Body.resolve(ui.style()).size;
-    widgets::list(ui, pairs, size, true);
+    widgets::list(ui, &pairs, size, true);
 }
 
-/// The top of the apps' page: `controls` (the search field or the sort guide, while open) in a band of its own, so the
-/// grid under it stays where it is.
-pub fn head<R>(ui: &mut Ui, controls: impl FnOnce(&mut Ui) -> R) -> R {
-    let height = HEAD.min((ui.available_height() * 0.12).floor().max(48.0));
-    let (band, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    let rect = Rect::from_min_max(pos2(band.left() + 22.0, band.bottom() - 46.0), band.max);
-    let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
+/// The head of the apps' column: the band for `controls` (the search field or the sort guide, while open).
+pub fn head<R>(ui: &mut Ui, rect: Rect, scale: f32, controls: impl FnOnce(&mut Ui) -> R) -> R {
+    let y = rect.top() + 78.0 * scale;
+    let band = Rect::from_min_max(pos2(rect.left() + 18.0 * scale, y - 14.0 * scale), pos2(rect.right(), y + 40.0));
+    let mut child = ui.new_child(UiBuilder::new().max_rect(band).layout(Layout::top_down(Align::Min)));
+    let size = 18.0 * scale;
+    child.style_mut().text_styles.values_mut().for_each(|f| f.size = size);
     controls(&mut child)
 }
 
-/// One app as a tile: its icon (the name's first letter without one) and its name; the highlighted one (`lit`) has a
-/// plate behind it. A click anywhere on the tile is the response's click.
-pub fn app_tile(ui: &mut Ui, fit: &grid::Fit, lit: bool, name: &str, icon: Option<&TextureHandle>) -> Response {
-    let (cell, response) = ui.allocate_exact_size(vec2(fit.side, fit.cell_h), Sense::click());
-    // The middle of the row's pitch, which is the cell and the gap under it.
-    let middle = pos2(cell.center().x, cell.top() + (fit.cell_h + fit.gap) / 2.0);
-    let plate = Rect::from_center_size(middle, vec2(PLATE.0.min(fit.side), PLATE.1));
+/// The room of the apps' list in their column.
+pub fn list_room(rect: Rect, scale: f32) -> Rect {
+    let bottom = (rect.bottom() - (SCREEN.1 - LIST.1) * scale).max(rect.top() + LIST.0 * scale);
+    Rect::from_min_max(pos2(rect.left(), rect.top() + LIST.0 * scale), pos2(rect.right(), bottom))
+}
+
+/// The height of a list row where the draft's unit is `unit` points.
+pub fn row_height(unit: f32) -> f32 {
+    ROW * unit
+}
+
+/// One app as a row: its icon (the name's first letter without one), its name and under it what it is; the highlighted
+/// one (`lit`) has a plate behind it and the mark of Enter. A click anywhere on the row is the response's click.
+pub fn app_row(ui: &mut Ui, unit: f32, lit: bool, name: &str, about: &str, icon: Option<&TextureHandle>) -> Response {
+    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), row_height(unit)), Sense::click());
     let painter = ui.painter();
     if lit {
-        painter.rect_filled(plate, 0.0, quiet::PLATE);
+        painter.rect_filled(row, 0.0, quiet::PLATE);
     }
-    let picture = Rect::from_min_size(pos2(middle.x - ICON / 2.0, middle.y - 55.0), vec2(ICON, ICON));
     let family = theme::figtree(ui.ctx(), 400);
+    let middle = row.center().y;
+    let picture =
+        Rect::from_min_size(pos2(row.left() + 18.0 * unit, middle - ICON * unit / 2.0), vec2(ICON, ICON) * unit);
     match icon {
         Some(texture) => egui::Image::new(texture).paint_at(ui, picture),
         None => {
             let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
-            let font = FontId::new(ICON * 0.75, family.clone());
+            let font = FontId::new(ICON * 0.75 * unit, family.clone());
             painter.text(picture.center(), Align2::CENTER_CENTER, initial, font, quiet::DIM);
         }
     }
-    let mut job = egui::text::LayoutJob::simple_singleline(name.to_string(), FontId::new(15.0, family), quiet::INK);
-    job.wrap = egui::text::TextWrapping::truncate_at_width((plate.width() - 12.0).max(0.0));
-    let galley = painter.layout_job(job);
-    let at = pos2(middle.x - galley.size().x / 2.0, middle.y + 54.0 - galley.size().y / 2.0);
-    painter.galley(at, galley, quiet::INK);
+    let left = row.left() + 78.0 * unit;
+    let room = (row.right() - 52.0 * unit - left).max(0.0);
+    let line = |y: f32, text: &str, size: f32, color: Color32| {
+        let mut job =
+            egui::text::LayoutJob::simple_singleline(text.into(), FontId::new(size * unit, family.clone()), color);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+        let galley = painter.layout_job(job);
+        painter.galley(pos2(left, y - galley.size().y / 2.0), galley, color);
+    };
+    if about.is_empty() {
+        line(middle, name, 18.0, quiet::INK);
+    } else {
+        line(middle - 10.0 * unit, name, 18.0, quiet::INK);
+        line(middle + 12.0 * unit, about, 14.0, quiet::DIM);
+    }
+    if lit {
+        let at = pos2(row.right() - 20.0 * unit, middle);
+        painter.text(at, Align2::RIGHT_CENTER, "↵", FontId::new(18.0 * unit, family), quiet::DIM);
+    }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::Pos2;
+
+    fn at(w: f32, h: f32) -> Columns {
+        columns(Rect::from_min_size(Pos2::ZERO, vec2(w, h)))
+    }
+
+    #[test]
+    fn a_screen_of_the_drafts_shape_has_its_columns_and_a_narrow_one_fewer() {
+        let drafted = at(1920.0, 1080.0);
+        assert_eq!(drafted.scale, 1.0);
+        let lefts = [drafted.machine, Some(drafted.apps), drafted.tasks].map(|r| r.unwrap().left());
+        assert_eq!(lefts, [48.0, 680.0, 1312.0]);
+        assert_eq!(at(2560.0, 1440.0).apps.width(), 560.0 * 1440.0 / 1080.0);
+        // Wider than the draft: the three stay together in the middle.
+        assert_eq!(at(2560.0, 1080.0).apps.center().x, 1280.0);
+        let narrow = at(900.0, 600.0);
+        assert!(narrow.machine.is_none() && narrow.tasks.is_some());
+        assert!(at(500.0, 900.0).tasks.is_none());
+    }
 }

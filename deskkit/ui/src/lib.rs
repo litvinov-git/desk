@@ -5,7 +5,7 @@
 //!   egui events), `prompt` (search, sort and the highlighted item of a list or grid), `focus` (which region has the
 //!   focus), `search` (fuzzy matching), `text` (small formatting helpers).
 //! - Components: `widgets` (key guide, list rows, inline field), `items` (a list or a grid with the highlight built in),
-//!   `grid` (its tiles), `image` (a picture), `page` (a picture with details), `playbar`, `hub` (the launcher's look, app tiles and layout), `monitor` (the machine's panel), `glyph` (its line drawings), `layout` (margins and the side panel).
+//!   `grid` (its tiles), `image` (a picture), `page` (a picture with details), `playbar`, `hub` (the launcher's look, app rows and three columns), `monitor` (the machine's panel), `tasks` (the processes, to search, sort and kill), `glyph` (its line drawings), `layout` (margins and the side panel).
 //! - The machine: `system` (processor, memory, disk, network, battery and process readings), `battery` (its indicator).
 //! - Screens drawn without a GPU: `password` (the field), `lock` (the lock screen), `grant` (the grant prompt), `capture` (the screenshot
 //!   overlay), `raster` (egui painted on the CPU).
@@ -34,6 +34,7 @@ pub mod raster;
 pub mod routing;
 pub mod search;
 pub mod system;
+pub mod tasks;
 pub mod text;
 pub mod theme;
 pub mod widgets;

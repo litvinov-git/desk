@@ -1,6 +1,6 @@
 # hub
 
-The desktop's hub: the time and the machine at the side, the applications as a grid in the rest, living on a wlr-layer-shell `BACKGROUND` surface
+The desktop's hub: three columns (the time and the machine, the applications, the processes), living on a wlr-layer-shell `BACKGROUND` surface
 that covers every output, below all regular windows. It shows through on an empty workspace, and when the compositor
 hides the windows of a monitor (Super tapped alone). First draft: it works and is meant to be tuned.
 
@@ -11,10 +11,9 @@ binary). Shell commands run from the repository root.
 
 - `docs/overview.md`: how it fits together (the modules, the compositor's side, what could not be verified).
 - `docs/design.md`: what the look is after; read it before changing how anything looks.
-- The look comes from `deskkit` (`deskkit/ui/src/hub.rs`: its own colours, split, app tile; `monitor.rs`: the machine's panel). New
+- The look comes from `deskkit` (`deskkit/ui/src/hub.rs`: its own colours, columns, app row; `monitor.rs`: the machine; `tasks.rs`: the processes). New
   looks are drafted in `deskkit/mockup/` first (root `CLAUDE.md`, "Drafting UI"), then ported; do not tune numbers here.
-- The grid behaves as the player's album grid does, except that the hub's search is open from the start; otherwise a
-  change to one of them is meant for both.
+- Both lists behave as the player's do, except that the apps' search is open from the start.
 - Configuration is an environment variable for now: `HUB_ICON_THEME`. The compositor's side (the `hub` namespace, Super, the autostart) is in
   `compositor/compositor/src/config.rs`.
 
@@ -30,6 +29,8 @@ Packaging follows the root convention: `just hub::pkg` builds `pkg/PKGBUILD` as 
 
 - Test only in a nested compositor (`compositor/docs/testing.md`) with your own processes; the single-instance lock
   is per `WAYLAND_DISPLAY`, so a nested hub never meets the session's.
+- The hub lists and can end the user's processes. Try that only in a process namespace of its own, on processes the test
+  started (`compositor/docs/testing.md`, "The hub").
 - The hub draws only when something changed (a key, the pointer, the minute, a reading every 2 s). Do not add a frame loop.
 - Swap interval is 0: the surface is below other windows and may never get a frame callback; a blocking swap
   would freeze the daemon.

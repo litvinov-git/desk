@@ -284,7 +284,6 @@ impl App {
         // The output's scale is the native one; egui's zoom (Ctrl +/-) is on top of it, so a point is `zoom` logical
         // pixels of the surface.
         let zoom = ctx.zoom_factor();
-        self.hub.set_scale(scale as f32 * zoom);
         let mut events = if index == self.active { std::mem::take(&mut self.events) } else { Vec::new() };
         zoom::to_points(&mut events, zoom);
         let mut input = RawInput {

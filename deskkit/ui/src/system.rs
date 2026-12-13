@@ -118,8 +118,11 @@ pub struct Disk {
 }
 
 /// A process, by what it took since the last reading.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Process {
+    pub pid: u32,
+    /// When it started, in the kernel's ticks: with the pid it names one process, after the pid is used again.
+    pub started: u64,
     pub name: String,
     /// Share of all the processors, 0 to 1.
     pub cpu: f32,
@@ -175,7 +178,7 @@ pub struct Reading {
     /// What the battery gives or takes, and the seconds it lasts while it discharges.
     pub watts: Option<f32>,
     pub seconds_left: Option<u64>,
-    /// The first processes by each `ProcessOrder`; not all of them, and in no one order.
+    /// Every process that holds memory, in no one order.
     pub processes: Vec<Process>,
     pub tasks: usize,
     /// Seconds since the boot.
@@ -206,9 +209,6 @@ impl History {
         push(&mut self.up, r.net_up);
     }
 }
-
-/// How many processes a reading keeps for each order: more than any panel shows.
-const PROCESSES: usize = 16;
 
 /// Keeps the previous counters, since loads and rates are differences between two readings.
 #[derive(Default)]
@@ -284,7 +284,7 @@ impl Sampler {
         }
     }
 
-    /// The busiest processes since the last reading and the largest, and how many there are.
+    /// The processes with what they took since the last reading, and how many there are.
     fn processes(&mut self, elapsed: u64) -> (Vec<Process>, usize) {
         // Safety: sysconf only reads a constant of the system.
         let page_kib = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64 / 1024;
@@ -293,37 +293,40 @@ impl Sampler {
         for entry in fs::read_dir("/proc").into_iter().flatten().flatten() {
             let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
             let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else { continue };
-            let Some((name, jiffies, pages)) = parse_process(&stat) else { continue };
+            let Some(Stat { name, jiffies, pages, started }) = parse_process(&stat) else { continue };
             let used = self.processes.get(&pid).map_or(0, |&before| jiffies.saturating_sub(before));
             seen.insert(pid, jiffies);
             let cpu = if elapsed > 0 { (used as f32 / elapsed as f32).min(1.0) } else { 0.0 };
-            all.push(Process { name: name.to_string(), cpu, memory: pages * page_kib });
+            all.push(Process { pid, started, name: name.to_string(), cpu, memory: pages * page_kib });
         }
         self.processes = seen;
+        // Kernel threads and the dead hold no memory, and there is nothing to kill in them.
         let tasks = all.len();
-        (first_by_each(all), tasks)
+        all.retain(|p| p.memory > 0);
+        (all, tasks)
     }
 }
 
-/// The first `PROCESSES` by the processor, then the first by memory of those left.
-fn first_by_each(mut all: Vec<Process>) -> Vec<Process> {
-    all.sort_by(|a, b| ProcessOrder::Cpu.compare(a, b));
-    let mut rest = all.split_off(all.len().min(PROCESSES));
-    rest.sort_by(|a, b| ProcessOrder::Memory.compare(a, b));
-    rest.truncate(PROCESSES);
-    all.append(&mut rest);
-    all
+/// What is read of a process.
+#[derive(Debug, PartialEq)]
+pub struct Stat<'a> {
+    pub name: &'a str,
+    /// The processor time it has used.
+    pub jiffies: u64,
+    /// Its resident pages.
+    pub pages: u64,
+    pub started: u64,
 }
 
-/// A process's name, the jiffies it has used and its resident pages, from `/proc/<pid>/stat`.
-pub fn parse_process(stat: &str) -> Option<(&str, u64, u64)> {
+/// A process's `Stat`, from `/proc/<pid>/stat`.
+pub fn parse_process(stat: &str) -> Option<Stat<'_>> {
     // The name is in parentheses and may hold any of them.
     let (head, tail) = stat.rsplit_once(')')?;
     let name = head.split_once('(')?.1;
     let fields: Vec<&str> = tail.split_whitespace().collect();
     let number = |i: usize| fields.get(i)?.parse::<u64>().ok();
-    // Fields 14, 15 and 24 of proc(5); the first after the name is field 3.
-    Some((name, number(11)? + number(12)?, number(21)?))
+    // Fields 14, 15, 22 and 24 of proc(5); the first after the name is field 3.
+    Some(Stat { name, jiffies: number(11)? + number(12)?, pages: number(21)?, started: number(19)? })
 }
 
 /// The average current frequency of the processors, in MHz.
@@ -500,18 +503,7 @@ mod tests {
     #[test]
     fn a_process_name_may_hold_parentheses() {
         let stat = "42 (a) (b) S 1 2 3 4 5 6 7 8 9 10 30 12 0 0 20 0 1 0 100 1000 256 0";
-        assert_eq!(parse_process(stat), Some(("a) (b", 42, 256)));
-    }
-
-    #[test]
-    fn the_largest_processes_are_kept_however_idle() {
-        let process = |cpu: f32, memory| Process { name: String::new(), cpu, memory };
-        let mut all: Vec<Process> = (0..40).map(|i| process(i as f32 / 100.0, 1)).collect();
-        all.push(process(0.0, 9));
-        let mut kept = first_by_each(all);
-        assert_eq!(kept.len(), 2 * PROCESSES);
-        kept.sort_by(|a, b| ProcessOrder::Memory.compare(a, b));
-        assert_eq!(kept[0].memory, 9);
+        assert_eq!(parse_process(stat), Some(Stat { name: "a) (b", jiffies: 42, pages: 256, started: 100 }));
     }
 
     #[test]

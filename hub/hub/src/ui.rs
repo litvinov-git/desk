@@ -1,6 +1,6 @@
-//! The hub's interface: the time and the machine at the side (`deskkit::monitor`), the applications as a grid in the
-//! rest, split by `deskkit::hub`. The grid works as the player's albums do: the search field and the sort guide open
-//! above it, and the keybinds take the side's place.
+//! The hub's interface, three columns (`deskkit::hub`): the time and the machine (`deskkit::monitor`), the applications
+//! as a list, and the processes (`deskkit::tasks`). The apps and the processes are searched and sorted each in their own
+//! column; Shift + a motion key, or the pointer, moves the focus between the two. The keybinds take the machine's place.
 //! Nothing here knows about Wayland: it is given egui input and says which app to launch.
 
 use std::{
@@ -10,15 +10,18 @@ use std::{
 };
 
 use deskkit::{
+    focus::{self, Regions},
     hub, items,
     keys::Keymap,
     monitor,
     prompt::{INVERT, Prompt},
-    routing,
-    system::{History, ProcessOrder, Reading, Sampler, Status},
+    routing::{self, Listed},
+    system::{self, History, Reading, Sampler, Status},
+    tasks::{Act, Signal, Tasks},
+    theme,
     widgets::entry,
 };
-use egui::{Context, TextureHandle, TextureOptions, Ui};
+use egui::{Context, Event, TextureHandle, TextureOptions, Ui};
 
 use crate::{
     apps::{self, App},
@@ -29,6 +32,15 @@ use crate::{
 
 /// How often the stats are read.
 const STATS_EVERY: Duration = Duration::from_secs(2);
+/// How soon the processes are read again after one was told to end.
+const AFTER_ACT: Duration = Duration::from_millis(300);
+/// The columns that take the keys.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Region {
+    Apps,
+    Tasks,
+}
+
 /// An order of the applications.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Sort {
@@ -42,10 +54,6 @@ enum Sort {
 const SORTS: [(Sort, char, &str); 3] =
     [(Sort::Name, 'a', "name"), (Sort::New, 'n', "new"), (Sort::Random, 'r', "random")];
 
-/// The orders of the machine's processes, picked in the same guide.
-const PROCESS_SORTS: [(ProcessOrder, char, &str); 2] =
-    [(ProcessOrder::Cpu, 'c', "tasks by cpu"), (ProcessOrder::Memory, 'm', "tasks by memory")];
-
 pub struct Hub {
     apps: Vec<App>,
     keys: Keymap,
@@ -55,8 +63,10 @@ pub struct Hub {
     sort: Sort,
     /// That order is inverted.
     reverse: bool,
-    /// What the machine's processes are listed by.
-    process_order: ProcessOrder,
+    /// The processes' column.
+    tasks: Tasks,
+    /// The column with the keys.
+    focus: Region,
     /// Picks the order of the random sort.
     seed: u64,
     /// The keybinds list is open.
@@ -71,7 +81,7 @@ pub struct Hub {
     watch: Watch,
     lookup: Lookup,
     textures: HashMap<String, Option<TextureHandle>>,
-    /// Pixel size icons are rendered for: that of the sharpest screen drawn so far.
+    /// Pixel size icons are rendered for: that of the largest they were drawn so far.
     icon_px: u32,
     /// The pointer has just arrived over the hub: where it rests is not a move.
     arrived: bool,
@@ -91,7 +101,8 @@ impl Hub {
             prompt: fresh(),
             sort: Sort::Name,
             reverse: false,
-            process_order: ProcessOrder::default(),
+            tasks: Tasks::default(),
+            focus: Region::Apps,
             seed: 0,
             help: false,
             launch: None,
@@ -156,85 +167,156 @@ impl Hub {
         Some(app)
     }
 
-    /// Back to an empty search at the top of the grid. The order stays.
+    /// Back to an empty search at the top of the apps, which have the keys. The orders stay.
     fn restart(&mut self) {
         self.prompt = fresh();
+        self.tasks.reset();
+        self.focus = Region::Apps;
         self.help = false;
-    }
-
-    /// Sets the scale icons are rendered for.
-    pub fn set_scale(&mut self, scale: f32) {
-        let px = (hub::ICON * scale).ceil() as u32;
-        if px > self.icon_px {
-            self.icon_px = px;
-            self.textures.clear();
-        }
     }
 
     pub fn show(&mut self, ui: &mut Ui) {
         if let Some(status) = self.watch.take() {
             self.status = status;
         }
-        if let Some(letter) = routing::single_list(ui, &self.keys, &mut self.prompt, &mut self.help) {
-            self.pick_sort(letter);
+        hub::look(ui);
+        let columns = hub::columns(ui.max_rect());
+        // The list follows the UI zoom, the columns do not.
+        let unit = columns.scale * ui.ctx().zoom_factor();
+        let mut regions = Regions::default();
+        regions.add(Region::Apps, focus::area(columns.apps));
+        match columns.tasks {
+            Some(rect) => regions.add(Region::Tasks, focus::area(rect)),
+            None => self.focus = Region::Apps,
         }
-        let (time, date) = (self.time.time(), self.time.date());
-        let (reading, history, status) = (self.reading.clone(), self.history.clone(), self.status.clone());
-        let (help, keys, order) = (self.help, self.keys.clone(), self.process_order);
-        let mut picked = None;
-        hub::split(
-            ui,
-            |ui| {
-                if help {
-                    let sorts: Vec<_> = SORTS
-                        .map(|(_, letter, name)| (letter, name))
-                        .into_iter()
-                        .chain(PROCESS_SORTS.map(|(_, letter, name)| (letter, name)))
-                        .collect();
-                    hub::keys(ui, &routing::single_list_help(&keys, &sorts));
-                } else {
-                    let shown = monitor::Shown { reading: &reading, history: &history, status: &status, order };
-                    picked = monitor::show(ui, monitor::Time { time: &time, date: &date }, shown);
-                }
-            },
-            |ui| self.apps_page(ui),
-        );
-        if let Some(order) = picked {
-            self.process_order = order;
-            ui.ctx().request_repaint();
+        self.pointer(ui, &regions);
+        if let Some(act) = self.keys_in(ui, &regions) {
+            self.carry_out(act);
+        }
+
+        if self.help {
+            let sorts = SORTS.map(|(_, letter, name)| (letter, name));
+            let rect = columns.machine.unwrap_or(columns.apps);
+            hub::keys(&mut hub::column(ui, rect, 14.0 * unit), &self.keys, &sorts);
+        } else if let Some(rect) = columns.machine {
+            let (time, date) = (self.time.time(), self.time.date());
+            let shown = monitor::Shown { reading: &self.reading, history: &self.history, status: &self.status };
+            monitor::show(&mut hub::column(ui, rect, 14.0 * unit), monitor::Time { time: &time, date: &date }, shown);
+        }
+        let pointed = focus::pointed(ui) && !std::mem::take(&mut self.arrived);
+        if !(self.help && columns.machine.is_none()) {
+            self.apps_column(ui, columns.apps, columns.scale, unit, pointed);
+        }
+        if let Some(rect) = columns.tasks {
+            let focused = self.focus == Region::Tasks;
+            let act = self.tasks.show(ui, rect, columns.scale, unit, &self.reading, focused, pointed);
+            if let Some(act) = act {
+                self.carry_out(act);
+            }
         }
     }
 
-    /// The search field or the sort guide while open, and under it the applications as tiles.
-    fn apps_page(&mut self, ui: &mut Ui) {
+    /// A click takes the focus to its column; a moving pointer does while no search is being typed.
+    fn pointer(&mut self, ui: &Ui, regions: &Regions<Region>) {
+        let clicked = ui.input(|i| i.pointer.any_pressed());
+        let typing = match self.focus {
+            Region::Apps => self.prompt.takes_text(),
+            Region::Tasks => self.tasks.prompt.takes_text(),
+        };
+        let moved = focus::pointed(ui) && !self.arrived && !typing;
+        if let Some(region) = focus::under_pointer(ui, clicked || moved, regions) {
+            self.focus_on(region);
+        }
+    }
+
+    fn focus_on(&mut self, region: Region) {
+        if region != self.focus {
+            self.focus = region;
+            self.tasks.leave();
+        }
+    }
+
+    /// The keys of the frame, each to the column that has the focus when it comes. Returns what was asked to be done to
+    /// a process.
+    fn keys_in(&mut self, ui: &mut Ui, regions: &Regions<Region>) -> Option<Act> {
+        let mut act = None;
+        let mut moved = false;
+        for event in ui.input(|i| i.events.clone()) {
+            if self.help {
+                self.help = !routing::closes_help(&self.keys, &event);
+                continue;
+            }
+            // Also while a search is typed: it has no use for capitals, and the columns are a key away.
+            if let Some(region) = focus::moved(&event, &self.keys, self.focus, regions) {
+                self.focus_on(region);
+                moved = true;
+                continue;
+            }
+            match self.focus {
+                Region::Apps => match routing::list_event(&self.keys, &event, &mut self.prompt) {
+                    Listed::Sort(letter) => self.pick_sort(letter),
+                    Listed::Help => self.help = true,
+                    Listed::Done | Listed::Options => {}
+                },
+                Region::Tasks => {
+                    let (asked, help) = self.tasks.event(&event, &self.keys);
+                    act = asked.or(act);
+                    self.help |= help;
+                }
+            }
+        }
+        routing::take_used(ui, self.help);
+        // The letter that moved the focus is not typed.
+        if moved {
+            ui.input_mut(|i| i.events.retain(|e| !matches!(e, Event::Text(_))));
+        }
+        act
+    }
+
+    /// The search field or the sort guide while open, and under it the applications as rows.
+    fn apps_column(&mut self, ui: &mut Ui, rect: egui::Rect, scale: f32, unit: f32, pointed: bool) {
         let sorts: Vec<_> = SORTS
             .iter()
             .map(|&(sort, letter, name)| entry(&letter.to_string(), name, sort == self.sort))
             .chain([entry(&INVERT.to_string(), "invert", self.reverse)])
-            .chain(
-                PROCESS_SORTS
-                    .iter()
-                    .map(|&(order, letter, name)| entry(&letter.to_string(), name, order == self.process_order)),
-            )
             .collect();
+        let has_keys = self.focus == Region::Apps;
         let prompt = &mut self.prompt;
-        if let Some(letter) = hub::head(ui, |ui| prompt.controls(ui, "hub", &sorts, true)) {
+        let mut column = hub::column(ui, rect, 14.0 * unit);
+        if let Some(letter) = hub::head(&mut column, rect, scale, |ui| prompt.controls(ui, "hub", &sorts, has_keys)) {
             self.pick_sort(letter);
         }
         let results = self.results();
-        let pointed = deskkit::focus::pointed(ui) && !std::mem::take(&mut self.arrived);
+        let height = hub::row_height(unit);
+        let size = height / theme::metrics(ui.ctx()).row;
         let ctx = ui.ctx().clone();
+        // Pixels of the largest icon drawn: sharper ones are rendered when it grows.
+        let px = (hub::ICON * unit * ctx.pixels_per_point()).ceil() as u32;
+        if px > self.icon_px {
+            self.icon_px = px;
+            self.textures.clear();
+        }
+        let mut list = hub::column(ui, hub::list_room(rect, scale), 14.0 * unit);
+        list.spacing_mut().item_spacing.y = 0.0;
         let Self { apps, prompt, lookup, textures, icon_px, .. } = self;
         // Esc drops the highlight.
-        let focused = prompt.item;
-        let picked = items::grid(ui, prompt, focused, pointed, results.len(), &hub::TILES, |ui, i, fit, lit| {
+        let lit = has_keys && prompt.item;
+        let picked = items::list(&mut list, prompt, lit, pointed, results.len(), size, |ui, i, lit| {
             let app = &apps[results[i]];
             let icon = icon(&ctx, lookup, textures, *icon_px, app);
-            hub::app_tile(ui, fit, lit, &app.name, icon)
+            hub::app_row(ui, unit, lit, &app.name, &app.description, icon)
         });
         if let Some(&app) = picked.and_then(|i| results.get(i)) {
             self.launch = Some(app);
             self.prompt.close_after_play();
+        }
+    }
+
+    /// Ends the process as asked, if it is still the one asked about, and reads the machine again soon.
+    fn carry_out(&mut self, act: Act) {
+        match end(&act) {
+            Ok(()) => self.read_at = Instant::now() - STATS_EVERY + AFTER_ACT,
+            Err(err) => self.tasks.fail(format!("{}: {err}", act.target.name)),
         }
     }
 
@@ -266,8 +348,6 @@ impl Hub {
         } else if let Some(&(sort, ..)) = SORTS.iter().find(|s| s.1 == letter) {
             let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
             (self.sort, self.reverse, self.seed) = (sort, false, seed);
-        } else if let Some(&(order, ..)) = PROCESS_SORTS.iter().find(|s| s.1 == letter) {
-            self.process_order = order;
         } else {
             return;
         }
@@ -275,8 +355,27 @@ impl Hub {
     }
 }
 
+/// Sends the process its signal. The pid may have been used again since it was asked about, so when it started must
+/// still be the same.
+fn end(act: &Act) -> std::io::Result<()> {
+    let target = &act.target;
+    let gone = || std::io::Error::other("it is gone");
+    let stat = std::fs::read_to_string(format!("/proc/{}/stat", target.pid)).map_err(|_| gone())?;
+    if system::parse_process(&stat).is_none_or(|p| p.started != target.started) {
+        return Err(gone());
+    }
+    // Never a process group (0 and below) or init.
+    let pid = libc::pid_t::try_from(target.pid).ok().filter(|&pid| pid > 1).ok_or_else(gone)?;
+    let signal = match act.signal {
+        Signal::Terminate => libc::SIGTERM,
+        Signal::Kill => libc::SIGKILL,
+    };
+    // Safety: kill takes two numbers and touches no memory of ours.
+    if unsafe { libc::kill(pid, signal) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+}
+
 /// The prompt of a shown hub: the search is open and being typed (a launcher is typed into first; the one difference from
-/// the player's albums), the first application highlighted, at the top of the grid.
+/// the player's albums), the first application highlighted, at the top of the list.
 fn fresh() -> Prompt {
     let mut prompt = Prompt::lit();
     prompt.open_search();
@@ -305,26 +404,64 @@ fn icon<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use deskkit::theme::quiet;
+    use deskkit::{system::ProcessOrder, theme::quiet};
     use egui::{Event, Key, Pos2, RawInput, Rect, Shape, vec2};
 
-    /// One frame of a 900x600 screen; says where a tile is marked as highlighted.
-    fn frame(ctx: &Context, hub: &mut Hub, events: Vec<Event>) -> Option<Pos2> {
-        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 600.0)));
+    /// One frame of a 1920x1080 screen; says where the highlight is marked in the apps' column and in the processes'.
+    fn marks(ctx: &Context, hub: &mut Hub, events: Vec<Event>) -> (Option<Pos2>, Option<Pos2>) {
+        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1080.0)));
         let input = RawInput { screen_rect, events, ..Default::default() };
         let mut output = ctx.run_ui(input, |ui| hub.show(ui));
         output.textures_delta.clear();
-        output.shapes.iter().find_map(|s| match &s.shape {
-            Shape::Rect(r) if r.fill == quiet::PLATE => Some(r.rect.min),
-            _ => None,
-        })
+        let mark = |from: f32| {
+            output.shapes.iter().find_map(|s| match &s.shape {
+                Shape::Rect(r) if r.fill == quiet::PLATE && r.rect.center().x > from => {
+                    (r.rect.center().x < from + 632.0).then_some(r.rect.min)
+                }
+                _ => None,
+            })
+        };
+        (mark(648.0), mark(1280.0))
+    }
+
+    /// One frame; says where the app highlighted is marked.
+    fn frame(ctx: &Context, hub: &mut Hub, events: Vec<Event>) -> Option<Pos2> {
+        marks(ctx, hub, events).0
+    }
+
+    /// A press of `key`, with what it types, as the Wayland side reports it.
+    fn stroke(key: Key, modifiers: egui::Modifiers, text: &str) -> Vec<Event> {
+        let down = Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers };
+        let typed = (!text.is_empty()).then(|| Event::Text(text.into()));
+        [Some(down), typed].into_iter().flatten().collect()
     }
 
     /// One frame with `key` pressed.
     fn press(ctx: &Context, hub: &mut Hub, key: Key) -> Option<Pos2> {
-        let modifiers = Default::default();
-        let event = Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers };
-        frame(ctx, hub, vec![event])
+        frame(ctx, hub, stroke(key, Default::default(), ""))
+    }
+
+    /// Shift + `l` or `j`, typing what it would type.
+    fn shift(ctx: &Context, hub: &mut Hub, key: Key) {
+        frame(ctx, hub, stroke(key, egui::Modifiers::SHIFT, key.name()));
+    }
+
+    /// A process of our own to end, and a hub listing it and no other.
+    fn hub_with_a_child() -> (Hub, std::process::Child) {
+        let child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        let stat = std::fs::read_to_string(format!("/proc/{}/stat", child.id())).unwrap();
+        let started = system::parse_process(&stat).unwrap().started;
+        let mut hub = hub_of(3);
+        hub.reading.processes =
+            vec![system::Process { pid: child.id(), started, name: "sleep".into(), cpu: 0.0, memory: 1 }];
+        // No reading of the real machine during the test.
+        hub.read_at = Instant::now() + Duration::from_secs(600);
+        (hub, child)
+    }
+
+    fn signal_of(child: &mut std::process::Child) -> Option<i32> {
+        use std::os::unix::process::ExitStatusExt;
+        child.wait().unwrap().signal()
     }
 
     /// A hub with `n` apps named `a`, `b`, ...
@@ -353,7 +490,7 @@ mod tests {
         let (ctx, mut hub) = (Context::default(), hub_of(3));
         assert!(hub.prompt.takes_text());
         press(&ctx, &mut hub, Key::Escape);
-        press(&ctx, &mut hub, Key::L);
+        press(&ctx, &mut hub, Key::K);
         assert_eq!(hub.prompt.selected, 1);
         press(&ctx, &mut hub, Key::F);
         assert!(hub.prompt.takes_text());
@@ -366,13 +503,81 @@ mod tests {
     }
 
     #[test]
-    fn the_sort_guide_also_orders_the_processes() {
-        let (ctx, mut hub) = (Context::default(), hub_of(3));
-        press(&ctx, &mut hub, Key::Escape);
+    fn shift_moves_between_the_columns_and_each_has_its_own_search_and_sort() {
+        let (ctx, (mut hub, mut child)) = (Context::default(), hub_with_a_child());
+        let at = marks(&ctx, &mut hub, Vec::new());
+        assert!(at.0.is_some() && at.1.is_none(), "{at:?}");
+        // The apps' search is being typed; Shift + L goes over all the same and types nothing.
+        shift(&ctx, &mut hub, Key::L);
+        assert_eq!((hub.focus, hub.prompt.query.as_str()), (Region::Tasks, ""));
+        let at = marks(&ctx, &mut hub, Vec::new());
+        assert!(at.0.is_none() && at.1.is_some(), "{at:?}");
         press(&ctx, &mut hub, Key::S);
         press(&ctx, &mut hub, Key::M);
-        assert_eq!(hub.process_order, ProcessOrder::Memory);
-        assert_eq!(hub.results(), vec![0, 1, 2]);
+        assert_eq!(hub.tasks.order, ProcessOrder::Memory);
+        assert_eq!(hub.sort, Sort::Name);
+        press(&ctx, &mut hub, Key::F);
+        frame(&ctx, &mut hub, Vec::new());
+        frame(&ctx, &mut hub, stroke(Key::Z, Default::default(), "z"));
+        assert_eq!((hub.tasks.prompt.query.as_str(), hub.prompt.query.as_str()), ("z", ""));
+        assert!(hub.tasks.listed(&hub.reading.processes).is_empty());
+        // And back: the apps' search takes the keyboard again, the processes keep theirs.
+        shift(&ctx, &mut hub, Key::J);
+        frame(&ctx, &mut hub, Vec::new());
+        frame(&ctx, &mut hub, stroke(Key::B, Default::default(), "b"));
+        assert_eq!((hub.tasks.prompt.query.as_str(), hub.prompt.query.as_str()), ("z", "b"));
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    #[test]
+    fn a_process_is_chosen_and_ended_by_two_keys() {
+        for (letter, signal) in [(Key::T, libc::SIGTERM), (Key::X, libc::SIGKILL)] {
+            let (ctx, (mut hub, mut child)) = (Context::default(), hub_with_a_child());
+            frame(&ctx, &mut hub, Vec::new());
+            shift(&ctx, &mut hub, Key::L);
+            press(&ctx, &mut hub, Key::Enter);
+            assert_eq!(hub.tasks.asking().map(|t| t.pid), Some(child.id()));
+            assert!(child.try_wait().unwrap().is_none());
+            press(&ctx, &mut hub, letter);
+            assert_eq!(signal_of(&mut child), Some(signal));
+            assert_eq!(launched(&mut hub), None);
+        }
+    }
+
+    #[test]
+    fn a_click_on_a_process_takes_the_focus_and_opens_its_actions() {
+        let (ctx, (mut hub, mut child)) = (Context::default(), hub_with_a_child());
+        frame(&ctx, &mut hub, Vec::new());
+        // The first row of the third column.
+        let at = egui::pos2(1400.0, 117.0);
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        for events in [vec![Event::PointerMoved(at)], vec![button(true)], vec![button(false)]] {
+            frame(&ctx, &mut hub, events);
+        }
+        assert_eq!(hub.focus, Region::Tasks);
+        assert_eq!(hub.tasks.asking().map(|t| t.pid), Some(child.id()));
+        press(&ctx, &mut hub, Key::Escape);
+        assert!(hub.tasks.asking().is_none());
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    #[test]
+    fn another_process_with_the_same_pid_is_left_alone() {
+        let (mut hub, mut child) = hub_with_a_child();
+        hub.tasks.ask(&hub.reading.processes[0]);
+        let mut target = hub.tasks.asking().unwrap().clone();
+        target.started += 1;
+        hub.carry_out(Act { target, signal: Signal::Kill });
+        assert!(child.try_wait().unwrap().is_none());
+        child.kill().unwrap();
+        child.wait().unwrap();
     }
 
     #[test]
@@ -386,23 +591,18 @@ mod tests {
     }
 
     #[test]
-    fn the_keys_move_over_the_grid_in_all_four_directions() {
-        // 900 pt leave the apps' page two columns of tiles.
+    fn the_keys_move_down_and_up_the_list() {
         let (ctx, mut hub) = (Context::default(), hub_of(20));
         press(&ctx, &mut hub, Key::Escape);
         let mut after = |key| {
             press(&ctx, &mut hub, key);
             hub.prompt.selected
         };
-        assert_eq!([Key::L, Key::K, Key::J, Key::I].map(&mut after), [1, 3, 2, 0]);
-        let arrows = [Key::ArrowRight, Key::ArrowDown, Key::ArrowLeft, Key::ArrowUp];
-        assert_eq!(arrows.map(&mut after), [1, 3, 2, 0]);
+        assert_eq!([Key::K, Key::K, Key::I, Key::ArrowDown, Key::ArrowUp].map(&mut after), [1, 2, 1, 2, 1]);
         // While typing too: the letters are typed, the arrows move.
         press(&ctx, &mut hub, Key::F);
-        for (key, at) in arrows.into_iter().zip([1, 3, 2, 0]) {
-            press(&ctx, &mut hub, key);
-            assert_eq!(hub.prompt.selected, at);
-        }
+        press(&ctx, &mut hub, Key::ArrowDown);
+        assert_eq!(hub.prompt.selected, 2);
     }
 
     #[test]
@@ -423,8 +623,8 @@ mod tests {
     fn a_resting_pointer_does_not_take_the_highlight() {
         let (ctx, mut hub) = (Context::default(), hub_of(3));
         let first = frame(&ctx, &mut hub, Vec::new()).unwrap();
-        // Over the second tile.
-        let at = first + vec2(200.0, 20.0);
+        // Over the second row.
+        let at = first + vec2(200.0, 80.0);
         hub.pointer_entered();
         frame(&ctx, &mut hub, vec![Event::PointerMoved(at)]);
         frame(&ctx, &mut hub, Vec::new());
