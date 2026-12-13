@@ -572,12 +572,11 @@ fn notes(ui: &mut Ui, _: &mut State, _: &Ctx) {
     error(ui, "Could not connect to MPD at 127.0.0.1:6600: Connection refused (os error 111). Retrying every second.");
 }
 
-/// The hub with `?`: the keybinds in the side's place, as the player's.
+/// The hub with `?`: the keybinds in the machine's place.
 fn hub_keys(ui: &mut Ui, st: &mut State, cx: &Ctx) {
-    let panel = |ui: &mut Ui| {
-        hub::keys(ui, &Default::default(), &[('a', "name"), ('n', "new"), ('u', "used")]);
-    };
-    hub_of(ui, st, cx, panel);
+    hub_of(ui, st, cx, |ui, rect, scale| {
+        hub::keys(ui, rect, scale, &Default::default(), &[('a', "name"), ('n', "new"), ('u', "used")]);
+    });
 }
 
 /// The overlay choosing one of several windows on one of several monitors.
@@ -688,19 +687,19 @@ fn fake_status() -> Status {
     }
 }
 
-/// The panel on the fake machine with these links, as wide as the hub's column is on a screen as high as the room.
+/// The machine's cards on the fake machine with these links.
 fn fake_panel(ui: &mut Ui, reading: &Reading, history: &History, status: &Status) {
-    let rect = lone_column(ui);
-    let mut column = hub::column(ui, rect, 14.0);
-    monitor::show(&mut column, FAKE_TIME, monitor::Shown { reading, history, status });
+    let (rect, scale) = lone_column(ui);
+    monitor::show(ui, rect, scale, FAKE_TIME, monitor::Shown { reading, history, status });
 }
 
-/// One column of the hub, alone at the left of the specimen.
-fn lone_column(ui: &mut Ui) -> egui::Rect {
+/// One column of the hub, alone at the left of the specimen, and the draft's unit in it.
+fn lone_column(ui: &mut Ui) -> (egui::Rect, f32) {
     hub::look(ui);
     let room = ui.available_rect_before_wrap();
-    let width = (room.height() * 560.0 / 1080.0).min(room.width() - 48.0);
-    egui::Rect::from_min_size(room.min + egui::vec2(24.0, 0.0), egui::vec2(width, room.height()))
+    let scale = (room.height() / 1032.0).min((room.width() - 48.0) / 556.0);
+    let size = egui::vec2(556.0, 1032.0) * scale;
+    (egui::Rect::from_min_size(room.min + egui::vec2(24.0, 0.0), size), scale)
 }
 
 /// The hub's panel alone: the clock and the machine.
@@ -753,9 +752,8 @@ fn fake_tasks() -> [Tasks; 5] {
 
 fn lone_tasks(ui: &mut Ui, st: &mut State, cx: &Ctx, state: usize) {
     let (reading, _) = fake_machine();
-    let rect = lone_column(ui);
-    let scale = rect.width() / 560.0;
-    st.tasks[state].show(ui, rect, scale, scale, &reading, cx.focused, cx.pointed);
+    let (rect, scale) = lone_column(ui);
+    st.tasks[state].show(ui, rect, scale, scale, &Default::default(), &reading, cx.focused, cx.pointed);
 }
 
 fn hub_tasks(ui: &mut Ui, st: &mut State, cx: &Ctx) {
@@ -783,36 +781,42 @@ fn hub_tasks_failed(ui: &mut Ui, st: &mut State, cx: &Ctx) {
 fn hub_page(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     let (reading, history) = fake_machine();
     let status = fake_status();
-    hub_of(ui, st, cx, |ui| {
-        monitor::show(ui, FAKE_TIME, monitor::Shown { reading: &reading, history: &history, status: &status });
+    hub_of(ui, st, cx, |ui, rect, scale| {
+        let shown = monitor::Shown { reading: &reading, history: &history, status: &status };
+        monitor::show(ui, rect, scale, FAKE_TIME, shown);
     });
 }
 
 /// The hub's columns with `machine` in the first. The window's keys go to the apps; the processes take the pointer.
-fn hub_of(ui: &mut Ui, st: &mut State, cx: &Ctx, machine: impl FnOnce(&mut Ui)) {
+fn hub_of(ui: &mut Ui, st: &mut State, cx: &Ctx, machine: impl FnOnce(&mut Ui, egui::Rect, f32)) {
     hub::look(ui);
     let columns = hub::columns(ui.available_rect_before_wrap());
     let unit = columns.scale * ui.ctx().zoom_factor();
     if let Some(rect) = columns.machine {
-        machine(&mut hub::column(ui, rect, 14.0 * unit));
+        machine(ui, rect, columns.scale);
     }
     hub_apps(ui, st, cx, columns.apps, columns.scale, unit);
     if let Some(rect) = columns.tasks {
         let (reading, _) = fake_machine();
-        st.tasks[0].show(ui, rect, columns.scale, unit, &reading, false, cx.pointed);
+        st.tasks[0].show(ui, rect, columns.scale, unit, &Default::default(), &reading, false, cx.pointed);
     }
 }
 
 fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx, rect: egui::Rect, scale: f32, unit: f32) {
-    let entries = [
-        entry("a", "name", true),
-        entry("n", "new", false),
-        entry("u", "used", false),
-        entry("i", "invert", st.apps_reverse),
-    ];
+    let choosing = st.apps.mode == Mode::Sort;
+    let mut chips = vec![('a', "A–Z", true), ('n', "Newest", false), ('u', "Most used", false)];
+    if choosing || st.apps_reverse {
+        chips.push((INVERT, "Inverted", st.apps_reverse));
+    }
+    let typed = cx.focused && st.apps.takes_text();
     let prompt = &mut st.apps;
-    let mut column = hub::column(ui, rect, 14.0 * unit);
-    if let Some(letter) = hub::head(&mut column, rect, scale, |ui| prompt.controls(ui, "apps", &entries, cx.focused)) {
+    let search = |ui: &mut Ui, room, font| {
+        prompt.search_box(ui, "apps", room, font, "Search applications…", cx.focused);
+    };
+    let keys = Default::default();
+    let count = APPS.len() * 5;
+    let (room, picked) = hub::apps_card(ui, rect, scale, cx.focused, typed, choosing, count, &chips, &keys, search);
+    if let Some(letter) = picked {
         st.sort_apps(letter);
     }
     let apps: Vec<_> = APPS.iter().cycle().take(APPS.len() * 5).collect();
@@ -824,7 +828,7 @@ fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx, rect: egui::Rect, scale: f32,
         order
     });
     let size = hub::row_height(unit) / deskkit::theme::metrics(ui.ctx()).row;
-    let mut list = hub::list(ui, rect, scale, 14.0 * unit);
+    let mut list = hub::list_ui(ui, room, "apps");
     let picked = items::list(&mut list, &mut st.apps, cx.focused, cx.pointed, order.len(), size, |ui, i, lit| {
         let (name, about) = apps[order[i]];
         // The last app has no icon; the seeds are kept apart from the covers'.

@@ -1,6 +1,6 @@
 # hub
 
-The desktop's hub: three columns (the time and the machine, the applications, the processes), living on a wlr-layer-shell `BACKGROUND` surface
+The desktop's hub: three columns of cards (the time and the machine, the applications, the processes), living on a wlr-layer-shell `BACKGROUND` surface
 that covers every output, below all regular windows. It shows through on an empty workspace, and when the compositor
 hides the windows of a monitor (Super tapped alone). First draft: it works and is meant to be tuned.
 

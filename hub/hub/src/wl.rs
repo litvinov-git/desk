@@ -319,7 +319,7 @@ impl App {
             self.zoom = now;
             zoom::save(now);
         }
-        let [r, g, b, a] = deskkit::theme::quiet::GROUND.to_normalized_gamma_f32();
+        let [r, g, b, a] = deskkit::theme::oled::GROUND.to_normalized_gamma_f32();
         let primitives = ctx.tessellate(std::mem::take(&mut output.shapes), output.pixels_per_point);
         // Safety: the context is current on this thread.
         unsafe {

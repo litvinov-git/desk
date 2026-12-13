@@ -9,11 +9,14 @@ use std::{
     fs,
     path::Path,
     process::Command,
-    sync::mpsc::{self, Receiver, SyncSender},
+    sync::mpsc::{self, Receiver, Sender},
     time::Duration,
 };
 
-use deskkit::system::{Bluetooth, Device, DeviceKind, Status, Volume};
+use deskkit::{
+    monitor::Set,
+    system::{Bluetooth, Device, DeviceKind, Status, Volume},
+};
 use zbus::{
     blocking::{Connection, Proxy, connection},
     proxy::MethodFlags,
@@ -25,24 +28,37 @@ mod wifi;
 /// How long BlueZ may take to answer.
 const BUS_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// What the thread is asked.
+enum Ask {
+    Read,
+    Set(Set),
+}
+
 /// The reading thread, from the outside.
 pub struct Watch {
-    ask: SyncSender<()>,
+    ask: Sender<Ask>,
     got: Receiver<Status>,
 }
 
 impl Watch {
     /// Starts the thread. `wake` is called when what it read differs from the time before.
     pub fn new(wake: impl Fn() + Send + 'static) -> Self {
-        let (ask, asked) = mpsc::sync_channel(1);
+        let (ask, asked) = mpsc::channel();
         let (send, got) = mpsc::channel();
         std::thread::spawn(move || {
             let mut bus = None;
-            let mut last = Status::default();
-            while asked.recv().is_ok() {
+            let mut last = Some(Status::default());
+            while let Ok(first) = asked.recv() {
+                // All that waits is taken at once: a dragged slider asks faster than a program runs.
+                let sets = latest(std::iter::once(first).chain(asked.try_iter()));
+                if !sets.is_empty() {
+                    sets.iter().for_each(|&set| apply(&mut bus, set));
+                    // What was asked for is already on the screen: it is corrected even by the same reading.
+                    last = None;
+                }
                 let status = read(&mut bus);
-                if status != last {
-                    last = status.clone();
+                if last.as_ref() != Some(&status) {
+                    last = Some(status.clone());
                     if send.send(status).is_err() {
                         break;
                     }
@@ -55,7 +71,12 @@ impl Watch {
 
     /// Asks for a reading; one already asked for is enough.
     pub fn ask(&self) {
-        let _ = self.ask.try_send(());
+        let _ = self.ask.send(Ask::Read);
+    }
+
+    /// Changes the machine, then reads it.
+    pub fn set(&self, set: Set) {
+        let _ = self.ask.send(Ask::Set(set));
     }
 
     /// The newest reading that has not been taken.
@@ -72,6 +93,75 @@ fn read(bus: &mut Option<Connection>) -> Status {
         input: volume("@DEFAULT_AUDIO_SOURCE@", "@DEFAULT_SOURCE@", "source"),
         brightness: brightness(Path::new("/sys/class/backlight")),
     }
+}
+
+/// The changes among what was asked: of each level only the newest, and every mute, which toggles.
+fn latest(asked: impl Iterator<Item = Ask>) -> Vec<Set> {
+    let mut sets: Vec<Set> = Vec::new();
+    for ask in asked {
+        let Ask::Set(set) = ask else { continue };
+        if !matches!(set, Set::MuteOutput | Set::MuteInput) {
+            sets.retain(|old| std::mem::discriminant(old) != std::mem::discriminant(&set));
+        }
+        sets.push(set);
+    }
+    sets
+}
+
+/// Makes one change, with what reads it: `wpctl`, else `pactl`; the brightness through logind, which may be asked by
+/// the session's user.
+fn apply(bus: &mut Option<Connection>, set: Set) {
+    let done = match set {
+        Set::Brightness(level) => set_brightness(bus, Path::new("/sys/class/backlight"), level),
+        Set::Output(level) => set_volume("@DEFAULT_AUDIO_SINK@", "@DEFAULT_SINK@", "sink", level),
+        Set::Input(level) => set_volume("@DEFAULT_AUDIO_SOURCE@", "@DEFAULT_SOURCE@", "source", level),
+        Set::MuteOutput => mute("@DEFAULT_AUDIO_SINK@", "@DEFAULT_SINK@", "sink"),
+        Set::MuteInput => mute("@DEFAULT_AUDIO_SOURCE@", "@DEFAULT_SOURCE@", "source"),
+    };
+    if done.is_none() {
+        eprintln!("hub: could not do {set:?}");
+    }
+}
+
+fn set_volume(wpctl: &str, pactl: &str, kind: &str, level: f32) -> Option<()> {
+    let level = level.clamp(0.0, 1.0);
+    run("wpctl", &["set-volume", wpctl, &format!("{level:.2}")])
+        .or_else(|| run("pactl", &[&format!("set-{kind}-volume"), pactl, &format!("{:.0}%", level * 100.0)]))
+        .map(drop)
+}
+
+fn mute(wpctl: &str, pactl: &str, kind: &str) -> Option<()> {
+    run("wpctl", &["set-mute", wpctl, "toggle"])
+        .or_else(|| run("pactl", &[&format!("set-{kind}-mute"), pactl, "toggle"]))
+        .map(drop)
+}
+
+/// The value written for a brightness of `level`, never so low that the screen goes dark.
+fn raw_brightness(level: f32, max: u32) -> u32 {
+    let least = (max / 100).max(1);
+    ((level.clamp(0.0, 1.0) * max as f32).round() as u32).clamp(least, max.max(least))
+}
+
+fn set_brightness(bus: &mut Option<Connection>, dir: &Path, level: f32) -> Option<()> {
+    let device = fs::read_dir(dir).ok()?.flatten().next()?;
+    let max = fs::read_to_string(device.path().join("max_brightness")).ok()?.trim().parse().ok()?;
+    let name = device.file_name().into_string().ok()?;
+    let proxy = Proxy::new(
+        system_bus(bus)?,
+        "org.freedesktop.login1",
+        "/org/freedesktop/login1/session/auto",
+        "org.freedesktop.login1.Session",
+    )
+    .ok()?;
+    let value = raw_brightness(level, max);
+    proxy.call::<_, _, ()>("SetBrightness", &("backlight", name.as_str(), value)).ok()
+}
+
+fn system_bus(bus: &mut Option<Connection>) -> Option<&Connection> {
+    if bus.is_none() {
+        *bus = connection::Builder::system().ok()?.method_timeout(BUS_TIMEOUT).build().ok();
+    }
+    bus.as_ref()
 }
 
 /// Whether the radios of this kind (`wlan`, `bluetooth`) are blocked, by a switch or by software.
@@ -123,10 +213,7 @@ type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedVal
 
 /// BlueZ's objects, without starting it where it is not running.
 fn bluez(bus: &mut Option<Connection>) -> Option<Objects> {
-    if bus.is_none() {
-        *bus = connection::Builder::system().ok()?.method_timeout(BUS_TIMEOUT).build().ok();
-    }
-    let proxy = Proxy::new(bus.as_ref()?, "org.bluez", "/", "org.freedesktop.DBus.ObjectManager").ok()?;
+    let proxy = Proxy::new(system_bus(bus)?, "org.bluez", "/", "org.freedesktop.DBus.ObjectManager").ok()?;
     proxy.call_with_flags("GetManagedObjects", MethodFlags::NoAutoStart.into(), &()).ok().flatten()
 }
 
@@ -167,5 +254,18 @@ mod tests {
         assert_eq!(parse_wpctl("Volume: 1.10 [MUTED]\n"), Some(Volume { level: 1.1, muted: true }));
         assert_eq!(parse_pactl("Volume: front-left: 48497 /  74% / -7.85 dB\n"), Some(0.74));
         assert_eq!(parse_pactl("nothing"), None);
+    }
+
+    #[test]
+    fn a_dragged_level_is_set_once_and_every_mute_counts() {
+        let asked = [Set::Output(0.1), Set::MuteInput, Set::Output(0.4), Set::MuteInput].map(Ask::Set);
+        let sets = latest(asked.into_iter().chain([Ask::Read]));
+        assert_eq!(sets, [Set::MuteInput, Set::Output(0.4), Set::MuteInput]);
+    }
+
+    #[test]
+    fn the_screen_is_never_set_dark() {
+        assert_eq!([0.0, 0.5, 2.0].map(|l| raw_brightness(l, 1000)), [10, 500, 1000]);
+        assert_eq!(raw_brightness(0.0, 7), 1);
     }
 }

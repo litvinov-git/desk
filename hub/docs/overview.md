@@ -22,8 +22,11 @@ EGL. Source in `hub/src/`:
   keyboard interactivity `OnDemand`, namespace `hub`. The compositor decides when it has the keyboard (see
   `compositor/docs/architecture.md`, "The hub"). When it gets the keyboard the search is cleared and being typed, and the
   first application is highlighted.
-- The page is three columns (`deskkit::hub::columns`): the time and the machine (`deskkit::monitor`), the applications
-  as a list (icon, name, what it is) and the processes (`deskkit::tasks`). The look is the hub's own (`design.md`).
+- The page is three columns of cards (`deskkit::hub::columns`): the time and the machine (`deskkit::monitor`), the
+  applications as a list (icon, name, what it is) and the processes (`deskkit::tasks`). The look is the hub's own
+  (`design.md`).
+- Brightness, volume and microphone are sliders. A change goes to the status thread: `wpctl`, else `pactl`, and logind's
+  `SetBrightness` (never under 1%), then everything is read again.
 - Apps and processes each have their own search, sort and highlight, with the desktop's keys (default `Keymap`): `f`
   searches, `s` sorts, `i j k l` and the arrows move, Esc unwinds a step at a time. The focus starts on the apps with the
   search being typed; Shift + `j` / `l` moves it (also while typing), and so does a click, or the pointer while nothing is

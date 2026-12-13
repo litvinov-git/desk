@@ -32,3 +32,7 @@ only the alias), the gallery's specimens a `Prompt<()>`.
 ## Notes
 - Both pages hold a `Prompt`, so searching, sorting and moving behave identically on the grid and on the queue.
 - The search text is cleared (and the list scrolled to the top) when the search closes.
+
+`search_box(ui, salt, rect, font, hint, focused)` is the search for a page that draws its own box (the hub): the field is
+always there with `hint` in it, a click opens the search, and it lets go of the keyboard when nothing is being typed.
+`leave_field` stops typing and keeps the search.

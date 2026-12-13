@@ -1,7 +1,8 @@
-//! The hub's interface, three columns (`deskkit::hub`): the time and the machine (`deskkit::monitor`), the applications
-//! as a list, and the processes (`deskkit::tasks`). The apps and the processes are searched and sorted each in their own
-//! column; Shift + a motion key, or the pointer, moves the focus between the two. The keybinds take the machine's place.
-//! Nothing here knows about Wayland: it is given egui input and says which app to launch.
+//! The hub's interface, three columns of cards (`deskkit::hub`): the time and the machine (`deskkit::monitor`), the
+//! applications as a list, and the processes (`deskkit::tasks`). The apps and the processes are searched and sorted each
+//! in their own card; Shift + a motion key, or the pointer, moves the focus between the two. The keybinds take the
+//! machine's place. Nothing here knows about Wayland: it is given egui input, says which app to launch and asks the
+//! status thread for what a slider was moved to.
 
 use std::{
     collections::HashMap,
@@ -12,13 +13,12 @@ use deskkit::{
     focus::{self, Regions},
     hub, items,
     keys::Keymap,
-    monitor,
-    prompt::{INVERT, Prompt},
+    monitor::{self, Set},
+    prompt::{INVERT, Mode, Prompt},
     routing::{self, Listed},
     system::{self, History, Reading, Sampler, Status},
     tasks::{Act, Signal, Tasks},
     theme,
-    widgets::entry,
 };
 use egui::{Context, Event, TextureHandle, TextureOptions, Ui};
 
@@ -51,8 +51,9 @@ enum Sort {
     Used,
 }
 
-/// The orders as (order, sort letter, name), in the order the sort guide shows them.
-const SORTS: [(Sort, char, &str); 3] = [(Sort::Name, 'a', "name"), (Sort::New, 'n', "new"), (Sort::Used, 'u', "used")];
+/// The orders as (order, sort letter, name, what its chip says), in the order of the chips.
+const SORTS: [(Sort, char, &str, &str); 3] =
+    [(Sort::Name, 'a', "name", "A–Z"), (Sort::New, 'n', "new", "Newest"), (Sort::Used, 'u', "used", "Most used")];
 
 pub struct Hub {
     apps: Vec<App>,
@@ -182,7 +183,7 @@ impl Hub {
         }
         hub::look(ui);
         let columns = hub::columns(ui.max_rect());
-        // The list follows the UI zoom, the columns do not.
+        // The list follows the UI zoom, the cards do not.
         let unit = columns.scale * ui.ctx().zoom_factor();
         let mut regions = Regions::default();
         regions.add(Region::Apps, focus::area(columns.apps));
@@ -196,25 +197,41 @@ impl Hub {
         }
 
         if self.help {
-            let sorts = SORTS.map(|(_, letter, name)| (letter, name));
-            let rect = columns.machine.unwrap_or(columns.apps);
-            hub::keys(&mut hub::column(ui, rect, 14.0 * unit), &self.keys, &sorts);
+            let sorts = SORTS.map(|(_, letter, name, _)| (letter, name));
+            hub::keys(ui, columns.machine.unwrap_or(columns.apps), columns.scale, &self.keys, &sorts);
         } else if let Some(rect) = columns.machine {
             let (time, date) = (self.time.time(), self.time.date());
             let shown = monitor::Shown { reading: &self.reading, history: &self.history, status: &self.status };
-            monitor::show(&mut hub::column(ui, rect, 14.0 * unit), monitor::Time { time: &time, date: &date }, shown);
+            let time = monitor::Time { time: &time, date: &date };
+            if let Some(set) = monitor::show(ui, rect, columns.scale, time, shown) {
+                self.set(set);
+                ui.ctx().request_repaint();
+            }
         }
         let pointed = focus::pointed(ui) && !std::mem::take(&mut self.arrived);
         if !(self.help && columns.machine.is_none()) {
-            self.apps_column(ui, columns.apps, columns.scale, unit, pointed);
+            self.apps_card(ui, columns.apps, columns.scale, unit, pointed);
         }
         if let Some(rect) = columns.tasks {
             let focused = self.focus == Region::Tasks;
-            let act = self.tasks.show(ui, rect, columns.scale, unit, &self.reading, focused, pointed);
+            let act = self.tasks.show(ui, rect, columns.scale, unit, &self.keys, &self.reading, focused, pointed);
             if let Some(act) = act {
                 self.carry_out(act);
             }
         }
+    }
+
+    /// Changes the machine, and shows the change before it is read back.
+    fn set(&mut self, set: Set) {
+        let status = &mut self.status;
+        match set {
+            Set::Brightness(level) => status.brightness = Some(level),
+            Set::Output(level) => status.output.iter_mut().for_each(|v| v.level = level),
+            Set::Input(level) => status.input.iter_mut().for_each(|v| v.level = level),
+            Set::MuteOutput => status.output.iter_mut().for_each(|v| v.muted = !v.muted),
+            Set::MuteInput => status.input.iter_mut().for_each(|v| v.muted = !v.muted),
+        }
+        self.watch.set(set);
     }
 
     /// A click takes the focus to its column; a moving pointer does while no search is being typed.
@@ -274,18 +291,25 @@ impl Hub {
         act
     }
 
-    /// The search field or the sort guide while open, and under it the applications as rows.
-    fn apps_column(&mut self, ui: &mut Ui, rect: egui::Rect, scale: f32, unit: f32, pointed: bool) {
-        let sorts: Vec<_> = SORTS
-            .iter()
-            .map(|&(sort, letter, name)| entry(&letter.to_string(), name, sort == self.sort))
-            .chain([entry(&INVERT.to_string(), "invert", self.reverse)])
-            .collect();
+    /// The search box, the sort chips, and under them the applications as rows.
+    fn apps_card(&mut self, ui: &mut Ui, rect: egui::Rect, scale: f32, unit: f32, pointed: bool) {
+        let choosing = self.prompt.mode == Mode::Sort;
+        let mut chips: Vec<hub::Chip> =
+            SORTS.iter().map(|&(sort, letter, _, label)| (letter, label, sort == self.sort)).collect();
+        if choosing || self.reverse {
+            chips.push((INVERT, "Inverted", self.reverse));
+        }
         let has_keys = self.focus == Region::Apps;
-        let prompt = &mut self.prompt;
-        let mut column = hub::column(ui, rect, 14.0 * unit);
-        if let Some(letter) = hub::head(&mut column, rect, scale, |ui| prompt.controls(ui, "hub", &sorts, has_keys)) {
+        let typed = has_keys && self.prompt.takes_text();
+        let (prompt, count) = (&mut self.prompt, self.apps.len());
+        let search = |ui: &mut Ui, room, font| {
+            prompt.search_box(ui, "hub", room, font, "Search applications…", has_keys);
+        };
+        let (room, picked) =
+            hub::apps_card(ui, rect, scale, has_keys, typed, choosing, count, &chips, &self.keys, search);
+        if let Some(letter) = picked {
             self.pick_sort(letter);
+            ui.ctx().request_repaint();
         }
         let results = self.results();
         let height = hub::row_height(unit);
@@ -297,7 +321,7 @@ impl Hub {
             self.icon_px = px;
             self.textures.clear();
         }
-        let mut list = hub::list(ui, rect, scale, 14.0 * unit);
+        let mut list = hub::list_ui(ui, room, "apps");
         let Self { apps, prompt, lookup, textures, icon_px, .. } = self;
         // Esc drops the highlight.
         let lit = has_keys && prompt.item;
@@ -398,7 +422,7 @@ fn icon<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use deskkit::{system::ProcessOrder, theme::quiet};
+    use deskkit::{system::ProcessOrder, theme::oled};
     use egui::{Event, Key, Pos2, RawInput, Rect, Shape, vec2};
 
     /// One frame of a 1920x1080 screen; says where the highlight is marked in the apps' column and in the processes'.
@@ -407,15 +431,14 @@ mod tests {
         let input = RawInput { screen_rect, events, ..Default::default() };
         let mut output = ctx.run_ui(input, |ui| hub.show(ui));
         output.textures_delta.clear();
-        let mark = |from: f32| {
+        // A highlighted row is told from the other raised things by its height.
+        let mark = |height: f32| {
             output.shapes.iter().find_map(|s| match &s.shape {
-                Shape::Rect(r) if r.fill == quiet::PLATE && r.rect.center().x > from => {
-                    (r.rect.center().x < from + 632.0).then_some(r.rect.min)
-                }
+                Shape::Rect(r) if r.fill == oled::RAISE && (r.rect.height() - height).abs() < 0.5 => Some(r.rect.min),
                 _ => None,
             })
         };
-        (mark(648.0), mark(1280.0))
+        (mark(58.0), mark(36.0))
     }
 
     /// One frame; says where the app highlighted is marked.
@@ -546,7 +569,7 @@ mod tests {
         let (ctx, (mut hub, mut child)) = (Context::default(), hub_with_a_child());
         frame(&ctx, &mut hub, Vec::new());
         // The first row of the third column.
-        let at = egui::pos2(1400.0, 117.0);
+        let at = egui::pos2(1400.0, 173.0);
         let button = |pressed| Event::PointerButton {
             pos: at,
             button: egui::PointerButton::Primary,
@@ -664,7 +687,7 @@ mod tests {
         let (ctx, mut hub) = (Context::default(), hub_of(3));
         let first = frame(&ctx, &mut hub, Vec::new()).unwrap();
         // Over the second row.
-        let at = first + vec2(200.0, 80.0);
+        let at = first + vec2(200.0, 70.0);
         hub.pointer_entered();
         frame(&ctx, &mut hub, vec![Event::PointerMoved(at)]);
         frame(&ctx, &mut hub, Vec::new());

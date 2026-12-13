@@ -101,8 +101,8 @@ keys for list behaviour. If it does, that belongs in deskkit.
 - The compositor uses the same directions (`Super` + `i j k l`, `compositor/compositor/src/config.rs`): do not take `Super`.
 
 ## Look
-- The hub has its own look, chosen by the user (`deskkit/ui/docs/hub.md`): black, `theme::quiet`, the bundled Figtree (`hub/docs/design.md`),
-  glyphs for words and faint fading rules between its panel's sections. The points below are for everything else.
+- The hub has its own look, chosen by the user (`deskkit/ui/docs/hub.md`, `hub/docs/design.md`): black, `theme::oled`,
+  cards with round corners, section titles, sliders and key hint bars. The points below are for everything else.
 - Colours only from `theme::Palette` or `ui.visuals()`; sizes from `theme::Metrics` (`theme::metrics(ctx)`) and the body
   text style. A new token goes into `theme.rs` and the mockup (`kit.js` `DEFAULTS`, `kit.css`).
 - Dark only, **square corners** (radius 0), flat: no shadows, gradients, rounded boxes, separator lines, or boxes around

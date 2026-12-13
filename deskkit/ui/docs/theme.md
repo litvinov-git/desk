@@ -17,6 +17,5 @@ restyle live).
 - `install(ctx, theme)` sets the fonts and calls `apply`; `apply(ctx, theme)` alone restyles a running app (colours,
   shape, metrics; not the fonts).
 - A theme file (`file.rs`, `deskkit/ui/docs/file.md`) and the gallery's tweak panel feed `apply`.
-- **The hub's look**: `quiet` (its colours, not part of the theme file) and `figtree(ctx, weight)`, the bundled variable
-  font (`assets/Figtree.ttf`, OFL) at 400, 500 or 600. `install` registers it for every app; only the hub draws with it.
-  egui has no tabular figures, so digits are Figtree's own widths.
+- **The hub's look**: `oled` (its colours, those of the OLED Firefox theme; not part of the theme file). It draws with
+  the interface font at the weights `weighted(ctx, weight)` names.

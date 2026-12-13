@@ -7,7 +7,8 @@
 //! This module asks ([`Act`]); the app sends the signal.
 
 use crate::{
-    glyph::{self, Glyph},
+    glyph::Glyph,
+    hub::{self, At, Hint, Pen},
     items,
     keys::Keymap,
     monitor,
@@ -15,10 +16,10 @@ use crate::{
     routing::{self, Listed},
     search::fuzzy,
     system::{self, Process, ProcessOrder, Reading},
-    theme::{self, quiet},
-    widgets::{entry, guide},
+    theme::{self, oled},
 };
-use egui::{Align, Align2, Color32, FontId, Layout, Painter, Rect, Sense, Ui, UiBuilder, pos2, text::LayoutJob, vec2};
+use egui::{Rect, Sense, Ui, pos2, vec2};
+use fastframe_fonts::Weight;
 
 /// The sort letters of the processes' orders, and their names.
 pub const SORTS: [(ProcessOrder, char, &str); 2] =
@@ -26,16 +27,10 @@ pub const SORTS: [(ProcessOrder, char, &str); 2] =
 /// The letters of what can be done to a process. Neither is a key that moves or searches.
 pub const ACTIONS: [(Signal, char, &str); 2] = [(Signal::Terminate, 't', "terminate"), (Signal::Kill, 'x', "kill")];
 
-/// Where the head's line and the list are, at the draft's scale, and a row's height.
-const HEAD: f32 = 80.0;
-const LIST: f32 = 97.0;
-const FOOT: f32 = 76.0;
-const ROW: f32 = 39.5;
-/// The text's size.
-const TEXT: f32 = 17.8;
-/// The room beside the text for the plate, and for the column glyphs in the head.
-const PAD: f32 = 12.0;
-const COLUMNS: f32 = 170.0;
+/// A row's height, and where the columns end, from the row's right edge.
+const ROW: f32 = 36.0;
+const CPU: f32 = 106.0;
+const MEMORY: f32 = 12.0;
 
 /// How a process is asked to end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +100,8 @@ impl Tasks {
 
     /// Opens the actions of a process.
     pub fn ask(&mut self, p: &Process) {
+        // The letters of the actions are not typed into the search.
+        self.prompt.leave_field();
         self.chosen = Some(p.pid);
         self.asking = Some(Target { pid: p.pid, started: p.started, name: p.name.clone() });
     }
@@ -182,7 +179,7 @@ impl Tasks {
         self.prompt.done_sorting();
     }
 
-    /// Draws the column in `rect`: `scale` is the draft's unit for the places, `unit` for what is listed. Returns what a
+    /// Draws the card in `rect`: `scale` is the draft's unit for the card, `unit` for what is listed. Returns what a
     /// click on an action asks for.
     #[allow(clippy::too_many_arguments)]
     pub fn show(
@@ -191,11 +188,33 @@ impl Tasks {
         rect: Rect,
         scale: f32,
         unit: f32,
+        keys: &Keymap,
         reading: &Reading,
         focused: bool,
         pointed: bool,
     ) -> Option<Act> {
-        let act = self.head(ui, rect, scale, unit, reading, focused);
+        let pen = Pen::new(ui, scale);
+        pen.card(rect, focused);
+        let beside = format!("{} tasks · up {}", reading.tasks, monitor::duration(reading.uptime));
+        pen.title(rect, "Processes", &beside);
+        let typed = focused && self.prompt.takes_text();
+        let room = hub::search_frame(&pen, rect, typed, &keys.search.label());
+        let font = pen.font(14.0, Weight::Regular);
+        self.prompt.search_box(ui, "tasks", room, font, "Search processes…", focused);
+        let act = self.head(ui, &pen, rect);
+
+        let [_, (_, left), _, _] = keys.focus();
+        let letters = |sort: char| [hub::caps(&keys.sort), vec![sort.to_uppercase().to_string()]].concat();
+        let foot: [Hint; 6] = [
+            (vec![hub::ENTER.into()], "Actions"),
+            (vec![ACTIONS[0].1.to_uppercase().to_string()], "Terminate"),
+            (vec![ACTIONS[1].1.to_uppercase().to_string()], "Kill"),
+            (letters(SORTS[0].1), "CPU"),
+            (letters(SORTS[1].1), "Memory"),
+            (hub::caps(&left), "Apps"),
+        ];
+        let bottom = hub::hints(&pen, rect, &foot);
+
         let all = &reading.processes;
         let listed = self.listed(all);
         if self.asking.as_ref().is_some_and(|t| !all.iter().any(|p| (p.pid, p.started) == (t.pid, t.started))) {
@@ -212,19 +231,17 @@ impl Tasks {
         }
         let before = self.prompt.selected;
 
-        let top = rect.top() + LIST * scale;
-        let bottom = (rect.bottom() - FOOT * scale).max(top);
-        let room = Rect::from_min_max(pos2(rect.left() - PAD * unit, top), pos2(rect.right() + PAD * unit, bottom));
-        // Its own id, or it would share its scroll position with a list beside it.
-        let builder = UiBuilder::new().id_salt("tasks").max_rect(room).layout(Layout::top_down(Align::Min));
-        let mut list = ui.new_child(builder);
-        list.spacing_mut().item_spacing.y = 0.0;
+        let top = rect.top() + 131.0 * scale;
+        let room = Rect::from_min_max(
+            pos2(rect.left() + 17.0 * scale, top),
+            pos2(rect.right() - 17.0 * scale, bottom.max(top)),
+        );
+        let mut list = hub::list_ui(ui, room, "tasks");
         let height = ROW * unit;
         let size = height / theme::metrics(ui.ctx()).row;
-        let family = theme::figtree(ui.ctx(), 400);
         let lit = focused && self.prompt.item;
         let picked = items::list(&mut list, &mut self.prompt, lit, pointed, listed.len(), size, |ui, i, lit| {
-            row(ui, &family, unit, height, lit, &all[listed[i]])
+            row(ui, unit, lit, &all[listed[i]])
         });
         if self.prompt.selected != before {
             self.chosen = listed.get(self.prompt.selected).map(|&i| all[i].pid);
@@ -237,98 +254,98 @@ impl Tasks {
         act
     }
 
-    /// The head's line: the tasks and the uptime, or in their place the search, the sort guide, the actions of a process
-    /// or what went wrong; and the columns' glyphs, which order by a click.
-    fn head(
-        &mut self,
-        ui: &mut Ui,
-        rect: Rect,
-        scale: f32,
-        unit: f32,
-        reading: &Reading,
-        focused: bool,
-    ) -> Option<Act> {
-        let painter = ui.painter().clone();
-        let family = theme::figtree(ui.ctx(), 400);
-        let y = rect.top() + HEAD * scale;
-        let size = TEXT * unit;
-        for (order, mark, inset) in
-            [(ProcessOrder::Cpu, Glyph::Cpu, 132.0), (ProcessOrder::Memory, Glyph::Memory, 26.0)]
-        {
-            let at = pos2(rect.right() - inset * unit, y);
-            let area = Rect::from_center_size(at, vec2(52.0, 30.0) * unit);
-            let response = ui.interact(area, ui.scope_id().with(("order", inset as i32)), Sense::click());
-            let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-            let color = if order == self.order || response.hovered() { quiet::INK } else { quiet::DIM };
-            glyph::paint(&painter, mark, at, 20.0 * unit, color);
-            if response.clicked() {
-                (self.order, self.reverse, self.chosen) = (order, false, None);
-                ui.ctx().request_repaint();
-            }
-        }
-
-        let left = Rect::from_min_max(
-            pos2(rect.left(), y - 14.0 * unit),
-            pos2(rect.right() - COLUMNS * unit, y + 30.0 * unit),
-        );
-        let mut child = ui.new_child(UiBuilder::new().max_rect(left).layout(Layout::top_down(Align::Min)));
-        child.style_mut().text_styles.values_mut().for_each(|f| f.size = size);
-        child.spacing_mut().item_spacing.x = 8.0 * unit;
-        let text = |painter: &Painter, x: f32, s: &str, color: Color32, room: f32| {
-            let mut job = LayoutJob::simple_singleline(s.into(), FontId::new(size, family.clone()), color);
-            job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
-            let galley = painter.layout_job(job);
-            let width = galley.size().x;
-            painter.galley(pos2(x, y - galley.size().y / 2.0), galley, color);
-            width
-        };
+    /// The line over the list: the columns' names, which order by a click, with their keys while the order is asked for;
+    /// or in its place the actions of a process, or what went wrong.
+    fn head(&mut self, ui: &mut Ui, pen: &Pen, rect: Rect) -> Option<Act> {
+        let u = pen.unit;
+        let y = rect.top() + 115.0 * u;
+        let (left, right) = (rect.left() + 29.0 * u, rect.right() - 29.0 * u);
+        pen.line(pos2(rect.left() + 17.0 * u, y + 15.0 * u), pos2(rect.right() - 17.0 * u, y + 15.0 * u));
         if let Some(target) = self.asking.clone() {
-            // The name and the pid, then the two letters.
-            let mut used = text(&painter, left.left(), &target.name, quiet::INK, left.width() * 0.3) + 8.0 * unit;
-            used += text(&painter, left.left() + used, &target.pid.to_string(), quiet::DIM, left.width());
-            let rest = Rect::from_min_max(pos2(left.left() + used + 8.0 * unit, left.top()), left.max);
-            let mut rest = child.new_child(UiBuilder::new().max_rect(rest).layout(Layout::top_down(Align::Min)));
-            let entries = ACTIONS.map(|(_, letter, name)| entry(&letter.to_string(), name, false));
-            return guide(&mut rest, &entries, false).and_then(|n| self.act(ACTIONS[n].0));
+            let room = rect.width() * 0.3;
+            let used = pen.text(pos2(left, y), At::Left, &target.name, 14.0, Weight::Medium, oled::INK, room);
+            let pid = target.pid.to_string();
+            let mut x = left + used + 8.0 * u;
+            x += pen.text(pos2(x, y), At::Left, &pid, 14.0, Weight::Regular, oled::DIM, room) + 16.0 * u;
+            let mut act = None;
+            // A little smaller than the chips elsewhere, to stay between the lines.
+            let small = Pen { unit: u * 0.85, ..pen.clone() };
+            for (signal, letter, name) in ACTIONS {
+                let name = crate::text::capitalized(name);
+                let (clicked, width) = hub::chip(ui, &small, pos2(x, y), &name, &name, Some(letter), false);
+                x += width + 8.0 * u;
+                if clicked {
+                    act = self.act(signal);
+                }
+            }
+            return act;
         }
         if let Some(error) = &self.error {
-            text(&painter, left.left(), error, child.visuals().error_fg_color, left.width());
-        } else if self.prompt.mode == Mode::Idle {
-            let count = format!("{} tasks", reading.tasks);
-            let mut x = left.left() + text(&painter, left.left(), &count, quiet::DIM, left.width()) + 30.0 * unit;
-            glyph::paint(&painter, Glyph::Clock, pos2(x, y), 18.0 * unit, quiet::DIM);
-            x += 18.0 * unit;
-            text(&painter, x, &monitor::duration(reading.uptime), quiet::DIM, left.right() - x);
+            let color = ui.visuals().error_fg_color;
+            pen.text(pos2(left, y), At::Left, error, 12.0, Weight::Regular, color, right - left);
+            return None;
+        }
+        let choosing = self.prompt.mode == Mode::Sort;
+        let mut picked = None;
+        if choosing {
+            let key = INVERT.to_uppercase().to_string();
+            let width = pen.cap(pos2(left, y), &key);
+            let name = if self.reverse { "Inverted" } else { "Invert" };
+            let at = pos2(left + width + 6.0 * u, y);
+            pen.text(at, At::Left, name, 12.0, Weight::Regular, oled::DIM, rect.width());
         } else {
-            let sorts: Vec<_> = SORTS
-                .map(|(order, letter, name)| entry(&letter.to_string(), name, order == self.order))
-                .into_iter()
-                .chain([entry(&INVERT.to_string(), "invert", self.reverse)])
-                .collect();
-            if let Some(letter) = self.prompt.controls(&mut child, "tasks", &sorts, focused) {
-                self.pick_sort(letter);
+            pen.text(pos2(left, y), At::Left, "Name", 12.0, Weight::Regular, oled::DIM, rect.width());
+        }
+        for ((order, letter, _), (name, inset)) in SORTS.into_iter().zip([("CPU", CPU), ("Memory", MEMORY)]) {
+            let end = pos2(rect.right() - (17.0 + inset) * u, y);
+            let on = order == self.order;
+            let color = if on { oled::INK } else { oled::DIM };
+            // The one listed by has the way it goes after it.
+            let mark = if on { 14.0 * u } else { 0.0 };
+            if on {
+                let way = if self.reverse { Glyph::Up } else { Glyph::Down };
+                pen.glyph(way, end - vec2(5.0 * u, 0.0), 11.0, color);
             }
+            let text = end - vec2(mark, 0.0);
+            let width = mark + pen.text(text, At::Right, name, 12.0, Weight::Regular, color, rect.width());
+            if choosing {
+                pen.cap_to(end - vec2(width + 6.0 * u, 0.0), &letter.to_uppercase().to_string());
+            }
+            let area = Rect::from_min_max(end - vec2(70.0, 13.0) * u, end + vec2(4.0, 13.0) * u);
+            let response = ui.interact(area, ui.scope_id().with(("order", letter)), Sense::click());
+            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                picked = Some(letter);
+            }
+        }
+        if let Some(letter) = picked {
+            self.pick_sort(letter);
+            ui.ctx().request_repaint();
         }
         None
     }
 }
 
-/// One process: its name, the processors' share and the memory.
-fn row(ui: &mut Ui, family: &egui::FontFamily, unit: f32, height: f32, lit: bool, p: &Process) -> egui::Response {
-    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
-    let painter = ui.painter();
+/// One process: its name, a bar of its share of the processors, that share and its memory.
+fn row(ui: &mut Ui, unit: f32, lit: bool, p: &Process) -> egui::Response {
+    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW * unit), Sense::click());
+    let pen = Pen::new(ui, unit);
     if lit {
-        painter.rect_filled(row, 0.0, quiet::PLATE);
+        pen.plate(row, 10.0, oled::RAISE);
     }
-    let font = FontId::new(TEXT * unit, family.clone());
-    let (left, right, y) = (row.left() + PAD * unit, row.right() - PAD * unit, row.center().y);
-    let mut job = LayoutJob::simple_singleline(p.name.clone(), font.clone(), quiet::INK);
-    job.wrap = egui::text::TextWrapping::truncate_at_width((right - left - 210.0 * unit).max(0.0));
-    let galley = painter.layout_job(job);
-    painter.galley(pos2(left, y - galley.size().y / 2.0), galley, quiet::INK);
+    let y = row.center().y;
+    let right = |inset: f32| pos2(row.right() - inset * unit, y);
+    let left = row.left() + 12.0 * unit;
+    let bar_left = row.right() - 320.0 * unit;
+    let name_room = bar_left - left - 12.0 * unit;
+    pen.text(pos2(left, y), At::Left, &p.name, 14.0, Weight::Regular, oled::INK, name_room);
+    if bar_left > left {
+        let bar = Rect::from_min_max(pos2(bar_left, y - 3.0 * unit), pos2(bar_left + 130.0 * unit, y + 3.0 * unit));
+        // Loads are small shares of all the processors: the bar is full at a tenth.
+        pen.bar(bar, p.cpu * 11.0);
+    }
     let cpu = format!("{:.1}%", p.cpu * 100.0);
-    painter.text(pos2(right - 115.0 * unit, y), Align2::RIGHT_CENTER, cpu, font.clone(), quiet::DIM);
-    painter.text(pos2(right, y), Align2::RIGHT_CENTER, system::human(p.memory), font, quiet::DIM);
+    pen.text(right(CPU), At::Right, &cpu, 14.0, Weight::Regular, oled::SOFT, row.width());
+    pen.text(right(MEMORY), At::Right, &system::human(p.memory), 14.0, Weight::Regular, oled::SOFT, row.width());
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

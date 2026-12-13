@@ -161,49 +161,34 @@ pub fn metrics(ctx: &egui::Context) -> Metrics {
     ctx.data(|d| d.get_temp(egui::Id::unique("deskkit-metrics"))).unwrap_or_default()
 }
 
-/// The hub's own colours: a black ground and quiet greys, with no accent. Not part of the theme file.
-pub mod quiet {
+/// The hub's own colours, those of the OLED Firefox theme: a black ground and greys, with no accent. Not part of the
+/// theme file.
+pub mod oled {
     use egui::Color32;
 
-    /// Behind everything.
+    /// Behind everything, the cards too.
     pub const GROUND: Color32 = Color32::BLACK;
-    /// Values and names.
-    pub const INK: Color32 = Color32::from_rgb(0xdc, 0xdc, 0xe0);
-    /// Labels, details and glyphs beside them.
-    pub const DIM: Color32 = Color32::from_rgb(0x77, 0x77, 0x7f);
-    /// The time.
-    pub const BRIGHT: Color32 = Color32::WHITE;
-    /// The lit part of a bar, a graph's line.
-    pub const FILL: Color32 = Color32::from_rgb(0xa9, 0xa9, 0xb1);
-    /// The unlit part of a bar.
-    pub const TRACK: Color32 = Color32::from_rgb(0x1d, 0x1d, 0x21);
-    /// The outlines of the processors' figure.
-    pub const EDGE: Color32 = Color32::from_rgb(0x34, 0x34, 0x3a);
-    /// Behind the highlighted application.
-    pub const PLATE: Color32 = Color32::from_rgb(0x1b, 0x1b, 0x1f);
+    /// Values and names, the lit part of a bar.
+    pub const INK: Color32 = Color32::from_rgb(0xd6, 0xd5, 0xda);
+    /// Key caps and figures beside a name.
+    pub const SOFT: Color32 = Color32::from_rgb(0xb4, 0xb3, 0xb8);
+    /// Labels and details.
+    pub const DIM: Color32 = Color32::from_rgb(0x94, 0x92, 0x97);
+    /// The border of the focused card and of the search being typed.
+    pub const ACCENT: Color32 = Color32::from_rgb(0x81, 0x7f, 0x84);
+    /// Borders of key caps and of the processors' figure.
+    pub const EDGE: Color32 = Color32::from_rgb(0x3f, 0x3e, 0x42);
+    /// Borders of cards and lines inside them.
+    pub const LINE: Color32 = Color32::from_rgb(0x31, 0x2f, 0x33);
+    /// Behind the highlighted row, a search box, a tile; the unlit part of a bar.
+    pub const RAISE: Color32 = Color32::from_rgb(0x1d, 0x1b, 0x1f);
 }
 
-/// The hub's font, bundled (OFL, `assets/Figtree-LICENSE.txt`): one variable face for all its weights.
-const FIGTREE: &[u8] = include_bytes!("../assets/Figtree.ttf");
-
-/// A weight of the hub's font, as a font family. On a context without `install` it is the interface font.
-pub fn figtree(ctx: &egui::Context, weight: u16) -> egui::FontFamily {
-    let family = egui::FontFamily::Name(format!("figtree-{weight}").into());
+/// A weight of the interface font, as a font family. On a context without `install` it is the regular one.
+pub fn weighted(ctx: &egui::Context, weight: fastframe_fonts::Weight) -> egui::FontFamily {
+    let family = weight.family();
     let installed = ctx.fonts(|f| f.definitions().families.contains_key(&family));
     if installed { family } else { egui::FontFamily::Proportional }
-}
-
-/// Adds the families `figtree` names, each with the interface font's fallbacks behind it.
-fn add_figtree(fonts: &mut egui::FontDefinitions) {
-    for weight in [400u16, 500, 600] {
-        let name = format!("figtree-{weight}");
-        let mut data = egui::FontData::from_static(FIGTREE);
-        data.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", f32::from(weight))]);
-        fonts.font_data.insert(name.clone(), data.into());
-        let mut chain = fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
-        chain.insert(0, name.clone());
-        fonts.families.insert(egui::FontFamily::Name(name.into()), chain);
-    }
 }
 
 /// Sets the fonts and the look on the egui context. Call it once, before the first frame.
@@ -211,7 +196,6 @@ pub fn install(ctx: &egui::Context, theme: &Theme) {
     // Platform UI font + installed fallbacks (CJK, Arabic, ...), rendered with the desktop's hinting and antialiasing.
     let rendering = fastframe_text::detect();
     let mut fonts = fastframe_fonts::FontSetup::default().definitions();
-    add_figtree(&mut fonts);
     rendering.apply_to(&mut fonts);
     ctx.set_fonts(fonts);
     apply(ctx, theme);

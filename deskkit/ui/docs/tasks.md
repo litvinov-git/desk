@@ -8,9 +8,10 @@ by memory, searched, sorted and ended.
 - `event(event, keys) -> (Option<Act>, help)`: a key while the column has the focus. It is a list like any other
   (`routing::list_event`): moves, `f` search (name and pid, best match first), `s` sort (`c` cpu, `m` memory, `i` invert),
   Esc. Returns the action asked for, and whether the keybinds list was.
-- `show(ui, rect, scale, unit, reading, focused, pointed) -> Option<Act>`: the head and the list. The head reads the
-  number of tasks and the uptime; the search, the sort guide, the actions of a process or an error take their place. The
-  glyphs over the two columns order by a click.
+- `show(ui, rect, scale, unit, keys, reading, focused, pointed) -> Option<Act>`: the card: its title with the number of
+  tasks and the uptime, the search box, the columns' names (a click on CPU or Memory orders by it; the one in use has an
+  arrow), the list with each process's load as a bar (full at a tenth of all processors), and the keys at its foot. While
+  `s` is pressed the names carry their keys; the actions of a process or an error take the names' place.
 - Enter, a click or the options key on a process opens its actions: `t` terminate, `x` kill (`ACTIONS`), or a click on
   one. No single key ends a process, and neither letter is one that moves or searches. Esc closes them, a move closes them
   and moves.

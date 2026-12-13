@@ -184,6 +184,11 @@ impl<T> Prompt<T> {
         (self.mode, self.typing, self.focus) = (Mode::Search, true, true);
     }
 
+    /// Stops typing in the search, which stays.
+    pub fn leave_field(&mut self) {
+        self.typing = false;
+    }
+
     /// Closes the search and shows everything again from the top.
     pub fn close_search(&mut self) {
         self.query.clear();
@@ -240,6 +245,47 @@ impl<T> Prompt<T> {
                 ui.add_space(4.0);
                 chosen.and_then(|n| sorts[n].0.chars().next())
             }
+        }
+    }
+
+    /// The search as a box that is always there, in `rect` with `hint` in it while empty: `controls`' field for a page
+    /// that draws its own box around it. A click in it opens the search.
+    pub fn search_box(
+        &mut self,
+        ui: &mut Ui,
+        salt: &str,
+        rect: egui::Rect,
+        font: egui::FontId,
+        hint: &str,
+        focused: bool,
+    ) {
+        let id = Id::unique(("search", salt));
+        let hint = egui::RichText::new(hint).font(font.clone()).color(ui.visuals().weak_text_color());
+        let edit = egui::TextEdit::singleline(&mut self.query)
+            .id(id)
+            .font(font)
+            .hint_text(hint)
+            .frame(egui::Frame::NONE)
+            .align(egui::Align2::LEFT_CENTER)
+            .desired_width(rect.width());
+        let shown = ui.put(rect, edit);
+        // Not after the search was closed again before its box was drawn.
+        if std::mem::take(&mut self.focus) && self.takes_text() {
+            shown.request_focus();
+        }
+        if shown.gained_focus() {
+            (self.mode, self.typing) = (Mode::Search, true);
+        }
+        if self.mode == Mode::Search {
+            self.follow(&shown, focused);
+        }
+        // The box is always there, so it lets go of the keyboard when nothing is being typed.
+        if !self.takes_text() && shown.has_focus() && !shown.gained_focus() {
+            shown.surrender_focus();
+        }
+        if shown.changed() {
+            self.selected = 0;
+            self.top = true;
         }
     }
 
