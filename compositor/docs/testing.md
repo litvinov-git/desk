@@ -164,3 +164,9 @@ on the empty workspace; `key:133` (a Super tap) hides the windows and gives it t
 "rio", `key:36` launches the first result (the windows come back as the new one appears). The hub's single-instance lock is
 per `WAYLAND_DISPLAY`, so it never meets the session's hub. When the nested compositor quits, `hub` exits with 3 and
 `hub-session` ends.
+
+Without a window on the user's screen: run it all in a headless sway (`WLR_BACKENDS=headless`,
+`WLR_LIBINPUT_NO_DEVICES=1`, a private `XDG_RUNTIME_DIR` and `HOME`, `env -i`), with a config that sets the output to
+1920x1080, makes every window fullscreen and `exec`s a script that starts the nested compositor. Run sway under
+`unshare --user --map-current-user --pid --fork --mount-proc --kill-child`: the hub then sees, and can end, only the
+test's own processes. Shift + `l` is `key:50+46`, `x` is `key:53`.
