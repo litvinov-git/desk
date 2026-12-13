@@ -8,7 +8,7 @@
 
 use crate::{
     glyph::Glyph,
-    hub::{self, At, Doing, Foot, Hint, Pen},
+    hub::{self, At, Doing, Hint, Pen},
     items,
     keys::Keymap,
     monitor,
@@ -198,9 +198,8 @@ impl Tasks {
         help: bool,
     ) -> Option<Act> {
         let pen = Pen::new(ui, scale);
-        pen.card(rect, focused);
         let beside = format!("{} tasks · up {}", reading.tasks, monitor::duration(reading.uptime));
-        pen.title(rect, "Processes", &beside);
+        pen.title(rect, "Processes", &beside, focused);
         let typed = focused && self.prompt.takes_text();
         let room = hub::search_frame(&pen, rect, typed, &keys.search.label());
         let font = pen.font(14.0, Weight::Regular);
@@ -251,23 +250,13 @@ impl Tasks {
 
     /// The keys that do something as the column is now.
     fn foot(&self, keys: &Keymap, focused: bool, help: bool) -> Vec<Hint<'static>> {
-        let [_, (_, left), _, (_, right)] = keys.focus();
         // The open actions of a process take its keys.
         if focused && !help && self.asking.is_some() {
-            let key = |letter: char| vec![letter.to_uppercase().to_string()];
-            let mut hints: Vec<Hint> =
-                vec![(key(ACTIONS[0].1), "Terminate"), (key(ACTIONS[1].1), "Kill"), (vec!["Esc".into()], "Cancel")];
-            hints.push((hub::caps(&left), "Apps"));
-            return hints;
+            let names = ACTIONS.iter().zip(["Terminate", "Kill"]);
+            return names.map(|(&(_, letter, _), name)| (letter.to_uppercase().to_string(), name)).collect();
         }
         let doing = Doing::of(&self.prompt, focused, help);
-        let of = Foot {
-            enter: "Actions",
-            here: (hub::caps(&right), "Processes"),
-            there: (hub::caps(&left), "Apps"),
-            sorts: &[(SORTS[0].1, "CPU"), (SORTS[1].1, "Memory")],
-        };
-        hub::foot(keys, doing, &of)
+        hub::foot(keys, doing, &[(SORTS[0].1, "CPU"), (SORTS[1].1, "Memory")])
     }
 
     /// The line over the list: the columns' names, which order by a click, with their keys while the order is asked for;
@@ -307,10 +296,7 @@ impl Tasks {
         let mut picked = None;
         if choosing {
             let key = INVERT.to_uppercase().to_string();
-            let width = pen.cap(pos2(left, y), &key);
-            let name = if self.reverse { "Inverted" } else { "Invert" };
-            let at = pos2(left + width + 6.0 * u, y);
-            pen.text(at, At::Left, name, 12.0, Weight::Regular, oled::DIM, rect.width());
+            pen.pill(pos2(left, y), &key, "Invert");
         } else {
             pen.text(pos2(left, y), At::Left, "Name", 12.0, Weight::Regular, oled::DIM, rect.width());
         }
@@ -319,14 +305,19 @@ impl Tasks {
             let on = order == self.order;
             let color = if on { oled::INK } else { oled::DIM };
             // The name ends where the figures under it do, so the one listed by has the way it goes before it.
-            let mut width = pen.text(end, At::Right, name, 12.0, Weight::Regular, color, rect.width());
+            let mut width = if choosing {
+                let key = letter.to_uppercase().to_string();
+                let text = pen.marked(&key, name, 12.0, Weight::Regular);
+                let size = text.size();
+                pen.painter.galley(end - vec2(size.x, size.y / 2.0), text, color);
+                size.x
+            } else {
+                pen.text(end, At::Right, name, 12.0, Weight::Regular, color, rect.width())
+            };
             if on {
                 let way = if self.reverse { Glyph::Up } else { Glyph::Down };
                 pen.glyph(way, end - vec2(width + 9.0 * u, 0.0), 11.0, color);
                 width += 14.0 * u;
-            }
-            if choosing {
-                pen.cap_to(end - vec2(width + 6.0 * u, 0.0), &letter.to_uppercase().to_string());
             }
             let area = Rect::from_min_max(end - vec2(70.0, 13.0) * u, end + vec2(4.0, 13.0) * u);
             let response = ui.interact(area, ui.scope_id().with(("order", letter)), Sense::click());
@@ -347,7 +338,7 @@ fn row(ui: &mut Ui, unit: f32, lit: bool, p: &Process) -> egui::Response {
     let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW * unit), Sense::click());
     let pen = Pen::new(ui, unit);
     if lit {
-        pen.plate(row, 10.0, oled::RAISE);
+        pen.plate(row, 8.0, oled::RAISE);
     }
     let y = row.center().y;
     let right = |inset: f32| pos2(row.right() - inset * unit, y);

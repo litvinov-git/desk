@@ -4,7 +4,7 @@
 
 - No mode (`Print`, the desktop entry): the overlay. Every monitor is captured first, then shown frozen on a
   wlr-layer-shell overlay (layer `overlay`, exclusive keyboard, anchored on all sides), dimmed except for what would be
-  taken, with a key guide bar (`deskkit::capture`).
+  taken (slightly all over while that is a whole screen), with a key guide (`deskkit::capture`).
 - `region`: the same overlay, starting with a region (as after `r`).
 - `screen`: the monitor with the focus (the compositor's IPC `monitors`, the first monitor without it). `--all` joins
   all monitors by their logical positions, at the finest scale among them.
@@ -15,8 +15,8 @@
 ## The overlay
 
 There are no modes to enter for the common pictures: what is lit is the whole screen, a window or a region, and the
-pointer or a key goes to it directly. It starts on the whole screen of the focused monitor. The key guide is at the top,
-in larger text, with a light passing through the text once as it opens (0.7 s; after that nothing is redrawn without
+pointer or a key goes to it directly. It starts on the whole screen of the focused monitor. The key guide is two pills at
+the bottom, Window and Region, in larger text, with a light passing through the text once as it opens (0.7 s; after that nothing is redrawn without
 input).
 
 | Key | Screen lit | Window lit | Region lit |
@@ -42,7 +42,7 @@ Key presses after `Print`:
 
 - Pointer: moving lights the window under it, or the monitor where there is none; a click takes what is lit under the
   pointer; dragging with the left button takes the region when the button comes up, or with Shift held then keeps it to
-  be adjusted; the right button is Esc; the guide's entries can be clicked, and over the guide the pointer lights
+  be adjusted; the right button is Esc; the guide's pills can be clicked, and over them the pointer lights
   nothing. A resting pointer lights nothing, so Enter takes the screen until the pointer moves.
 - The motions start from the focused window, and walk the windows of all monitors. Where no window lies that way they go
   to the monitor that way, so a monitor without windows can be chosen.
@@ -53,12 +53,12 @@ Key presses after `Print`:
   list comes from the compositor's `window-areas` (shown windows, no titles); a compositor without that command gives
   only the focused window, and without the socket there is no window choice.
 - Binds are matched by `deskkit::input`, so they work on any keyboard layout, with exact modifiers. Only the motions
-  repeat while held. The guide is the list of keys, so there is no `?`.
+  repeat while held. The guide shows only `w` and `r`; there is no `?`.
 - The motion keys come from `deskkit::keys::Keymap` (the defaults), `w`, `r` and `m` from `capture::Binds`; there is
   no config file.
 - Cancelling exits with status 1 and saves nothing.
-- Drawing is on the CPU (`deskkit::raster`): a bright and a dimmed copy of each monitor's picture, the lit rows copied
-  from the bright one, then egui's frame and guide on the lit monitor. Only monitors whose content changed are redrawn.
+- Drawing is on the CPU (`deskkit::raster`): a bright, a veiled and a dimmed copy of each monitor's picture, the lit
+  rows copied from the bright one (the veiled one for a whole screen) over the dimmed, then egui's frame and guide on the lit monitor. Only monitors whose content changed are redrawn.
   A whole buffer scale is rendered at the monitor's pixels; a fractional one at logical size.
 
 ## Output

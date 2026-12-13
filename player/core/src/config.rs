@@ -40,22 +40,22 @@ impl Keys {
     pub fn guide(&self) -> Vec<(String, &'static str)> {
         let motion = self.motion_label();
         [
-            (self.search.label(), "Search the albums or the songs"),
-            (self.sort.label(), "Sort the albums or the songs"),
-            (self.options.label(), "Options for the highlighted item (or the playing one)"),
-            (self.view.label(), "Switch the view (split / single)"),
-            (self.help.label(), "Show or close this list"),
-            (motion.clone(), "Move: up, left, down, right"),
-            (format!("Shift + {motion}"), "Focus the page that way"),
-            (self.next.label(), "Next song"),
-            (self.previous.label(), "Previous song"),
-            ("Left arrow".into(), "Back 5 seconds"),
-            ("Right arrow".into(), "Forward 5 seconds"),
-            ("Enter".into(), "Play the selected"),
-            ("Space".into(), "Play / pause"),
-            ("Esc".into(), "Close, then clear the highlight"),
-            ("Ctrl +".into(), "Zoom in"),
-            ("Ctrl -".into(), "Zoom out"),
+            (self.search.label(), "Find"),
+            (self.sort.label(), "Sort"),
+            (self.options.label(), "Options"),
+            (self.view.label(), "View"),
+            (self.help.label(), "Help"),
+            (motion.clone(), "Move"),
+            (format!("Shift + {motion}"), "Focus"),
+            (self.next.label(), "Next"),
+            (self.previous.label(), "Previous"),
+            ("Left arrow".into(), "Rewind"),
+            ("Right arrow".into(), "Forward"),
+            ("Enter".into(), "Play"),
+            ("Space".into(), "Pause"),
+            ("Esc".into(), "Close"),
+            ("Ctrl +".into(), "Enlarge"),
+            ("Ctrl -".into(), "Shrink"),
         ]
         .into()
     }

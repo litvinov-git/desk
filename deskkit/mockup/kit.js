@@ -1,9 +1,9 @@
 // The drafting kit: tokens panel, theme.toml import/export, layout spec, and the draft registry.
 const root = document.documentElement.style;
 const DEFAULTS = {
-  palette: { window:'#0a0a0b', panel:'#111113', surface:'#18181b', surface_hover:'#232327', surface_active:'#2d2d32',
-             outline:'#2a2a2f', text:'#e4e4e7', secondary:'#8b8b94', accent:'#e4e4e7', accent_hover:'#ffffff', on_accent:'#0a0a0b' },
-  radius: 0, metrics: { line_h:28, gap:20, row:2, title:1.2 }, body: 13,
+  palette: { window:'#000000', panel:'#000000', surface:'#1d1b1f', surface_hover:'#2a282d', surface_active:'#312f33',
+             outline:'#312f33', text:'#d6d5da', secondary:'#949297', accent:'#d6d5da', accent_hover:'#ffffff', on_accent:'#000000' },
+  radius: 8, metrics: { line_h:28, gap:20, row:2, title:1.2 }, body: 13,
 };
 const SLIDERS = { radius:[0,16,1], line_h:[16,48,1], gap:[4,48,1], row:[1,3.5,0.05], title:[1,2,0.05] };
 let S = structuredClone(DEFAULTS);

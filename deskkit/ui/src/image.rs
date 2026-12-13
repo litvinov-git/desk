@@ -1,6 +1,7 @@
 //! A picture for a tile or a cover: a texture the app made, anything egui can load (an icon from bytes or a file), or
 //! nothing yet. Apps pick what fits (album covers are textures, a launcher's icons may be sources).
 
+use crate::theme;
 use egui::{Color32, Image, ImageSource, Rect, Response, Sense, TextureHandle, Ui, Vec2, pos2};
 
 /// What to draw in the image's place.
@@ -32,12 +33,13 @@ impl<'a> From<Option<&'a TextureHandle>> for Picture<'a> {
 /// what `sense` asks for.
 pub fn show(ui: &mut Ui, picture: Picture, size: Vec2, sense: Sense) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, sense);
+    let radius = theme::rounder(ui.ctx(), 2.0);
     match picture {
         Picture::Texture(texture) => {
-            ui.put(rect, Image::new(texture).fit_to_exact_size(size));
+            ui.put(rect, Image::new(texture).fit_to_exact_size(size).corner_radius(radius));
         }
         Picture::Source(source) => {
-            ui.put(rect, Image::new(source).fit_to_exact_size(size));
+            ui.put(rect, Image::new(source).fit_to_exact_size(size).corner_radius(radius));
         }
         Picture::Icon(texture, side) => {
             if let Some(texture) = texture {
@@ -48,7 +50,7 @@ pub fn show(ui: &mut Ui, picture: Picture, size: Vec2, sense: Sense) -> Response
             }
         }
         Picture::Blank => {
-            ui.painter().rect_filled(rect, 0.0, ui.visuals().faint_bg_color);
+            ui.painter().rect_filled(rect, radius, ui.visuals().faint_bg_color);
         }
     }
     response

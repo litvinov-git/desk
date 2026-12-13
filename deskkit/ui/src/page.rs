@@ -1,8 +1,12 @@
 //! A page with a cover: the cover, a heading under it and the details beside or below, as Now playing and the options
 //! pane lay them out. They share it so the cover is the same size in both.
 
-use crate::image::{self, Picture};
+use crate::{
+    image::{self, Picture},
+    theme,
+};
 use egui::{Response, RichText, Sense, Ui, vec2};
+use fastframe_fonts::Weight;
 
 /// The size of all the text under the cover: the body size, as under the albums' covers, times `scale` (the page's
 /// text scale relative to the grid's).
@@ -23,7 +27,12 @@ pub fn heading(ui: &mut Ui, scale: f32, title: &str, subtitle: &str) {
     let (size, big) = (text_size(ui, scale), title_size(ui, scale));
     ui.add_space(size * 0.5);
     ui.vertical_centered(|ui| {
-        ui.add(egui::Label::new(RichText::new(title).size(big).strong()).truncate());
+        ui.add(
+            egui::Label::new(
+                RichText::new(title).size(big).strong().family(theme::weighted(ui.ctx(), Weight::SemiBold)),
+            )
+            .truncate(),
+        );
         if !subtitle.is_empty() {
             ui.add(egui::Label::new(RichText::new(subtitle).size(size).weak()).truncate());
         }

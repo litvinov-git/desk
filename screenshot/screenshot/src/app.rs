@@ -101,8 +101,9 @@ struct Screen {
     size: Option<(u32, u32)>,
     /// Buffer pixels to a logical one.
     scale: u32,
-    /// The monitor's picture at the buffer's size, bright and dimmed, as `Xrgb8888`.
+    /// The monitor's picture at the buffer's size, bright, slightly veiled and dimmed, as `Xrgb8888`.
     bright: Vec<u8>,
+    veiled: Vec<u8>,
     dim: Vec<u8>,
     pool: SlotPool,
     buffer: Option<Buffer>,
@@ -327,6 +328,7 @@ impl App {
                 // Whole factors only; a fractional one is left to the compositor to scale.
                 scale: if shot.scale().fract() == 0.0 { shot.scale().max(1.0) as u32 } else { 1 },
                 bright: Vec::new(),
+                veiled: Vec::new(),
                 dim: Vec::new(),
                 pool: SlotPool::new(1 << 20, &self.shm)?,
                 buffer: None,
@@ -378,7 +380,6 @@ impl App {
             return;
         }
         let guide_on = overlay.select.lit_monitor();
-        let many = overlay.screens.len() > 1;
         let mut clicked = None;
         for index in 0..overlay.screens.len() {
             let lit = overlay.select.lit(index);
@@ -396,11 +397,16 @@ impl App {
                 continue;
             };
             canvas[..screen.dim.len()].copy_from_slice(&screen.dim);
+            // All of a screen that would be taken stays slightly veiled, to show that the overlay is up.
+            let shown = match overlay.select.target() {
+                capture::Target::Screen => &screen.veiled,
+                capture::Target::Window | capture::Target::Region => &screen.bright,
+            };
             if let Some(r) = lit.and_then(|r| Rect::new(r.x * s, r.y * s, r.w * s, r.h * s).clipped(w, h)) {
                 for y in r.y..r.y + r.h {
                     let at = ((y * w + r.x) * 4) as usize;
                     let len = (r.w * 4) as usize;
-                    canvas[at..at + len].copy_from_slice(&screen.bright[at..at + len]);
+                    canvas[at..at + len].copy_from_slice(&shown[at..at + len]);
                 }
             }
 
@@ -408,16 +414,8 @@ impl App {
             let lit = lit.map(|r| {
                 egui::Rect::from_min_size(egui::pos2(r.x as f32, r.y as f32), egui::vec2(r.w as f32, r.h as f32))
             });
-            let entries = if guide {
-                let around = capture::Around {
-                    windows: overlay.select.has_windows(),
-                    monitors: many,
-                    stepped: overlay.select.stepped(),
-                };
-                capture::entries(&overlay.keys, &overlay.binds, overlay.select.target(), around)
-            } else {
-                Vec::new()
-            };
+            let entries =
+                if guide { capture::entries(&overlay.binds, overlay.select.has_windows()) } else { Vec::new() };
             let shown: Vec<_> = entries.iter().map(|(entry, _)| entry.clone()).collect();
             let viewport = egui::ViewportInfo { native_pixels_per_point: Some(s as f32), ..Default::default() };
             let input = egui::RawInput {
@@ -452,7 +450,7 @@ impl App {
             overlay.raster.draw(canvas, (w as usize, h as usize), output.pixels_per_point, &primitives);
             if let Some(drawn) = drawn {
                 overlay.bar = drawn.bar;
-                clicked = drawn.clicked.and_then(|i| entries[i].1);
+                clicked = drawn.clicked.map(|i| entries[i].1);
             }
 
             let surface = screen.layer.wl_surface();
@@ -598,7 +596,7 @@ impl LayerShellHandler for App {
         if width == 0 || height == 0 {
             return;
         }
-        let dim = capture::dim(&overlay.palette);
+        let (dim, veil) = (capture::dim(&overlay.palette), capture::veil(&overlay.palette));
         let Some(screen) = overlay.screens.iter_mut().find(|s| s.layer.wl_surface() == layer.wl_surface()) else {
             return;
         };
@@ -608,6 +606,8 @@ impl LayerShellHandler for App {
             for pixel in scaled.rgb.as_chunks::<3>().0 {
                 screen.bright.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 0xff]);
             }
+            screen.veiled = screen.bright.clone();
+            raster::shade(&mut screen.veiled, veil);
             screen.dim = screen.bright.clone();
             raster::shade(&mut screen.dim, dim);
             screen.size = Some((width, height));

@@ -211,17 +211,17 @@ impl Gallery {
             let k = &self.keys;
             let motion = k.motion_label();
             let rows = [
-                (k.search.label(), "Search the list or the grid"),
-                (k.sort.label(), "Sort it"),
-                (k.options.label(), "Theme tweak panel"),
-                (k.view.label(), "Switch the view (split / single)"),
-                (k.help.label(), "Show or close this list"),
-                (motion.clone(), "Move: up, left, down, right"),
-                (format!("Shift + {motion}"), "Focus the region that way"),
-                ("Enter".into(), "Pick the highlighted"),
-                ("Esc".into(), "Close, then clear the highlight"),
-                ("Ctrl +".into(), "Zoom in"),
-                ("Ctrl -".into(), "Zoom out"),
+                (k.search.label(), "Find"),
+                (k.sort.label(), "Sort"),
+                (k.options.label(), "Tweak"),
+                (k.view.label(), "View"),
+                (k.help.label(), "Help"),
+                (motion.clone(), "Move"),
+                (format!("Shift + {motion}"), "Focus"),
+                ("Enter".into(), "Pick"),
+                ("Esc".into(), "Close"),
+                ("Ctrl +".into(), "Enlarge"),
+                ("Ctrl -".into(), "Shrink"),
             ];
             let pairs: Vec<_> = rows.iter().map(|(a, b)| (a.clone(), b.to_string())).collect();
             list(ui, &pairs, egui::TextStyle::Body.resolve(ui.style()).size, true);

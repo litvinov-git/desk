@@ -7,8 +7,7 @@ password and decides when to unlock. Gallery specimens `lock screen`, `lock typi
 In the middle of the screen, on black:
 
 - the time, large, and the date;
-- the field: a lock, a dot for each character (18 at most) with a still caret, "Password" or "Checking…", and the mark of
-  Enter. Its border is lighter while typing and red after a failure;
+- the field: a lock, a dot for each character (18 at most) with a still caret, "Password" or "Checking…". Its border is lighter while typing and red after a failure;
 - under it the keyboard layout (cut with "…" when long) and "Caps Lock" at the left, the battery at the right ("plugged
   in" on a charger, red at 15 % or less without one). What is not known is left out;
 - under those the last error, wrapped.

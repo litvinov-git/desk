@@ -15,8 +15,8 @@ Sizes are in **points** (screen pixels = points x UI scale). "Body" is the theme
 3. **Nothing floats.** No pop-ups or dialogs. Search, sort, options and keybinds appear **in place**, inside a page.
 4. **Same thing, same look.** Elements that act alike share one layout and one piece of code (key guide, list row, text
    field, cover page). A new element reuses one of these before inventing another.
-5. **Flat and square.** Dark theme, no rounded corners, no boxes around inputs, no separator lines (neither between
-   sections nor between the two panels).
+5. **Flat and round.** Black and greys, slightly round corners, no boxes. Where a separator is needed (between the two
+   panels), a thin line; none between sections.
 6. **No filler text.** No headings over key guides, no "Keybinds" title, no search placeholder, no on/off hints.
 7. **The window is used.** Covers stretch to fill their row; no leftover strip at an edge; gaps that face each other match.
 8. **Instant.** What is already cached appears at once; nothing waits on the network; an idle app does not redraw.
@@ -31,19 +31,18 @@ Sizes are in **points** (screen pixels = points x UI scale). "Body" is the theme
 ### Colours
 | Role | Value |
 | --- | --- |
-| window background | `#0a0a0b` |
-| panel | `#111113` |
-| surface / hover / active | `#18181b` / `#232327` / `#2d2d32` |
-| outline | `#2a2a2f` |
-| text | `#e4e4e7` |
-| secondary (muted) text | `#8b8b94` |
-| accent / accent hover | `#e4e4e7` / `#ffffff` |
+| window and panel background | `#000000` |
+| surface (the playing row, plates) / hover (the highlight) | `#1d1b1f` / `#2a282d` |
+| outline (pills, caps) | `#312f33` |
+| text | `#d6d5da` |
+| secondary (muted) text | `#949297` |
+| accent / accent hover | `#d6d5da` / `#ffffff` |
 
-Dark only. Corner radius 0 everywhere.
+Dark only, the desktop's look (`deskkit/ui/docs/theme.md`). Corner radius 8 pt for rows and fields, 10 pt for covers; key pills and caps have 6 pt corners; playbar buttons are fully round.
 
 ### Fonts
 - The **desktop's own UI font**, with installed fallbacks for other scripts, using the desktop's hinting and anti-aliasing.
-- Durations and times are **monospace**, so they line up and do not jitter. Every time reads `3:07`, or `1:12:30` from an
+- Durations and times are in the interface font, right-aligned. Every time reads `3:07`, or `1:12:30` from an
   hour on, wherever it is shown.
 - Neighbouring elements use matching sizes; a mismatch of font sizes within one element is a bug.
 
@@ -81,8 +80,8 @@ page margin between its content and the playbar.
 - **Tall window, cover beside the songs** (the top panel is wider than it is tall): the panel is **no taller than its
   cover**, so the space under the cover equals the space above it. No empty band between cover and grid.
 - Tall and narrow window (cover above the songs): the panel keeps half the height.
-- The panels cannot be resized and have no line between them.
-- Side by side or with Now playing on top, the first row of albums lines up with the page margin like the cover does.
+- The panels cannot be resized. A **thin line** parts them, in the middle of the gap, ending a page margin short of the
+  window's edges and the playbar. The single view has none.
 
 ### Single view
 The focused page alone. Shift with a motion key switches the page.
@@ -108,11 +107,11 @@ Only the album grid (and the playbar is absent). The grid has the focus.
 ## 5. Album grid
 - Every album (a folder of the library) as a **square cover** with two lines under it.
 - Columns: as many as fit at 180 pt minimum; covers then **stretch to fill the row** exactly, with no gap at the right.
-- Under the cover: 6 pt of air, the **album name** (strong), the **artist · year** (muted; artist alone without a year).
+- Under the cover: 6 pt of air, the **album name** (strong, medium weight), the **artist · year** (muted; artist alone without a year).
   Both are one line, cut with "...". The two lines sit close together, clearly apart from the cover above and with enough
   air before the next row (the text block is 48 pt).
 - Only rows in view are laid out; scrolling follows the platform's wheel and touchpad feel.
-- **Highlighted cover**: a thin outline in the hover colour, drawn inside the cover. Shown only while the grid is focused,
+- **Highlighted cover**: a thin outline in the text colour, round with the cover, drawn inside it. Shown only while the grid is focused,
   has a highlight, and the sort list is closed.
 - Pointer cursor over a cover.
 - **Click or Enter** plays the album: the queue is **replaced** by its songs.
@@ -132,7 +131,7 @@ Cover, then album title and artist, then the **queue** (not a stored playlist).
 So in a small window the cover shrinks to keep about seven songs visible.
 
 ### Heading
-- Album title (bigger, strong) and artist (muted), **centred**, one line each, cut with "...".
+- Album title (bigger, strong, semibold) and artist (muted), **centred**, one line each, cut with "...".
 - Close to the cover (0.5x text size above), with clearly more air before the songs (1.15x).
 - No lines above or below it.
 
@@ -142,7 +141,7 @@ So in a small window the cover shrinks to keep about seven songs visible.
 full growth, at most up to 1.8x body).
 
 ### Song rows
-- One row per song, full width, height 2x its text size: **number** (muted), **title**, **duration** (muted, monospace,
+- One row per song, full width, height 2x its text size: **number** (muted), **title**, **duration** (muted,
   right-aligned). Titles are cut with "...".
 - Titles are slightly dimmed (80%), not full strength.
 - **Playing song**: its own background and a full-brightness title.
@@ -165,8 +164,9 @@ At the bottom of the whole window, in every view, whenever there is a current so
 - Click or drag to seek. The time follows the drag; the seek is sent on release.
 
 ### Buttons
-- Previous, play/pause, next: 28 x 28, plain shapes in text colour. **No box or white fill** around play.
-- Hover: hover background, brighter icon, pointer cursor, tooltip (Previous / Play / Pause / Next).
+- Previous, play/pause, next: 28 pt round buttons with plain shapes. Previous and next are on the surface colour;
+  **play/pause is filled** with the text colour, its icon in the background's.
+- Hover: a lighter button, pointer cursor, tooltip (Previous / Play / Pause / Next).
 - Play icon while paused or stopped, pause icon while playing.
 
 ### Song name
@@ -176,10 +176,10 @@ At the bottom of the whole window, in every view, whenever there is a current so
   focus** (in the single view: switches the page).
 
 ### Time
-`elapsed / total`, monospace, body size, muted, at the right edge. The name gets whatever room the time leaves.
+`elapsed / total`, body size, muted, at the right edge. The name gets whatever room the time leaves.
 
-## 8. Search (`f`)
-- A field **above the list of the focused page**; no top bar, no box, no placeholder, with the search icon of the
+## 8. Find (`f`)
+- A field **above the list of the focused page**, on a round plate; no top bar, no placeholder, with the search icon of the
   component, typed in the body size. It takes the keyboard at once.
 - **Fuzzy**; best match first and highlighted. The grid and the queue are **filtered**, not just jumped through.
   - Albums match "artist title year". Songs match "title artist album" and keep their queue numbers.
@@ -193,14 +193,17 @@ At the bottom of the whole window, in every view, whenever there is a current so
   keyboard back when it gets the focus again.
 
 ## 9. Key guide (shared by sort and options)
-- One centred line of names, **no keycaps**: the key is the name's **first letter, underlined**. **No heading.**
+- One centred line of **pills**, one a name, with **no keycaps**: the key is the name's **first letter, underlined**.
+  **No heading.**
 - A key that is not the first letter (a playlist's digit) is written before the name, underlined: `1 Road`.
-- Names are body size, the same as the search field and the text under the covers; names are capitalized. 20 pt between entries. Line height 28 pt.
-- In a **choice** (the sorts) the current one is **underlined as a whole**, at full brightness; the others are dimmed (muted)
-  with only the first letter underlined. The options' actions are not a choice: none is dimmed.
+- Names are one word, body size, the same as the search field and the text under the covers; capitalized. 20 pt between
+  entries. Line height 28 pt. The pill reaches 0.6 of the text size past its name on each side.
+- The key is bright, the rest of the name muted. In a **choice** (the sorts) the current one is a **filled pill**, its
+  name semibold in the background's colour. The options' actions are not a choice: none is filled.
 - Too narrow for one line: entries are **split evenly** over as few lines as fit, as a centred grid whose entries align in
   columns. Never "as many as fit, then the remainder".
 - Entries are clickable, with a pointer cursor. **A click does exactly what the key does.**
+- Keys one cannot guess are the only ones shown: never Esc, Enter, Space, the arrows or the motion keys.
 
 ## 10. Sort (`s`)
 - A key guide above the list, in the same place as the search field. The list takes **letters only** (no arrows, no
@@ -229,9 +232,9 @@ At the bottom of the whole window, in every view, whenever there is a current so
 ### Actions
 | Step | Shows | Keys |
 | --- | --- | --- |
-| menu | `A` Add to, `Q` Queue, `N` New | the letter; Esc or `;` closes |
-| add to | `1`..`9` with the playlists' names as they are, or "No playlists yet" | the digit; Esc or `;` goes back |
-| new | a centred text field, "New playlist name", no box | Enter creates (not when empty); Esc goes back |
+| menu | `A` Add, `Q` Queue, `N` New | the letter; Esc or `;` closes |
+| add | `1`..`9` with the playlists' names as they are, or "No playlists yet" | the digit; Esc or `;` goes back |
+| new | a centred text field on a plate, "New playlist name" | Enter creates (not when empty); Esc goes back |
 
 An action done closes the pane.
 
@@ -244,13 +247,13 @@ An action done closes the pane.
 
 ## 12. Keybinds (`?`)
 - A pane in Now playing's place, designed like the options list: rows in the same text size, **the action on the left, its
-  key at the right**, as muted text. No title, no cover.
+  key at the right**, on a cap. Actions are named in one word. No title, no cover.
 - Shows the configured keys. `?` or Esc closes; meanwhile only the playback keys act (Space, next, previous, seek).
 
 ## 13. Keys
 | Key | Does | Configurable |
 | --- | --- | --- |
-| `f` / `s` / `;` | search / sort / options | yes |
+| `f` / `s` / `;` | find / sort / options | yes |
 | `?` / `v` | keybinds / view | yes |
 | `i` `j` `k` `l` | motion: up, left, down, right | yes, as one list |
 | Shift + motion | focus the page that way | follows the motion keys |

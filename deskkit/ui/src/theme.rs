@@ -1,4 +1,4 @@
-//! The look every app of the desktop shares: a dark palette, square corners, the desktop's own fonts and the spacing
+//! The look every app of the desktop shares: black and greys, round corners, the desktop's own fonts and the spacing
 //! of the widgets. An app calls `install(ctx, &Theme::desk())` once, before the first frame; `file` loads a theme
 //! from a TOML file and reloads it when the file changes.
 
@@ -72,21 +72,21 @@ impl Default for Palette {
 }
 
 impl Palette {
-    /// The desktop's dark palette.
+    /// The desktop's palette: a black ground and greys, with no accent.
     pub fn desk() -> Self {
         let rgb = |hex: u32| Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
         Self {
-            window: rgb(0x0a0a0b),
-            panel: rgb(0x111113),
-            surface: rgb(0x18181b),
-            surface_hover: rgb(0x232327),
-            surface_active: rgb(0x2d2d32),
-            outline: rgb(0x2a2a2f),
-            text: rgb(0xe4e4e7),
-            secondary: rgb(0x8b8b94),
-            accent: rgb(0xe4e4e7),
+            window: rgb(0x000000),
+            panel: rgb(0x000000),
+            surface: rgb(0x1d1b1f),
+            surface_hover: rgb(0x2a282d),
+            surface_active: rgb(0x312f33),
+            outline: rgb(0x312f33),
+            text: rgb(0xd6d5da),
+            secondary: rgb(0x949297),
+            accent: rgb(0xd6d5da),
             accent_hover: rgb(0xffffff),
-            on_accent: rgb(0x0a0a0b),
+            on_accent: rgb(0x000000),
         }
     }
 
@@ -137,7 +137,7 @@ pub struct Theme {
     pub name: String,
     /// The colours.
     pub palette: Palette,
-    /// The corner radius of every control, in points (0 is square).
+    /// The corner radius of controls and rows, in points (0 is square). Covers are a little rounder.
     pub radius: f32,
     /// The spacing and type scale.
     pub metrics: Metrics,
@@ -150,10 +150,24 @@ impl Default for Theme {
 }
 
 impl Theme {
-    /// The desktop's look: the dark palette, square corners.
+    /// The desktop's look: the black palette, round corners.
     pub fn desk() -> Self {
-        Self { name: "desk".into(), palette: Palette::desk(), radius: 0.0, metrics: Metrics::default() }
+        Self { name: "desk".into(), palette: Palette::desk(), radius: RADIUS, metrics: Metrics::default() }
     }
+}
+
+/// The corner radius of the look as it comes.
+pub const RADIUS: f32 = 8.0;
+
+/// The corner radius of the theme installed on `ctx`.
+pub fn radius(ctx: &egui::Context) -> f32 {
+    ctx.data(|d| d.get_temp(egui::Id::unique("deskkit-radius"))).unwrap_or(RADIUS)
+}
+
+/// The radius of a picture (a cover), `more` than the rows', square where the theme is.
+pub fn rounder(ctx: &egui::Context, more: f32) -> f32 {
+    let radius = radius(ctx);
+    if radius > 0.0 { radius + more } else { 0.0 }
 }
 
 /// The metrics of the theme installed on `ctx` (the defaults before any is installed).
@@ -161,8 +175,8 @@ pub fn metrics(ctx: &egui::Context) -> Metrics {
     ctx.data(|d| d.get_temp(egui::Id::unique("deskkit-metrics"))).unwrap_or_default()
 }
 
-/// The hub's own colours, those of the OLED Firefox theme: a black ground and greys, with no accent. Not part of the
-/// theme file.
+/// The colours the hub and the lock draw with, those of the OLED Firefox theme: a black ground and greys, with no
+/// accent. The default palette is made of them; these are not part of the theme file.
 pub mod oled {
     use egui::Color32;
 
@@ -214,5 +228,12 @@ pub fn apply(ctx: &egui::Context, theme: &Theme) {
     shape.controls.text_sizes[Size::Medium] = egui::TextStyle::Body.resolve(&ctx.style_of(egui::Theme::Dark)).size;
     fastframe_ui::set_look(ctx, Look::new(&theme.name, shape).with_theme(ff_theme).egui_visuals(true));
     ctx.set_theme(egui::Theme::Dark);
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("deskkit-radius"), theme.radius));
+    // Rows are filled with these two, solid: the marked one and the highlighted one.
+    let (marked, lit) = (theme.palette.surface, theme.palette.surface_hover);
+    ctx.all_styles_mut(|style| {
+        style.visuals.widgets.active.bg_fill = marked;
+        style.visuals.widgets.hovered.bg_fill = lit;
+    });
     ctx.request_repaint();
 }

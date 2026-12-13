@@ -9,7 +9,7 @@ the focus (Esc leaves it, for `s` and the motion letters).
 - `event(event, keys) -> (Option<Act>, help)`: a key while the column has the focus. It is a list like any other
   (`routing::list_event`): moves, `f` search (name and pid, best match first), `s` sort (`c` cpu, `m` memory, `i` invert),
   Esc. Returns the action asked for, and whether the keybinds list was.
-- `show(ui, rect, scale, unit, keys, reading, focused, pointed, help) -> Option<Act>`: the card, boxed while it has the
+- `show(ui, rect, scale, unit, keys, reading, focused, pointed, help) -> Option<Act>`: the card, its title bright while it has the
   keys: its title with the number of
   tasks and the uptime, the search box, the columns' names (a click on CPU or Memory orders by it; the one in use has an
   arrow), the list with each process's load as a bar (full at a tenth of all processors), and the keys that work now at its foot. While

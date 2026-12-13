@@ -8,6 +8,8 @@ use fastframe_ui::Slider;
 
 /// The height of the row of controls.
 const ROW_H: f32 = 28.0;
+/// The space above and below the row: it keeps the round buttons clear of the progress line and its thumb.
+const GAP: i8 = 6;
 
 /// The playbar's own state.
 #[derive(Default)]
@@ -55,11 +57,11 @@ pub fn show(ui: &mut Ui, st: &mut State, data: &Data) -> Out {
     let total = data.total;
     let pos = st.drag.unwrap_or(data.elapsed);
 
-    // The progress line is the bar's top edge, across the whole width; the controls sit right below it.
+    // The progress line is the bar's top edge, across the whole width; the controls sit a gap below it.
     ui.spacing_mut().item_spacing.y = 0.0;
     out.seek = progress(ui, st, pos, total);
 
-    egui::Frame::NONE.inner_margin(egui::Margin { left: 8, right: 8, top: 0, bottom: 2 }).show(ui, |ui| {
+    egui::Frame::NONE.inner_margin(egui::Margin { left: 8, right: 8, top: GAP, bottom: GAP }).show(ui, |ui| {
         ui.horizontal(|ui| {
             out.prev = icon_button(ui, Icon::Prev).on_hover_text("Previous").clicked();
             let (icon, tip) = if data.playing { (Icon::Pause, "Pause") } else { (Icon::Play, "Play") };
@@ -70,7 +72,7 @@ pub fn show(ui: &mut Ui, st: &mut State, data: &Data) -> Out {
             // The time is measured first: the name gets all the room that is left, however long the time is.
             let time = format!("{} / {}", fmt_time(pos as f64), fmt_time(total as f64));
             // Both texts are body size, like the rest of the app's.
-            let font = FontId::monospace(TextStyle::Body.resolve(ui.style()).size);
+            let font = FontId::proportional(TextStyle::Body.resolve(ui.style()).size);
             let time_w = ui.painter().layout_no_wrap(time.clone(), font.clone(), Color32::WHITE).size().x;
             let name_w = (ui.available_width() - time_w - 2.0 * ui.spacing().item_spacing.x).max(0.0);
             out.name = name(ui, data.name, name_w);
@@ -132,16 +134,17 @@ enum Icon {
     Next,
 }
 
-/// Square icon button drawn with shapes, so it needs no icon font.
+/// A round icon button drawn with shapes, so it needs no icon font. Play and pause are filled: the one mostly meant.
 fn icon_button(ui: &mut Ui, icon: Icon) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ROW_H, ROW_H), Sense::click());
     let v = ui.visuals();
-    let fg = if resp.hovered() {
-        ui.painter().rect_filled(rect, 0.0, v.widgets.hovered.bg_fill);
-        v.strong_text_color()
-    } else {
-        v.text_color()
+    let (fill, fg) = match (matches!(icon, Icon::Play | Icon::Pause), resp.hovered()) {
+        (true, false) => (v.text_color(), v.panel_fill),
+        (true, true) => (v.strong_text_color(), v.panel_fill),
+        (false, false) => (v.widgets.active.bg_fill, v.text_color()),
+        (false, true) => (v.widgets.hovered.bg_fill, v.strong_text_color()),
     };
+    ui.painter().circle_filled(rect.center(), rect.height() / 2.0, fill);
     paint_icon(ui, rect, icon, fg);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

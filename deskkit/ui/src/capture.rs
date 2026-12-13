@@ -1,20 +1,22 @@
-//! The screenshot overlay's look: the frozen picture dimmed except what would be taken, a one point frame around that,
-//! and a bar with the key guide, at the top. Used by `desk-screenshot` (drawn on the CPU) and the gallery.
+//! The screenshot overlay's look: the frozen picture dimmed except what would be taken (slightly all over while that is
+//! the whole screen), a one point frame around it, and the key guide's pills at the bottom. Used by `desk-screenshot` (drawn on the CPU) and the gallery.
 
 use std::sync::Arc;
 
 use egui::{Color32, FontId, Painter, Rect, Shape, TextStyle, Ui, UiBuilder, layers::ShapeIdx, pos2, vec2};
 
 use crate::{
-    keys::{Bind, Keymap},
+    keys::Bind,
     theme::Palette,
     widgets::{self, Entry},
 };
 
 /// How much of the picture outside the selection is covered by the window colour, out of 255.
 const DIM: u8 = 153;
-/// The bar's room above and below the guide.
-const BAR_PAD: f32 = 10.0;
+/// How much the whole screen is covered while all of it would be taken: enough to see that the overlay is up.
+const VEIL: u8 = 56;
+/// The room between the guide and the edge of the screen.
+const EDGE: f32 = 24.0;
 /// The guide's text size, larger than the body's: it is read once, over a picture.
 const TEXT: f32 = 17.0;
 /// How long the light crossing the guide's text as it appears takes, in seconds.
@@ -67,57 +69,24 @@ impl Default for Binds {
     }
 }
 
-/// What there is around the lit target, for the guide.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Around {
-    /// There is a window to choose.
-    pub windows: bool,
-    /// There is more than one monitor.
-    pub monitors: bool,
-    /// Esc steps back rather than cancels.
-    pub stepped: bool,
-}
-
-/// The guide's entries for a target, each with what a click on it does (the motions and the drag do nothing on a click).
-pub fn entries(keys: &Keymap, binds: &Binds, target: Target, around: Around) -> Vec<(Entry, Option<Action>)> {
-    let entry = |key: &str, name: &str, action| (widgets::entry(key, name, false), action);
-    let motion = keys.motion_label();
-    let back = entry("Esc", if around.stepped { "back" } else { "cancel" }, Some(Action::Back));
-    let choose = (around.windows || around.monitors).then(|| entry(&motion, "choose", None));
-    let region = entry(&binds.region.label(), "region", Some(Action::Region));
-    let entries = match target {
-        Target::Screen => [
-            Some(entry("Enter", "screen", Some(Action::Take))),
-            around.windows.then(|| entry(&binds.window.label(), "window", Some(Action::Window))),
-            Some(region),
-            choose,
-            Some(entry("Shift + drag", "adjust", None)),
-            Some(back),
-        ],
-        Target::Window => [
-            Some(entry("Space", "take", Some(Action::Take))),
-            Some(entry(&binds.monitor.label(), "monitor", Some(Action::Monitor))),
-            Some(region),
-            choose,
-            Some(back),
-            None,
-        ],
-        Target::Region => [
-            Some(entry("Space", "take", Some(Action::Take))),
-            Some(entry(&motion, "move", None)),
-            Some(entry(&format!("Shift + {motion}"), "resize", None)),
-            Some(entry("Ctrl", "fine", None)),
-            Some(back),
-            None,
-        ],
-    };
-    entries.into_iter().flatten().collect()
+/// The guide's entries, each with what a click on it does: the two keys one cannot guess, to take a window (left out
+/// where there is none, `windows`) and to choose a region.
+pub fn entries(binds: &Binds, windows: bool) -> Vec<(Entry, Action)> {
+    let entry = |bind: &Bind, name: &str, action| (widgets::entry(&bind.label(), name, false), action);
+    let window = windows.then(|| entry(&binds.window, "window", Action::Window));
+    window.into_iter().chain([entry(&binds.region, "region", Action::Region)]).collect()
 }
 
 /// The colour laid over everything that would not be taken.
 pub fn dim(palette: &Palette) -> Color32 {
     let [r, g, b, _] = palette.window.to_array();
     Color32::from_rgba_unmultiplied(r, g, b, DIM)
+}
+
+/// The colour laid over a whole screen that would be taken.
+pub fn veil(palette: &Palette) -> Color32 {
+    let [r, g, b, _] = palette.window.to_array();
+    Color32::from_rgba_unmultiplied(r, g, b, VEIL)
 }
 
 /// Dims `screen` except `lit`. For a painter over the picture; on the CPU `raster::shade` does the same faster.
@@ -144,26 +113,26 @@ fn around(outer: Rect, inner: Rect) -> [Rect; 4] {
     ]
 }
 
-/// What `draw` showed: where the bar is, and the guide entry that was clicked.
+/// What `draw` showed: where the guide is, and its entry that was clicked.
 #[derive(Clone, Copy, Debug)]
 pub struct Drawn {
-    /// The guide's bar.
+    /// What the guide's pills cover.
     pub bar: Rect,
     /// The entry clicked.
     pub clicked: Option<usize>,
 }
 
-/// How the bar is shown.
+/// How the guide is shown.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Bar {
-    /// Move to the bottom if `lit` reaches under the bar at the top and not under one at the bottom: for a region being
-    /// adjusted, whose edges must be seen. Otherwise the bar stays at the top, however what is lit changes.
+    /// Move to the top if `lit` reaches under the guide at the bottom and not under one at the top: for a region being
+    /// adjusted, whose edges must be seen. Otherwise the guide stays at the bottom, however what is lit changes.
     pub avoid: bool,
     /// How far the light has crossed the guide's text, 0 to 1; `None` once it has.
     pub shimmer: Option<f32>,
 }
 
-/// The frame around `lit` (just outside it, or along the edge of the screen) and the guide's bar, at the top.
+/// The frame around `lit` (just outside it, or along the edge of the screen) and the guide, at the bottom.
 pub fn draw(ui: &mut Ui, screen: Rect, lit: Option<Rect>, entries: &[Entry], palette: &Palette, bar: Bar) -> Drawn {
     if let Some(lit) = lit {
         let outer = lit.expand(1.0).intersect(screen);
@@ -177,21 +146,19 @@ pub fn draw(ui: &mut Ui, screen: Rect, lit: Option<Rect>, entries: &[Entry], pal
     };
     let mut room = ui.new_child(UiBuilder::new().max_rect(inner));
     large(&mut room);
-    let height = widgets::guide_height(&room, entries) + 2.0 * BAR_PAD;
-    let top = screen.with_max_y(screen.top() + height);
-    let bottom = screen.with_min_y(screen.bottom() - height);
+    let height = widgets::guide_height(&room, entries);
+    let row = |y: f32| Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), height));
+    let (top, bottom) = (row(screen.top() + EDGE), row(screen.bottom() - EDGE - height));
     let covered = |at: Rect| lit.is_some_and(|lit| lit.intersects(at));
-    let at = if bar.avoid && covered(top) && !covered(bottom) { bottom } else { top };
-    ui.painter().rect_filled(at, 0.0, palette.panel);
-    let place = at.shrink2(vec2(f32::from(crate::layout::MARGIN), BAR_PAD));
-    let mut child = ui.new_child(UiBuilder::new().max_rect(place));
+    let at = if bar.avoid && covered(bottom) && !covered(top) { top } else { bottom };
+    let mut child = ui.new_child(UiBuilder::new().max_rect(at));
     large(&mut child);
     let first = child.painter().add(Shape::Noop);
-    let clicked = widgets::guide(&mut child, entries, false);
+    let (clicked, pills) = widgets::guide_bounds(&mut child, entries, false);
     if let Some(progress) = bar.shimmer {
         light(&child, first, progress, palette);
     }
-    Drawn { bar: at, clicked }
+    Drawn { bar: pills, clicked }
 }
 
 /// A light on its way through the text painted in `ui`'s layer since `first`, from left of it to right of it: the glyphs

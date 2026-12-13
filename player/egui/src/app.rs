@@ -215,6 +215,7 @@ impl App {
                 self.regions.clear();
                 self.regions.add(Focus::NowPlaying, deskkit::focus::area(pane_side.response.rect));
                 self.regions.add(Focus::Albums, deskkit::focus::area(rest.response.rect));
+                layout::separator(ui, pane_side.response.rect, rest.response.rect, self.sides);
                 self.focus_under_pointer(ui, env.pointed);
             }
             // Otherwise one thing fills the window: the pane,

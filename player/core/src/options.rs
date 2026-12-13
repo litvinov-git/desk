@@ -42,7 +42,7 @@ pub enum Stage {
 }
 
 /// The first step's entries: the key and what it does.
-pub const MENU: [(&str, &str); 3] = [("a", "add to"), ("q", "queue"), ("n", "new")];
+pub const MENU: [(&str, &str); 3] = [("a", "add"), ("q", "queue"), ("n", "new")];
 
 /// The album or song the options are for.
 #[derive(Clone)]

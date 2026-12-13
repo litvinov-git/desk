@@ -2,9 +2,9 @@
 @font-face { font-family:Inter; src:url(fonts/InterVariable.ttf); font-weight:100 900; }
 /* Tokens = deskkit/ui/src/theme.rs (Palette, radius, Metrics). Sizes are egui points at scale 1.0 (1pt = 1px). */
 :root {
-  --window:#0a0a0b; --panel:#111113; --surface:#18181b; --surface_hover:#232327; --surface_active:#2d2d32;
-  --outline:#2a2a2f; --text:#e4e4e7; --secondary:#8b8b94; --accent:#e4e4e7; --accent_hover:#ffffff; --on_accent:#0a0a0b;
-  --radius:0px; --line_h:28px; --gap:20px; --row:2; --title:1.2; --body:13px;
+  --window:#000000; --panel:#000000; --surface:#1d1b1f; --surface_hover:#2a282d; --surface_active:#312f33;
+  --outline:#312f33; --text:#d6d5da; --secondary:#949297; --accent:#d6d5da; --accent_hover:#ffffff; --on_accent:#000000;
+  --radius:8px; --line_h:28px; --gap:20px; --row:2; --title:1.2; --body:13px;
   --font:"Inter", system-ui, sans-serif; --mono:"Hack", ui-monospace, monospace;
 }
 * { box-sizing:border-box; margin:0; padding:0; border-radius:var(--radius); }
@@ -21,6 +21,7 @@ body.tool { display:flex; height:100vh; }
 .draft > h2 { font:600 11px var(--font); color:var(--secondary); text-transform:uppercase; margin-bottom:8px; }
 
 /* The gallery's window: black, then the window colour inset 8 with 8 of margin. Coordinates in a spec are the window's. */
+.win, .win > .page { border-radius:0; }
 .win { position:relative; background:#000; width:900px; height:420px; padding:8px; overflow:hidden; }
 .win > .page { background:var(--window); width:100%; height:100%; padding:8px; position:relative; overflow:hidden; }
 /* egui stacks widgets with item_spacing 8x3: children of a .page are 3px apart */
@@ -36,15 +37,16 @@ body.only { overflow:hidden; } body.only .win { width:100vw; height:100vh; }
 .fill-hover { background:color-mix(in srgb, var(--surface_hover) 88%, var(--window)); } /* measured: egui draws #232327 as #202024 */ .fill-active { background:var(--surface_active); }
 .cover { background:linear-gradient(135deg,#c9a09a,#98c49c); }  /* a stand-in picture: only its size matters */
 
-/* key guide: entries on centred lines, first letter of the name underlined */
+/* key guide: pills on centred lines, the key (the name's first letter) underlined; the pill takes no room of its own */
 .guide { display:flex; justify-content:center; gap:var(--gap); height:var(--line_h); align-items:center; }
-.guide .e { white-space:nowrap; padding-right:2px; }  /* egui adds 2 to each entry's width */
-.guide .e { white-space:nowrap; } .guide .dim { color:var(--secondary); } .guide .cur { text-decoration:underline; }
-.guide u { text-underline-offset:2px; }
+.guide .e { white-space:nowrap; color:var(--secondary); padding:0 8px; margin:0 -8px; line-height:21px; border:1px solid var(--outline); border-radius:6px; }
+.guide .e u { color:var(--text); text-underline-offset:2px; }
+.guide .e.cur { color:var(--window); background:var(--text); border-color:var(--text); font-weight:600; }
+.guide .e.cur u { color:var(--window); text-decoration:none; }
 
 /* a list row: lead column, text, trailing mono text; height = row x body */
 .row { height:calc(var(--row) * var(--body)); display:flex; align-items:center; padding:0 calc(var(--body) * 0.6); gap:0; }
 .row .lead { width:calc(var(--body) * 2); flex:none; color:var(--secondary); }
 .row .text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.row .trail { font-family:var(--mono); color:var(--secondary); text-align:right; flex:none; }
+.row .trail { color:var(--secondary); text-align:right; flex:none; }
 .pairs .row .lead { width:calc(var(--body) * 8); }

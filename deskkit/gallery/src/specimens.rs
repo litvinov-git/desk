@@ -305,8 +305,10 @@ fn now_playing(ui: &mut Ui, st: &mut State, cx: &Ctx) {
 /// The split view: Now playing in the side panel, the grid in the rest, as the player lays them out.
 fn split_layout(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     let (panel, frame) = layout::side_panel(ui.style(), ui.available_size(), layout::Sides::default(), false);
-    panel.frame(frame).show(ui, |ui| now_playing(ui, st, &Ctx { focused: false, ..*cx }));
-    egui::CentralPanel::default().frame(layout::grid(ui.style(), false)).show(ui, |ui| album_grid(ui, st, cx));
+    let side = panel.frame(frame).show(ui, |ui| now_playing(ui, st, &Ctx { focused: false, ..*cx }));
+    let frame = layout::grid(ui.style(), false);
+    let rest = egui::CentralPanel::default().frame(frame).show(ui, |ui| album_grid(ui, st, cx));
+    layout::separator(ui, side.response.rect, rest.response.rect, layout::Sides::default());
 }
 
 /// A detail pane: the picture, then `page::details` with `actions` between the heading and the list.
@@ -330,7 +332,7 @@ fn pane(ui: &mut Ui, st: &mut State, actions: impl FnOnce(&mut Ui)) {
 /// The options of an item as a key guide.
 fn options_pane(ui: &mut Ui, st: &mut State, _: &Ctx) {
     pane(ui, st, |ui| {
-        guide(ui, &[entry("a", "add to", false), entry("q", "queue", false), entry("n", "new", false)], false);
+        guide(ui, &[entry("a", "add", false), entry("q", "queue", false), entry("n", "new", false)], false);
     });
 }
 
@@ -397,8 +399,7 @@ fn key_guide(ui: &mut Ui, st: &mut State, _: &Ctx) {
     }
     ui.add_space(12.0);
     ui.weak("actions");
-    let mut entries =
-        vec![entry("a", "add to playlist", false), entry("q", "queue", false), entry("n", "new playlist", false)];
+    let mut entries = vec![entry("a", "add", false), entry("q", "queue", false), entry("n", "new", false)];
     entries.extend(
         ["Night drives", "Jazz", "Concentration"]
             .iter()
@@ -592,8 +593,7 @@ fn capture_window(ui: &mut Ui, _: &mut State, _: &Ctx) {
     ui.painter().rect_filled(area, 0.0, egui::Color32::from_rgb(0x40, 0x48, 0x58));
     let lit = egui::Rect::from_min_size(area.min + egui::vec2(20.0, 80.0), egui::vec2(420.0, 280.0)).intersect(area);
     capture::shade(ui.painter(), area, Some(lit), &palette);
-    let around = capture::Around { windows: true, monitors: true, stepped: true };
-    let entries = capture::entries(&Default::default(), &Default::default(), capture::Target::Window, around);
+    let entries = capture::entries(&Default::default(), true);
     let entries: Vec<_> = entries.into_iter().map(|(entry, _)| entry).collect();
     capture::draw(ui, area, Some(lit), &entries, &palette, capture::Bar { avoid: false, shimmer: None });
 }
@@ -798,6 +798,7 @@ fn hub_page(ui: &mut Ui, st: &mut State, cx: &Ctx) {
 fn hub_of(ui: &mut Ui, st: &mut State, cx: &Ctx, machine: impl FnOnce(&mut Ui, egui::Rect, f32)) {
     hub::look(ui);
     let columns = hub::columns(ui.available_rect_before_wrap());
+    hub::separators(ui, &columns);
     let unit = columns.scale * ui.ctx().zoom_factor();
     if let Some(rect) = columns.machine {
         machine(ui, rect, columns.scale);
@@ -811,7 +812,7 @@ fn hub_of(ui: &mut Ui, st: &mut State, cx: &Ctx, machine: impl FnOnce(&mut Ui, e
 
 fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx, rect: egui::Rect, scale: f32, unit: f32) {
     let choosing = st.apps.mode == Mode::Sort;
-    let mut chips = vec![('a', "A–Z", false), ('n', "Newest", false), ('u', "Most used", true)];
+    let mut chips = vec![('a', "A–Z", false), ('n', "New", false), ('u', "Used", true)];
     if choosing || st.apps_reverse {
         chips.push((INVERT, "Inverted", st.apps_reverse));
     }
@@ -863,19 +864,18 @@ fn capture_overlay(ui: &mut Ui, _: &mut State, _: &Ctx) {
     painter.rect_filled(at(460.0, 20.0, 380.0, 340.0), 0.0, egui::Color32::from_rgb(0x98, 0xc4, 0x9c));
     let lit = at(200.0, 90.0, 440.0, 200.0);
     capture::shade(&painter, area, Some(lit), &palette);
-    let around = capture::Around { windows: true, monitors: false, stepped: true };
-    let entries = capture::entries(&Default::default(), &Default::default(), capture::Target::Region, around);
+    let entries = capture::entries(&Default::default(), true);
     let entries: Vec<_> = entries.into_iter().map(|(entry, _)| entry).collect();
     capture::draw(ui, area, Some(lit), &entries, &palette, capture::Bar { avoid: true, shimmer: None });
 }
 
-/// The overlay as it opens: the whole screen lit, the light half way through the guide's text.
+/// The overlay as it opens: the whole screen slightly veiled, the light half way through the guide's text.
 fn capture_start(ui: &mut Ui, _: &mut State, _: &Ctx) {
     let palette = deskkit::theme::Palette::desk();
     let area = ui.max_rect();
     ui.painter().rect_filled(area, 0.0, egui::Color32::from_rgb(0x40, 0x48, 0x58));
-    let around = capture::Around { windows: true, monitors: false, stepped: false };
-    let entries = capture::entries(&Default::default(), &Default::default(), capture::Target::Screen, around);
+    ui.painter().rect_filled(area, 0.0, capture::veil(&palette));
+    let entries = capture::entries(&Default::default(), true);
     let entries: Vec<_> = entries.into_iter().map(|(entry, _)| entry).collect();
     capture::draw(ui, area, Some(area), &entries, &palette, capture::Bar { avoid: false, shimmer: Some(0.5) });
 }

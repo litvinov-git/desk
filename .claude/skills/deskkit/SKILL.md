@@ -76,6 +76,15 @@ keys for list behaviour. If it does, that belongs in deskkit.
 | Overlay over a frozen screen (dim, frame, key guide bar) | `capture::draw`, `capture::entries`, `raster::shade` |
 | Keys of a client that reads Wayland itself | `input::key_event` |
 
+## Keys and names
+- A key is mnemonic: as a rule **the first letter of the action's name** (`f` find, `s` sort, `t` terminate, `w`
+  window, `r` region). Another letter only where that one is taken (Kill is `x`: `k` moves).
+- An action or an object is named in **one word**, a verb or a noun ("Add", "Search", "Help"), not a phrase.
+- **No key guide for Esc, Enter, Space, the arrows or the motion keys** (`i j k l`, also with Shift): not on hint bars,
+  caps, rows or prompts. Guides are for the keys one cannot guess. The `?` list is the reference and has all of them.
+- **A key hint is a pill** with the action's name and its key underlined in it (`widgets::guide`, `pen::Pen::pill`); a
+  key that is not the first letter is written before the name. No separate cap beside a label.
+
 ## Keyboard model
 - Binds are `keys::Bind` in a `keys::Keymap`: search `f`, sort `s`, help `?`, view `v`, options `;`, motion `i j k l`
   (up, left, down, right). Never hard-code these letters: take the `Keymap`. An app with config embeds it with
@@ -103,16 +112,21 @@ keys for list behaviour. If it does, that belongs in deskkit.
 - The compositor uses the same directions (`Super` + `i j k l`, `compositor/compositor/src/config.rs`): do not take `Super`.
 
 ## Look
-- The hub and the lock have their own look, chosen by the user (`deskkit/ui/docs/hub.md`, `hub/docs/design.md`,
-  `lock/docs/design.md`): black, `theme::oled`, round corners; the hub with one box, around the list that has the keys,
-  the lock with no boxes around its parts and no key hints. The points below are for everything else.
-- Colours only from `theme::Palette` or `ui.visuals()`; sizes from `theme::Metrics` (`theme::metrics(ctx)`) and the body
-  text style. A new token goes into `theme.rs` and the mockup (`kit.js` `DEFAULTS`, `kit.css`).
-- Dark only, **square corners** (radius 0), flat: no shadows, gradients, rounded boxes, separator lines, or boxes around
-  inline inputs.
-- The desktop's UI font (set by `theme::install`); monospace for times, durations and counts. Body size 13, item
-  spacing 8x3. Matching sizes within an element.
-- Text: names strong, secondary info weak, list rows `widgets::soft`; long text cut with "…", one line.
+- One look for every app: black ground and greys with no accent (`theme::oled`, the default `Palette`), round corners,
+  chosen by the user (`hub/docs/design.md`). The hub and the lock draw it with `pen::Pen`; the rest with egui and the
+  theme.
+- Colours only from `theme::Palette`, `ui.visuals()` or, in the hub and lock, `theme::oled`; sizes from `theme::Metrics`
+  (`theme::metrics(ctx)`) and the body text style. A new token goes into `theme.rs` and the mockup (`kit.js` `DEFAULTS`,
+  `kit.css`).
+- **Corners**: `theme::radius(ctx)` (8) for controls and rows, a little more for covers (`theme::rounder`), 6 for key pills
+  and caps, fully round for the playbar's buttons.
+- **No boxes** around pages, lists or panels. Where two need parting, a thin line (`layout::separator`,
+  `hub::separators`); what has the keys is told by its highlight and, where it has a name, the name brighter. No shadows
+  or gradients. A text field sits on a plate.
+- The desktop's UI font (set by `theme::install`) for everything, times and counts too. Body size 13, item spacing 8x3.
+  Matching sizes within an element.
+- Text: names strong (medium weight under a picture, semibold as a heading), secondary info weak, list rows
+  `widgets::soft`; long text cut with "…", one line.
 - Page margin 15 pt (`layout.rs`); covers and tiles stretch to fill the row; facing gaps match.
 - No icon font: icons are shapes or images.
 - Every layout must hold in small, wide and tall windows and at fractional scales.
@@ -143,7 +157,8 @@ keys for list behaviour. If it does, that belongs in deskkit.
 - [ ] No widget, colour, size or list-key handling defined in an app that deskkit has or should have.
 - [ ] All keys from `Keymap`; work on a non-Latin layout; modifiers exact; nothing fires while typing.
 - [ ] Everything has a key and is clickable; Esc unwinds step by step; help lists new keys.
-- [ ] Square, palette colours, no boxes, lines, pop-ups or filler text; long and empty content handled.
+- [ ] Palette colours, round corners, no boxes, thin lines only where parts need separating, pop-ups or filler text; key hints as
+      pills, none for Esc, Enter, Space or the motions; long and empty content handled.
 - [ ] Nothing on an app's screen is drawn outside deskkit, and every component and state has a specimen (the two
       rules at the top).
 - [ ] Draft and specimen updated; shot looked at; compare run for a port.

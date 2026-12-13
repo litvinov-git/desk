@@ -8,7 +8,7 @@ use fastframe_fonts::Weight;
 use crate::{
     glyph::Glyph,
     password,
-    pen::{At, ENTER, Pen},
+    pen::{At, Pen},
     system::Battery,
     theme::{self, oled},
 };
@@ -85,8 +85,8 @@ fn password_field(pen: &Pen, rect: Rect, content: &Content) {
     } else {
         oled::LINE
     };
-    pen.plate(rect, 12.0, oled::RAISE);
-    pen.border(rect, 12.0, outline);
+    pen.plate(rect, 10.0, oled::RAISE);
+    pen.border(rect, 10.0, outline);
     padlock(pen, at(25.0));
     let caret = |x: f32| {
         let caret = Rect::from_min_size(pos2(rect.left() + x, y - 10.0), vec2(1.5, 20.0));
@@ -107,7 +107,6 @@ fn password_field(pen: &Pen, rect: Rect, content: &Content) {
         }
         caret(46.0 + dots as f32 * 18.0 + 3.0);
     }
-    pen.cap_to(pos2(rect.right() - 12.0, y), ENTER);
 }
 
 fn padlock(pen: &Pen, centre: Pos2) {

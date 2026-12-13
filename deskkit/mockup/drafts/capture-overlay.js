@@ -1,6 +1,6 @@
 {
 // The screenshot overlay while a region is chosen (deskkit/ui/src/capture.rs): the frozen picture (stand-in blocks)
-// dimmed to 0.4 outside the region, a 1px frame just outside it, and the guide's bar across the top, in 17px text.
+// dimmed to 0.4 outside the region, a 1px frame just outside it, and the guide's pills at the bottom, in 17px text.
 // Coordinates are the window's, as in a layout spec; the page starts 8 in and the specimen's area is 16..884 by 16..404.
 const box = (el, x, y, w, h, style) => `<div data-el="${el}" style="position:absolute;left:${x - 8}px;top:${y - 8}px;width:${w}px;height:${h}px;${style}"></div>`;
 const picture = [
@@ -17,8 +17,10 @@ const shade = [
 const e = (key, name) => key.toLowerCase() === name[0].toLowerCase()
   ? `<span class="e" data-el="entry"><u>${name[0]}</u>${name.slice(1)}</span>`
   : `<span class="e" data-el="entry"><u>${key}</u> ${name}</span>`;
-const bar = `<div data-el="bar" style="position:absolute;left:8px;top:${16 - 8}px;width:868px;height:48px;padding:10px 15px;background:var(--panel);font-size:17px">` +
-  `<div class="guide">${e('Space', 'Take')}${e('I J K L', 'Move')}${e('Shift + I J K L', 'Resize')}${e('Ctrl', 'Fine')}${e('Esc', 'Back')}</div></div>`;
+// The guide's pills at the bottom, each on the window's colour to be read over the picture.
+const bar = `<div data-el="bar" style="position:absolute;left:8px;width:868px;top:${404 - 24 - 28 - 8}px;font-size:17px">` +
+  `<style>[data-el=bar] .e { background:var(--window) }</style>` +
+  `<div class="guide">${e('W', 'Window')}${e('R', 'Region')}</div></div>`;
 draft({ id: 'capture-overlay', title: 'Screenshot overlay', html:
   picture + shade + box('frame', 215, 105, 442, 202, 'border:1px solid var(--text)') + bar });
 }

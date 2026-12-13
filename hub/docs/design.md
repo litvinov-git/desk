@@ -12,10 +12,10 @@ aside on purpose. The keys stayed.
 ## Decided, with the user
 
 - Three columns: the machine, the applications as a list, the processes. The middle one is the widest.
-- Monochrome, in the colours of the OLED Firefox theme: pure black, thin grey borders. The app icons keep their colours.
-- One box only (the user's choice, among drafts with other ways to part the columns): around the list that has the keys.
+- Monochrome, in the colours of the OLED Firefox theme: pure black, thin grey lines. The app icons keep their colours.
+- No boxes (the user's choice): a thin line parts the columns, and the title of the list that has the keys is brighter.
   Titles and spacing part the rest.
-- The keys at a list's foot are the ones that work now; the other list shows only the key that leads to it.
+- The keys at a list's foot are the ones that work now and that one cannot guess; the other list shows none.
 - The processors are the tray of slabs from the earlier design, not rings.
 - No CPU / memory switch over the processes: the columns' names order them.
 - Sliders for brightness, volume and microphone; search boxes; sort chips.
@@ -29,7 +29,7 @@ counts of processors, the keys list, a sort being picked, a process's actions an
 
 ## Where the build differs
 
-- Shift and Enter on the key caps are line drawings, not characters.
+- Key hints are pills with the key underlined in the name; none for Enter, Esc, the arrows or the motion keys.
 - With `s` pressed, the chips and the columns' names show their keys.
 
 ## Earlier designs

@@ -91,7 +91,8 @@ player/core    (no toolkit)                              player/egui    (the app
 - Prefer FastFrame components over hand-drawn egui when they fit (Button/ButtonGroup, Slider, Scrollable, VirtualList,
   Input, DescriptionList, Dialog). Hand-drawn on purpose: the prev/play/next icons (FastFrame has
   no skip icons), `Separator` was not used (1 pt, no thickness), queue rows (`List` has fixed typography and its own state).
-- Square corners, dark theme (`deskkit::theme`), system fonts, no rounded boxes around inputs (`input_styles::Inline`).
+- The desktop's look (`deskkit::theme`): black, round corners, system fonts, a plate behind inputs, no boxes; a thin
+  line between the two pages.
 - Update `<crate>/docs/<file>.md`, `UI.md` and this file when behaviour changes. `README.md` is the public face; keep its claims true (see below).
 
 ## Working with the user (important)

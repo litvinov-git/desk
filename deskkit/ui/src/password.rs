@@ -11,6 +11,7 @@ pub const SIZE: egui::Vec2 = vec2(400.0, 56.0);
 pub const ERROR: Color32 = Color32::from_rgb(0xe5, 0x64, 0x6e);
 
 const DOT: f32 = 10.0;
+const RADIUS: f32 = 10.0;
 /// As many as fit the field.
 const MAX_DOTS: usize = 18;
 
@@ -34,7 +35,7 @@ pub fn draw(painter: &Painter, rect: Rect, field: Field, palette: &Palette) {
     } else {
         palette.outline
     };
-    painter.rect(rect, 0.0, palette.surface, Stroke::new(1.0, outline), StrokeKind::Inside);
+    painter.rect(rect, RADIUS, palette.surface, Stroke::new(1.0, outline), StrokeKind::Inside);
     let placeholder = if field.checking { Some("Checking…") } else { (field.typed == 0).then_some("Password") };
     if let Some(placeholder) = placeholder {
         let font = FontId::proportional(18.0);
@@ -46,6 +47,6 @@ pub fn draw(painter: &Painter, rect: Rect, field: Field, palette: &Palette) {
     let left = rect.center().x - (dots - 1) as f32 * step / 2.0;
     for i in 0..dots {
         let center = pos2(left + i as f32 * step, rect.center().y);
-        painter.rect_filled(Rect::from_center_size(center, vec2(DOT, DOT)), 0.0, palette.text);
+        painter.circle_filled(center, DOT / 2.0, palette.text);
     }
 }

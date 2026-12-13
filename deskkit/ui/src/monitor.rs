@@ -186,7 +186,7 @@ fn processors(pen: &Pen, card: Rect, r: &Reading) {
     if let Some(mhz) = r.frequency {
         beside.push(format!("{:.2} GHz", mhz as f32 / 1000.0));
     }
-    pen.title(card, "System", &beside.join(" · "));
+    pen.title(card, "System", &beside.join(" · "), false);
     // The draft's figure is 338 wide for the 346 of its own units.
     cradle(&pen.painter, at(pen, card, 25.0, 30.0), 0.977 * pen.unit, &r.cores);
     let values =
@@ -241,7 +241,7 @@ fn network(pen: &Pen, card: Rect, shown: Shown<'_>) {
             beside.push(format!("{:.1} GHz", mhz as f32 / 1000.0));
         }
     }
-    pen.title(card, "Network", &beside.join(" · "));
+    pen.title(card, "Network", &beside.join(" · "), false);
     let mut top = 41.0;
     if let Some(wifi) = &shown.status.wifi {
         let joined = wifi.on && wifi.network.is_some();
@@ -361,7 +361,7 @@ fn disks(pen: &Pen, card: Rect, r: &Reading) {
         let (value, scale) = rate(bytes);
         format!("{value} {scale}")
     };
-    pen.title(card, "Storage", "");
+    pen.title(card, "Storage", "", false);
     let beside = from_right(pen, card, 21.0, 23.0);
     pen.traffic(beside, &moved(r.disk_read), &moved(r.disk_write), 12.0, oled::DIM);
     for (i, disk) in r.disks.iter().enumerate() {

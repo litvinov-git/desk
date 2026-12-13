@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use egui::{Align2, Color32, FontId, Galley, Painter, Rect, pos2, vec2};
+use egui::{Align2, Color32, FontId, Galley, Painter, Rect, pos2};
 
 use crate::{password, theme::Palette};
 
@@ -15,8 +15,8 @@ const TITLE: f32 = 28.0;
 const TEXT: f32 = 16.0;
 const ROW_GAP: f32 = 12.0;
 const SECTION_GAP: f32 = 28.0;
-/// Under the field: the line of the layout and Caps Lock, the error, and the hint.
-const UNDER: f32 = 104.0;
+/// Under the field: the line of the layout and Caps Lock, and the error.
+const UNDER: f32 = 72.0;
 
 /// Everything the prompt shows.
 #[derive(Clone, Default, PartialEq)]
@@ -80,6 +80,4 @@ pub fn draw(painter: &Painter, screen: Rect, content: &Content, palette: &Palett
     if let Some(message) = &content.message {
         label(pos2(center, below + 32.0), Align2::CENTER_TOP, TEXT, password::ERROR, message);
     }
-    let hint = vec2(0.0, 72.0);
-    label(pos2(center, below) + hint, Align2::CENTER_TOP, TEXT, palette.secondary, "Enter allows · Esc refuses");
 }

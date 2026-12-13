@@ -136,7 +136,7 @@ pub fn single_list_help(keys: &Keymap, sorts: &[(char, &str)]) -> Vec<(String, S
     let mut pairs = vec![
         pair(format!("{}, arrows", keys.motion_label()), "Move"),
         pair("Enter".into(), "Open"),
-        pair(keys.search.label(), "Search"),
+        pair(keys.search.label(), "Find"),
         pair(keys.sort.label(), "Sort"),
     ];
     let names = sorts.iter().copied().chain([(INVERT, "invert")]);
@@ -145,8 +145,8 @@ pub fn single_list_help(keys: &Keymap, sorts: &[(char, &str)]) -> Vec<(String, S
             (format!("{}, {}", keys.sort.label(), letter.to_uppercase()), format!("Sort: {name}"))
         }),
     );
-    pairs.push(pair("Esc".into(), "Leave the search, then close it"));
-    pairs.push(pair(keys.help.label(), "These keys"));
+    pairs.push(pair("Esc".into(), "Close"));
+    pairs.push(pair(keys.help.label(), "Help"));
     pairs
 }
 

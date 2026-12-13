@@ -53,7 +53,7 @@ enum Sort {
 
 /// The orders as (order, sort letter, name, what its chip says), in the order of the chips.
 const SORTS: [(Sort, char, &str, &str); 3] =
-    [(Sort::Name, 'a', "name", "A–Z"), (Sort::New, 'n', "new", "Newest"), (Sort::Used, 'u', "used", "Most used")];
+    [(Sort::Name, 'a', "name", "A–Z"), (Sort::New, 'n', "new", "New"), (Sort::Used, 'u', "used", "Used")];
 
 pub struct Hub {
     apps: Vec<App>,
@@ -183,6 +183,7 @@ impl Hub {
         }
         hub::look(ui);
         let columns = hub::columns(ui.max_rect());
+        hub::separators(ui, &columns);
         // The list follows the UI zoom, the cards do not.
         let unit = columns.scale * ui.ctx().zoom_factor();
         let mut regions = Regions::default();
@@ -298,7 +299,7 @@ impl Hub {
         let mut chips: Vec<hub::Chip> =
             SORTS.iter().map(|&(sort, letter, _, label)| (letter, label, sort == self.sort)).collect();
         if choosing || self.reverse {
-            chips.push((INVERT, "Inverted", self.reverse));
+            chips.push((INVERT, "Invert", self.reverse));
         }
         let has_keys = self.focus == Region::Apps;
         let typed = has_keys && self.prompt.takes_text();

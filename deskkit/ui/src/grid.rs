@@ -3,8 +3,12 @@
 //!
 //! `fit` and `cell` are the pieces; `items::grid` is the whole thing with the highlight, Enter and clicks.
 
-use crate::image::{self, Picture};
+use crate::{
+    image::{self, Picture},
+    theme,
+};
 use egui::{Align, Layout, Response, RichText, Sense, Ui, vec2};
+use fastframe_fonts::Weight;
 use fastframe_ui::VirtualList;
 
 /// Width left unused when sizing the tiles (see `fit`): the list measures its width again inside its scroll area, where
@@ -66,13 +70,16 @@ pub fn cell(ui: &mut Ui, fit: &Fit, highlighted: bool, picture: Picture, name: &
     let centred = matches!(picture, Picture::Icon(..));
     let resp = image::show(ui, picture, vec2(fit.side, fit.height), Sense::click());
     if highlighted {
-        ui.painter().rect_stroke(resp.rect, 0.0, ui.visuals().widgets.hovered.fg_stroke, egui::StrokeKind::Inside);
+        let radius = theme::rounder(ui.ctx(), 2.0);
+        ui.painter().rect_stroke(resp.rect, radius, ui.visuals().widgets.hovered.fg_stroke, egui::StrokeKind::Inside);
     }
     ui.add_space(6.0); // air between the picture and the name
     // An icon has no edges to line the text up with, so its name is centred under it.
     let align = if centred { Align::Center } else { Align::Min };
     ui.with_layout(Layout::top_down(align), |ui| {
-        ui.add(egui::Label::new(RichText::new(name).strong()).truncate());
+        ui.add(
+            egui::Label::new(RichText::new(name).strong().family(theme::weighted(ui.ctx(), Weight::Medium))).truncate(),
+        );
         if !sub.is_empty() {
             ui.add(egui::Label::new(RichText::new(sub).weak()).truncate());
         }

@@ -7,9 +7,6 @@ use egui::{Color32, Painter, Pos2, Shape, Stroke, pos2, vec2};
 pub enum Glyph {
     Search,
     Lock,
-    /// The keys, as they are written on caps.
-    Shift,
-    Enter,
     Wifi,
     Bluetooth,
     /// Filled to the charge, 0 to 100.
@@ -68,13 +65,6 @@ pub fn paint(painter: &Painter, glyph: Glyph, centre: Pos2, size: f32, color: Co
         line(&[(8.0, 12.5), (8.0, 15.0)]);
     };
     match glyph {
-        Glyph::Shift => {
-            closed(&[(8.0, 2.5), (13.5, 8.5), (10.5, 8.5), (10.5, 13.0), (5.5, 13.0), (5.5, 8.5), (2.5, 8.5)]);
-        }
-        Glyph::Enter => {
-            line(&[(13.0, 4.0), (13.0, 9.5), (3.5, 9.5)]);
-            line(&[(6.5, 6.5), (3.5, 9.5), (6.5, 12.5)]);
-        }
         Glyph::Lock => {
             rect(3.0, 7.0, 10.0, 7.0);
             arc(8.0, 5.0, 3.0, 180.0, 360.0);
