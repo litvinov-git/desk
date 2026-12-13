@@ -1,0 +1,170 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hub: list, scaled up</title>
+<!-- balanced.html with both panels drawn larger. The panel's sections are as they were; the room between them is less, so
+     that it can be larger in the same height. Fake data. -->
+<style>
+@font-face { font-family:Sans; src:url(../fonts/Figtree.ttf); font-weight:300 900; }
+html, body { margin:0; background:#000; }
+svg { display:block; width:100vw; height:auto; }
+text { font-family:Sans; font-size:14px; fill:#77777f; font-variant-numeric:tabular-nums; }
+.v { fill:#dcdce0; }
+.h { fill:#dcdce0; font-size:15px; font-weight:600; }
+</style>
+<svg id="s" viewBox="0 0 1920 1080"></svg>
+<script>
+const RULE = '#161619', FILL = '#a9a9b1', TRACK = '#1d1d21', EDGE = '#34343a', PLATE = '#1b1b1f';
+let out = '';
+const add = s => { out += s; };
+const line = (x1, y1, x2, y2, c = RULE) => add(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}"/>`);
+const rect = (x, y, w, h, fill) => add(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}"/>`);
+const text = (x, y, s, cls = '', extra = '') => add(`<text x="${x}" y="${y}" class="${cls}" ${extra}>${s}</text>`);
+const end = 'text-anchor="end"', mid = 'text-anchor="middle"';
+const poly = (pts, fill, stroke) => add(`<polygon points="${pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="${fill}" stroke="${stroke}" stroke-linejoin="round"/>`);
+const graph = (x, y, w, h, f) => {
+  const pts = Array.from({ length: 60 }, (_, i) => [x + i * w / 59, y + h - h * f(i)]);
+  add(`<polyline points="${pts.join(' ')}" fill="none" stroke="${FILL}" stroke-width="1.5"/>`);
+};
+const load = i => Math.max(.03, .14 + .1 * Math.sin(i / 3) + .08 * Math.sin(i / 1.3) + (i > 38 && i < 46 ? .45 : 0));
+const net = i => (i > 20 && i < 34 ? .8 : .06) + .1 * Math.abs(Math.sin(i));
+
+// ---- no rules: the sections are told apart by the room between them ----
+const X0 = 48, X1 = 560, X2 = 1872, Y0 = 32, Y1 = 1048;
+
+const L = X0 + 24, R = L + 440;
+const heading = (y, name, note = '') => { text(L, y, name, 'h'); text(R, y, note, '', end); };
+const GLYPH = {
+  wifi: 'M1.5 6a9.5 9.5 0 0 1 13 0M4 8.8a6 6 0 0 1 8 0M6.6 11.5a2.5 2.5 0 0 1 2.8 0', bt: 'M4.5 5l7 6-3.5 3V2l3.5 3-7 6',
+  bat: 'M1.5 5h11v6h-11zM14.5 7v2M3.5 7h6v2h-6z', vol: 'M2 6h3l3.5-3v10L5 10H2zM11 5.5a4 4 0 0 1 0 5',
+  micoff: 'M6 4a2 2 0 0 1 4 0v4a2 2 0 0 1-4 0zM3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V15M2 2l12 12',
+  sun: 'M8 5.2a2.8 2.8 0 1 0 0 5.6a2.8 2.8 0 1 0 0-5.6M8 1v1.8M8 13.2V15M1 8h1.8M13.2 8H15M3 3l1.3 1.3M11.7 11.7L13 13M3 13l1.3-1.3M11.7 4.3L13 3',
+  mem: 'M1.5 3h13v8.5h-13zM4 11.5v3M8 11.5v3M12 11.5v3M4.5 5.5v3.5M8 5.5v3.5M11.5 5.5v3.5', swap: 'M3 6h10l-3-3M13 10H3l3 3', disk: 'M2 3h12v10H2zM2 9.5h12M11 11.3h1',
+  headphones: 'M2.5 11V8a5.5 5.5 0 0 1 11 0v3M2.5 9.5h2.5v4H2.5zM11 9.5h2.5v4H11z',
+  mouse: 'M4.5 6a3.5 3.5 0 0 1 7 0v4a3.5 3.5 0 0 1-7 0zM8 2.5V7', keyboard: 'M1.5 4h13v8h-13zM4 6.5h1M7.5 6.5h1M11 6.5h1M5 9.5h6',
+  down: 'M8 2v11M4 9l4 4 4-4', up: 'M8 14V3M4 7l4-4 4 4', temp: 'M6.5 9V3.5a1.5 1.5 0 0 1 3 0V9a3 3 0 1 1-3 0z',
+  freq: 'M1 8h3l2-5 4 10 2-5h3', clock: 'M8 2a6 6 0 1 0 0 12a6 6 0 1 0 0-12M8 4.5V8l2.5 1.5',
+  cpu: 'M4 4h8v8H4zM6.5 1.5V4M9.5 1.5V4M6.5 12v2.5M9.5 12v2.5M1.5 6.5H4M1.5 9.5H4M12 6.5h2.5M12 9.5h2.5',
+};
+// A glyph centred on (x, y), `s` points square.
+const glyph = (name, x, y, s = 16, c = '#77777f') => add(`<path transform="translate(${x - s / 2} ${y - s / 2}) scale(${s / 16})" d="${GLYPH[name]}" fill="none" stroke="${c}" stroke-width="${22 / s}"/>`);
+
+// Both panels at one scale: the panel 440 units wide, the list 600. What is left of 1920 is shared in three.
+const K = 1.23, P = 440, W = 600, HIGH = 37, GAP = Math.round((1920 - (P + W) * K) / 3);
+add(`<g transform="translate(${GAP} ${HIGH}) scale(${K}) translate(${-L} -70)">`);
+// How far up each part has come.
+const up = d => add(`<g transform="translate(0 ${-d})">`), back = () => add('</g>');
+
+// ---- time, with the battery over the date ----
+text(L - 4, 143, '14:07', 'v', 'style="font-size:104px;font-weight:500;letter-spacing:-3px;fill:#fff"');
+glyph('bat', R - 72, 98, 18, '#dcdce0'); text(R, 103, '4 h 10 m', 'v', end);
+text(R, 141, 'Sat, 12 December', '', end + ' style="font-size:15px"');
+
+up(22);
+add('<g transform="translate(0 -370)">');
+// ---- processor and memory ----
+glyph('cpu', L + 8, 584, 18, '#dcdce0');
+glyph('temp', R - 122, 584); text(R - 108, 589, '54°'); glyph('freq', R - 70, 584); text(R, 589, '3.20 GHz', '', end);
+{
+  const C = Math.cos(Math.PI / 6), ox = 93, oy = 30, step = 34, long = 90;
+  const P = (x, y, z = 0) => [ox + (x - y) * C, oy + (x + y) / 2 - z];
+  const prism = (x, y, z, w, d, h, [top, left, right, edge]) => {
+    poly([P(x, y + d, z), P(x + w, y + d, z), P(x + w, y + d, z + h), P(x, y + d, z + h)], left, edge);
+    poly([P(x + w, y, z), P(x + w, y + d, z), P(x + w, y + d, z + h), P(x + w, y, z + h)], right, edge);
+    poly([P(x, y, z + h), P(x + w, y, z + h), P(x + w, y + d, z + h), P(x, y + d, z + h)], top, edge);
+  };
+  const empty = ['#000', '#000', '#000', EDGE], full = [FILL, '#696971', '#48484f', '#000'];
+  add(`<g transform="translate(${L} 586) scale(.92)">`);
+  prism(-10, -8, -12, 8 * step + 10, long + 16, 8, empty);
+  [34, 8, 61, 5, 12, 22, 3, 100].forEach((v, i) => {
+    const f = Math.max(.03, v / 100);
+    prism(i * step, 0, 0, 26, long, 22, empty);
+    prism(i * step, long * (1 - f), 0, 26, long * f, 22, full);
+  });
+  add('</g>');
+}
+[['cpu', '12%', 660], ['mem', '5.1 GB', 696]].forEach(([g, v, y]) => {
+  glyph(g, R - 82, y, 18, '#dcdce0');
+  text(R, y + 7, v, 'v', end + ' style="font-size:20px;font-weight:500"');
+});
+
+// ---- processes ----
+up(10);
+text(L, 851, '412 tasks'); glyph('clock', L + 92, 846); text(L + 106, 851, '3 d 4 h');
+glyph('cpu', R - 104, 846, 16, '#dcdce0'); glyph('mem', R - 20, 846);
+[['firefox', '8.2%', '1.4 GB'], ['rio', '3.1%', '212 MB'], ['compositor', '1.7%', '96 MB'], ['Isolated Web Co', '1.2%', '640 MB'], ['mpd', '0.6%', '38 MB']]
+  .forEach(([n, c, m], i) => { const y = 880 + i * 25; text(L, y, n, 'v'); text(R - 90, y, c, '', end); text(R, y, m, '', end); });
+back();
+add('</g>');
+back();
+
+up(54);
+
+add('<g transform="translate(0 466)">');
+// ---- connections: Wi-Fi and its traffic, then the Bluetooth devices ----
+const BX = L + 230;
+glyph('wifi', L + 8, 214, 18, '#dcdce0'); text(L + 30, 219, 'Homelab 5G', 'v'); text(L + 30, 237, '−52 dBm · 5.2 GHz', '', 'style="font-size:12px"');
+[['down', '2.4 MB/s', 270, net], ['up', '38 KB/s', 302, i => .1 + .5 * Math.abs(Math.sin(i / 5))]].forEach(([g, v, y, f]) => {
+  glyph(g, L + 8, y); text(L + 30, y + 5, v, 'v'); graph(L + 112, y - 9, 86, 18, f);
+});
+glyph('bt', BX + 9, 214, 18, '#dcdce0');
+[['headphones', 'WH-1000XM4', '80%', .8], ['mouse', 'MX Master 3', '55%', .55], ['keyboard', 'K380 Keyboard', '', null]].forEach(([g, n, v, f], i) => {
+  const y = 246 + i * 28;
+  glyph(g, BX + 9, y, 18); text(BX + 31, y + 5, n, 'v');
+  if (f === null) return;
+  text(R - 32, y + 5, v, '', end);
+  rect(R - 24, y - 4, 24, 8, TRACK); rect(R - 24, y - 4, 24 * f, 8, FILL);
+});
+
+add('</g>'); back(); up(76); add('<g transform="translate(0 466)">');
+// ---- screen and sound ----
+[[0, 'sun', .6, '60%'], [1, 'vol', .74, '74%'], [2, 'micoff', 0, 'off']].forEach(([i, g, f, v]) => {
+  const x = L + 9 + i * 154, y = 378;
+  glyph(g, x, y, 18, '#dcdce0');
+  rect(x + 20, y - 4, 56, 8, TRACK); if (f) rect(x + 20, y - 4, 56 * f, 8, FILL);
+  text(x + 122, y + 5, v, 'v', end);
+});
+
+add('</g>'); back(); up(98); add('<g transform="translate(0 466)">');
+// ---- disks ----
+glyph('disk', L + 8, 450, 18, '#dcdce0'); text(L + 30, 455, '↓ 1.2 MB/s   ↑ 84 KB/s', '', 'style="white-space:pre"');
+[['/', '290 / 476 GB', .61], ['/home', '750 / 916 GB', .82]].forEach(([n, v, f], i) => {
+  const y = 486 + i * 28;
+  text(L + 30, y + 5, n, 'v'); text(R - 102, y + 5, v, '', end);
+  rect(R - 90, y - 4, 90, 8, TRACK); rect(R - 90, y - 4, 90 * f, 8, FILL);
+});
+add('</g>');
+back();
+
+// ---- between the sections: a faint rule that fades out towards both ends ----
+add('<linearGradient id="fade"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".3"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>');
+for (const y of [171, 597, 740, 793]) rect(L, y, R - L, 1, 'url(#fade)');
+
+add('</g>');
+
+// ---- the list, in its own units from its top left corner ----
+const ROWS = 14, TOP = 46, PITCH = (1006 / K - TOP) / ROWS;
+add(`<g transform="translate(${GAP + P * K + GAP} ${HIGH}) scale(${K})">`);
+add('<g fill="none" stroke="#77777f" stroke-width="1.5"><circle cx="34" cy="13" r="5.5"/><path d="M38 17l4.5 4.5"/></g>');
+rect(58, 4, 1, 18, '#dcdce0');
+rect(0, 33, W, 1, '#dcdce0');
+
+const APPS = [["Bluetooth Manager", "Blueman Bluetooth Manager", "/usr/share/icons/hicolor/scalable/apps/blueman.svg"], ["btop++", "Resource monitor that shows usage and stats for processor, memory, disks, network and processes", "/usr/share/icons/hicolor/scalable/apps/btop.svg"], ["CMake", "Cross-platform buildsystem", "/usr/share/icons/hicolor/128x128/apps/CMakeSetup.png"], ["Discord", "All-in-one voice and text chat for gamers that's free, secure, and works on both your desktop and phone.", "/usr/share/icons/hicolor/256x256/apps/discord.png"], ["Emacs", "Edit text", "/usr/share/icons/hicolor/scalable/apps/emacs.svg"], ["Files", "Access and organize files", "/usr/share/icons/hicolor/scalable/apps/org.gnome.Nautilus.svg"], ["Firefox", "Fast and private browser", "/usr/share/icons/hicolor/scalable/apps/firefox.svg"], ["Ghostty", "A terminal emulator", "/usr/share/icons/hicolor/256x256/apps/com.mitchellh.ghostty.png"], ["GNU Image Manipulation Program", "Create images and edit photographs", "/usr/share/icons/hicolor/scalable/apps/gimp.svg"], ["Google Chrome", "Access the Internet", "/usr/share/icons/hicolor/256x256/apps/google-chrome.png"], ["Helix", "Edit text files", "/usr/share/icons/hicolor/256x256/apps/helix.png"], ["Htop", "Show System Processes", "/usr/share/icons/hicolor/scalable/apps/htop.svg"], ["Kdenlive", "Nonlinear video editor by KDE", "/usr/share/icons/hicolor/scalable/apps/kdenlive.svg"], ["LibreOffice Calc", "Perform calculations, analyze information and manage lists in spreadsheets.", "/usr/share/icons/hicolor/scalable/apps/libreoffice-calc.svg"], ["LibreOffice Writer", "Create and edit text and graphics in letters, reports, documents and Web pages.", "/usr/share/icons/hicolor/scalable/apps/libreoffice-writer.svg"], ["mpv Media Player", "Play movies and songs", "/usr/share/icons/hicolor/scalable/apps/mpv.svg"], ["Neovim", "Edit text files", "/usr/share/icons/hicolor/128x128/apps/nvim.png"]];
+APPS.slice(0, ROWS).forEach(([name, about, icon], i) => {
+  const y = TOP + i * PITCH;
+  if (i === 0) {
+    rect(0, y, W, PITCH, PLATE);
+    text(W - 20, y + PITCH / 2 + 6, '↵', '', end + ' style="font-size:16px"');
+  }
+  if (icon) add(`<image href="file://${icon}" x="18" y="${y + (PITCH - 36) / 2}" width="36" height="36"/>`);
+  else text(36, y + PITCH / 2 + 9, name[0], '', mid + ' style="font-size:26px"');
+  text(74, y + PITCH / 2 - 2, name, 'v', 'style="font-size:15px"');
+  text(74, y + PITCH / 2 + 16, about, 'about', 'style="font-size:12px"');
+});
+add('</g>');
+document.getElementById('s').innerHTML = out;
+// One line each, cut with "…" short of the row's end.
+document.fonts.ready.then(() => document.querySelectorAll('.about').forEach(el => {
+  const full = el.textContent;
+  for (let n = full.length; el.getComputedTextLength() > W - 120; n--) el.textContent = full.slice(0, n).trimEnd() + '…';
+}));
+</script>
