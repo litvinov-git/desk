@@ -26,6 +26,8 @@ pub struct Config {
     pub tools: &'static [Tool],
     /// A second launch of a workspace app is suppressed for this long.
     pub launch_cooldown: Duration,
+    /// How long keys are held for a program started by `Action::Open`, and then forgotten.
+    pub typeahead_timeout: Duration,
     pub border: Border,
     /// 0xRRGGBBAA, like all colors.
     pub background: u32,
@@ -95,6 +97,9 @@ pub struct Mods {
 #[derive(Debug, Clone, Copy)]
 pub enum Action {
     Spawn(&'static str),
+    /// `Spawn`, for a program that takes the keyboard: what is typed until it has it is held for it. It says which it
+    /// is by activating its surface with the `XDG_ACTIVATION_TOKEN` it is started with.
+    Open(&'static str),
     Close,
     ToggleMonocle,
     /// Locks the screen.

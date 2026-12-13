@@ -111,7 +111,7 @@ copy, without drawing it again.
 | Super+G                   | system menu                           |
 | Super+Escape              | dismiss notifications                 |
 | Super+Ctrl+Escape         | lock the screen (`desk-lock`)         |
-| Print | screenshot overlay: choose screen, window or region (`desk-screenshot`) |
+| Print | screenshot overlay: choose screen, window or region (`desk-screenshot`); keys typed before it is up go to it |
 | Shift+Print, Ctrl+Print | screenshot of the screen, of the focused window |
 | Super+Ctrl+Q              | color picker                          |
 | Super+Ctrl+Left, Right    | rotate monitor                        |

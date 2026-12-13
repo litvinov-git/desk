@@ -57,6 +57,7 @@ use wayland_protocols::ext::{
         ext_image_copy_capture_session_v1::{self, ExtImageCopyCaptureSessionV1},
     },
 };
+use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1;
 
 use crate::{
     image::{Image, Rect},
@@ -167,6 +168,7 @@ pub struct App {
     compositor_state: CompositorState,
     shm: Shm,
     layer_shell: Option<LayerShell>,
+    activation: Option<XdgActivationV1>,
     copy_manager: ExtImageCopyCaptureManagerV1,
     source_manager: ExtOutputImageCaptureSourceManagerV1,
     caps: Vec<Cap>,
@@ -194,6 +196,7 @@ impl App {
             compositor_state: CompositorState::bind(globals, qh)?,
             shm: Shm::bind(globals, qh)?,
             layer_shell: LayerShell::bind(globals, qh).ok(),
+            activation: globals.bind(qh, 1..=1, ()).ok(),
             copy_manager,
             source_manager,
             caps: Vec::new(),
@@ -338,6 +341,13 @@ impl App {
                 picture: shot.image.clone(),
                 drawn: None,
             });
+        }
+        // A compositor that started us with a token holds what is typed until the overlay has the keyboard, for whoever
+        // shows it the token. So `w` right after the screenshot key is not lost.
+        if let (Some(activation), Some(screen), Ok(token)) =
+            (&self.activation, screens.first(), std::env::var("XDG_ACTIVATION_TOKEN"))
+        {
+            activation.activate(token, screen.layer.wl_surface());
         }
         self.overlay = Some(Overlay {
             screens,
@@ -798,4 +808,5 @@ delegate_registry!(App);
 delegate_noop!(App: ExtImageCopyCaptureManagerV1);
 delegate_noop!(App: ExtOutputImageCaptureSourceManagerV1);
 delegate_noop!(App: ExtImageCaptureSourceV1);
+delegate_noop!(App: XdgActivationV1);
 delegate_noop!(App: ignore wl_buffer::WlBuffer);

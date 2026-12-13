@@ -18,6 +18,14 @@ keyboard and pointer focus), then draws if `needs_redraw` was set.
 - `render/mod.rs` `State::elements` is the single description of what a monitor
   shows. The backends and screen capture all use it.
 
+## Type-ahead (`input/typeahead.rs`)
+
+A bind with `Action::Open` starts a program that takes the keyboard, with an `XDG_ACTIVATION_TOKEN`. Key events are
+queued untouched, before xkb sees them, so typing them later is the same as typing them then; the releases of keys that
+were down already pass. They are typed once the client that activated a surface with the token has the keyboard, and
+forgotten after `Config::typeahead_timeout`, on a lock or password prompt and when the session is switched away. Binds
+(VT keys included) pressed meanwhile wait too. Keys injected over the IPC are not held.
+
 ## Things that have bitten
 
 - A new toplevel is configured with its future tile on its first commit (`configure_new`) but enters the layout only

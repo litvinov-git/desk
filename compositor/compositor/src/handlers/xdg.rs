@@ -226,6 +226,7 @@ impl XdgActivationHandler for State {
         data: XdgActivationTokenData,
         surface: WlSurface,
     ) {
+        self.claim_held_keys(&token, &surface);
         if data.timestamp.elapsed().as_secs() < ACTIVATION_TIMEOUT_SECS
             && !self.lock.is_locked()
             && let Some(window) = self.window_of(&surface)

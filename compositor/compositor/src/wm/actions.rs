@@ -13,6 +13,7 @@ impl State {
     pub fn run(&mut self, action: Action) {
         match action {
             Action::Spawn(command) => self.spawn(command),
+            Action::Open(command) => self.open(command),
             Action::Close => {
                 if let Some(toplevel) = self.focused_window().as_ref().and_then(|w| w.toplevel()) {
                     toplevel.send_close();

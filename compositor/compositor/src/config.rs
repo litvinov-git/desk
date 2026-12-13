@@ -94,7 +94,7 @@ pub const CONFIG: Config = Config {
         // The lock screen is `lock/`; the screenshot tool is `screenshot/`. Its overlay (screen, window or region,
         // picked there), and straight to the whole screen or the active window.
         bind(SUPER_CTRL, key::KEY_Escape, Lock),
-        bind(NONE, key::KEY_Print, Spawn("desk-screenshot")),
+        bind(NONE, key::KEY_Print, Open("desk-screenshot")),
         bind(SHIFT, key::KEY_Print, Spawn("desk-screenshot screen")),
         bind(CTRL, key::KEY_Print, Spawn("desk-screenshot window")),
         bind(SUPER_CTRL, key::KEY_Right, Custom(rotate_clockwise)),
@@ -121,6 +121,7 @@ pub const CONFIG: Config = Config {
     autostart: &[HUB],
     tools: &[],
     launch_cooldown: Duration::from_secs(5),
+    typeahead_timeout: Duration::from_secs(1),
     border: Border {
         width: 2,
         focused: 0xffeecd88,

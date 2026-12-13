@@ -186,5 +186,6 @@ impl State {
         self.popups.cleanup();
         self.refresh_focus();
         self.refresh_pointer();
+        self.type_held_keys();
     }
 }

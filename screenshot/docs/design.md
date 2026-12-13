@@ -32,6 +32,10 @@ input).
 
 Key presses after `Print`:
 
+The keys can follow `Print` at once: the compositor starts the tool with an xdg-activation token and holds what is typed
+until the overlay, which the tool activates with that token, has the keyboard (`Action::Open`, for one second at most).
+Under a compositor that does not do this, keys pressed before the overlay is up go to the window that has the keyboard.
+
 | Picture | Keys |
 |---|---|
 | the screen | Enter |

@@ -5,6 +5,7 @@ mod gestures;
 mod hit;
 mod keyboard;
 mod pointer;
+mod typeahead;
 
 use std::collections::HashSet;
 
@@ -36,6 +37,8 @@ pub struct InputState {
     repeat: Option<(Keycode, RegistrationToken)>,
     /// The Super key that is down, while nothing else has happened since.
     super_tap: Option<Keycode>,
+    /// Keys held for a program that was just opened.
+    hold: Option<typeahead::Hold>,
     /// Split resize with Super + right button: window and last position.
     pub drag: Option<(Window, Point<f64, Logical>)>,
     /// Mouse buttons the user is holding down.
@@ -65,6 +68,7 @@ impl InputState {
             swallowed: HashSet::new(),
             repeat: None,
             super_tap: None,
+            hold: None,
             drag: None,
             buttons: HashSet::new(),
             cursor_hint: None,

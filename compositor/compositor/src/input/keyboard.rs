@@ -27,6 +27,10 @@ enum Key {
 
 impl State {
     pub fn on_key(&mut self, code: Keycode, key_state: KeyState, time: InputTime) {
+        // Before anything sees it: typed later, it is as if it were pressed then.
+        if self.hold_key(code, key_state, time) {
+            return;
+        }
         let keyboard = self.keyboard.clone();
         let pressed = key_state == KeyState::Pressed;
         if pressed {
@@ -177,6 +181,7 @@ impl State {
     /// Releases everything held, for when the releases will not reach us (the
     /// session is switched away).
     pub fn release_all_keys(&mut self) {
+        self.drop_held_keys();
         let keyboard = self.keyboard.clone();
         for code in keyboard.pressed_keys() {
             keyboard.input::<(), _>(
@@ -196,6 +201,7 @@ impl State {
 
     /// Ends whatever was going on, so none of it carries on behind a lock.
     pub fn release_for_lock(&mut self) {
+        self.drop_held_keys();
         self.cancel_drag("the session is locking or a prompt is opening");
         self.stop_repeat();
         self.input.super_tap = None;
