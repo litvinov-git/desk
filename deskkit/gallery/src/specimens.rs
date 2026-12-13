@@ -575,7 +575,7 @@ fn notes(ui: &mut Ui, _: &mut State, _: &Ctx) {
 /// The hub with `?`: the keybinds in the side's place, as the player's.
 fn hub_keys(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     let panel = |ui: &mut Ui| {
-        hub::keys(ui, &Default::default(), &[('a', "name"), ('n', "new"), ('r', "random")]);
+        hub::keys(ui, &Default::default(), &[('a', "name"), ('n', "new"), ('u', "used")]);
     };
     hub_of(ui, st, cx, panel);
 }
@@ -807,7 +807,7 @@ fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx, rect: egui::Rect, scale: f32,
     let entries = [
         entry("a", "name", true),
         entry("n", "new", false),
-        entry("r", "random", false),
+        entry("u", "used", false),
         entry("i", "invert", st.apps_reverse),
     ];
     let prompt = &mut st.apps;

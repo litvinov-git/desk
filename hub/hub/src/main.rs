@@ -8,6 +8,7 @@ mod icons;
 mod input;
 mod status;
 mod ui;
+mod usage;
 mod wl;
 mod zoom;
 

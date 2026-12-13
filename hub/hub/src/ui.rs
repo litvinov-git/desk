@@ -5,8 +5,7 @@
 
 use std::{
     collections::HashMap,
-    hash::{DefaultHasher, Hash, Hasher},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 use deskkit::{
@@ -28,6 +27,7 @@ use crate::{
     clock::Local,
     icons::{self, Lookup},
     status::Watch,
+    usage::Usage,
 };
 
 /// How often the stats are read.
@@ -47,12 +47,12 @@ enum Sort {
     Name,
     /// The newest installed first.
     New,
-    Random,
+    /// The most launched from the hub first.
+    Used,
 }
 
 /// The orders as (order, sort letter, name), in the order the sort guide shows them.
-const SORTS: [(Sort, char, &str); 3] =
-    [(Sort::Name, 'a', "name"), (Sort::New, 'n', "new"), (Sort::Random, 'r', "random")];
+const SORTS: [(Sort, char, &str); 3] = [(Sort::Name, 'a', "name"), (Sort::New, 'n', "new"), (Sort::Used, 'u', "used")];
 
 pub struct Hub {
     apps: Vec<App>,
@@ -67,8 +67,8 @@ pub struct Hub {
     tasks: Tasks,
     /// The column with the keys.
     focus: Region,
-    /// Picks the order of the random sort.
-    seed: u64,
+    /// How often each application has been launched.
+    usage: Usage,
     /// The keybinds list is open.
     help: bool,
     launch: Option<usize>,
@@ -103,7 +103,7 @@ impl Hub {
             reverse: false,
             tasks: Tasks::default(),
             focus: Region::Apps,
-            seed: 0,
+            usage: Usage::load(),
             help: false,
             launch: None,
             time: Local::now(),
@@ -163,6 +163,7 @@ impl Hub {
     pub fn take_launch(&mut self) -> Option<App> {
         let index = self.launch.take()?;
         let app = self.apps.get(index)?.clone();
+        self.usage.launched(&app.id);
         self.restart();
         Some(app)
     }
@@ -326,11 +327,7 @@ impl Hub {
             match self.sort {
                 Sort::Name => {}
                 Sort::New => results.sort_by_key(|&i| std::cmp::Reverse(self.apps[i].added)),
-                Sort::Random => results.sort_by_key(|&i| {
-                    let mut hasher = DefaultHasher::new();
-                    (self.seed, &self.apps[i].id).hash(&mut hasher);
-                    hasher.finish()
-                }),
+                Sort::Used => results.sort_by_key(|&i| std::cmp::Reverse(self.usage.count(&self.apps[i].id))),
             }
             if self.reverse {
                 results.reverse();
@@ -339,14 +336,12 @@ impl Hub {
         results
     }
 
-    /// A letter of the sort guide: inverts the order, or sorts anew, not inverted (a random order is shuffled again each
-    /// time). Closes the guide.
+    /// A letter of the sort guide: inverts the order, or sorts anew, not inverted. Closes the guide.
     fn pick_sort(&mut self, letter: char) {
         if letter == INVERT {
             self.reverse = !self.reverse;
         } else if let Some(&(sort, ..)) = SORTS.iter().find(|s| s.1 == letter) {
-            let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
-            (self.sort, self.reverse, self.seed) = (sort, false, seed);
+            (self.sort, self.reverse) = (sort, false);
         } else {
             return;
         }
@@ -477,6 +472,8 @@ mod tests {
             added: 0,
         };
         hub.apps = (0..n).map(|i| app(char::from(b'a' + i).to_string())).collect();
+        // Nothing of the user's is read or written.
+        hub.usage = Usage::default();
         hub
     }
 
@@ -605,6 +602,22 @@ mod tests {
         assert!(child.try_wait().unwrap().is_none());
         child.kill().unwrap();
         child.wait().unwrap();
+    }
+
+    #[test]
+    fn the_most_used_applications_come_first() {
+        let (ctx, mut hub) = (Context::default(), hub_of(3));
+        for name in ["c", "b", "c"] {
+            hub.usage.launched(name);
+        }
+        press(&ctx, &mut hub, Key::Escape);
+        press(&ctx, &mut hub, Key::S);
+        press(&ctx, &mut hub, Key::U);
+        assert_eq!(hub.results(), vec![2, 1, 0]);
+        // A launch counts.
+        press(&ctx, &mut hub, Key::K);
+        press(&ctx, &mut hub, Key::Enter);
+        assert_eq!((launched(&mut hub), hub.usage.count("b")), (Some("b".into()), 2));
     }
 
     #[test]
