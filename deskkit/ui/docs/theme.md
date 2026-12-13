@@ -10,7 +10,9 @@ restyle live).
   `radius(ctx)` reads it, `rounder(ctx, more)` is a cover's. `apply` also sets egui's `active` and `hovered`
   fills to `surface` and `surface_hover`, solid: the marked row and the highlighted one.
 - **Fonts**: `fastframe_fonts::FontSetup` (the platform's UI font plus installed fallbacks for other scripts), rendered with
-  the desktop's hinting and anti-aliasing from `fastframe_text::detect()` (about 1.5 ms).
+  the desktop's hinting and anti-aliasing from `fastframe_text::detect()`. Finding the fallbacks reads every installed
+  font (over 100 ms); `install_latin` leaves them out, for a screen that shows only the desktop's own words and must be
+  up at once (the screenshot overlay).
 - FastFrame's inputs type in the body size, like the rest of the text. The theme is forced dark.
 
 - **`Metrics`**: `line_h` (a key guide's line, 28), `gap` (between its entries, 20), `row` (a list row as a multiple of its

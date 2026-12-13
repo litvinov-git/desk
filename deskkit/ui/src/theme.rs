@@ -207,9 +207,20 @@ pub fn weighted(ctx: &egui::Context, weight: fastframe_fonts::Weight) -> egui::F
 
 /// Sets the fonts and the look on the egui context. Call it once, before the first frame.
 pub fn install(ctx: &egui::Context, theme: &Theme) {
-    // Platform UI font + installed fallbacks (CJK, Arabic, ...), rendered with the desktop's hinting and antialiasing.
+    // Platform UI font + installed fallbacks (CJK, Arabic, ...).
+    install_fonts(ctx, theme, fastframe_fonts::FontSetup::default());
+}
+
+/// `install` without the fallbacks for other scripts, for a screen that shows only the desktop's own words and must be
+/// up at once: finding them reads every installed font, which takes over 100 ms.
+pub fn install_latin(ctx: &egui::Context, theme: &Theme) {
+    install_fonts(ctx, theme, fastframe_fonts::FontSetup::default().system_fallbacks(false));
+}
+
+fn install_fonts(ctx: &egui::Context, theme: &Theme, setup: fastframe_fonts::FontSetup) {
+    // Rendered with the desktop's hinting and antialiasing.
     let rendering = fastframe_text::detect();
-    let mut fonts = fastframe_fonts::FontSetup::default().definitions();
+    let mut fonts = setup.definitions();
     rendering.apply_to(&mut fonts);
     ctx.set_fonts(fonts);
     apply(ctx, theme);

@@ -1,7 +1,10 @@
 //! The Wayland side: the connection, taking a picture of every monitor with ext-image-copy-capture, and the overlay on
 //! which what to take is chosen (`select.rs` decides, `deskkit::capture` draws).
 
-use std::time::{Duration, Instant};
+use std::{
+    borrow::Cow,
+    time::{Duration, Instant},
+};
 
 use deskkit::{
     capture::{self, Binds},
@@ -601,7 +604,13 @@ impl LayerShellHandler for App {
             return;
         };
         if screen.size != Some((width, height)) {
-            let scaled = screen.picture.scaled(width * screen.scale, height * screen.scale);
+            let (w, h) = (width * screen.scale, height * screen.scale);
+            // Usually the picture is the buffer's size already.
+            let scaled = if (screen.picture.width, screen.picture.height) == (w, h) {
+                Cow::Borrowed(&screen.picture)
+            } else {
+                Cow::Owned(screen.picture.scaled(w, h))
+            };
             screen.bright = Vec::with_capacity(scaled.rgb.len() / 3 * 4);
             for pixel in scaled.rgb.as_chunks::<3>().0 {
                 screen.bright.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 0xff]);

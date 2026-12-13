@@ -184,7 +184,8 @@ fn look() -> (egui::Context, deskkit::theme::Palette) {
         .and_then(|path| deskkit::file::load(&path).map_err(|err| eprintln!("theme: {err}")).ok())
         .unwrap_or_else(Theme::desk);
     let egui = egui::Context::default();
-    theme::install(&egui, &theme);
+    // Its few words are all Latin, and the overlay should be up at once.
+    theme::install_latin(&egui, &theme);
     (egui, theme.palette)
 }
 
