@@ -72,7 +72,7 @@ pub const CONFIG: Config = Config {
         bind(SUPER, key::KEY_r, Spawn(TERMINAL)),
         bind(SUPER, key::KEY_Return, Spawn(TERMINAL)),
         bind(SUPER, key::KEY_q, Close),
-        bind(SUPER, key::KEY_b, ToggleMonocle),
+        bind(SUPER, key::KEY_u, ToggleMonocle),
         bind(SUPER, key::KEY_o, ToggleSplit),
         bind(SUPER, key::KEY_j, Focus(Left)),
         bind(SUPER, key::KEY_i, Focus(Up)),
@@ -125,7 +125,7 @@ pub const CONFIG: Config = Config {
     border: Border {
         width: 2,
         focused: 0xffeecd88,
-        unfocused: 0x111111aa,
+        unfocused: 0x4a4a4aff,
     },
     background: 0x000000ff,
     resize_step: 200,

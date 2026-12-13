@@ -100,7 +100,7 @@ copy, without drawing it again.
 | Super + an unbound key    | show the hub and type the key there (the focused window sees only Super) |
 | Super+Return, Super+R     | terminal                              |
 | Super+Q                   | close window                          |
-| Super+B                   | toggle dwindle/monocle                |
+| Super+U                   | toggle dwindle/monocle                |
 | Super+O                   | turn the split side by side / stacked |
 | Super+J I K L             | focus left, up, down, right           |
 | Super+Ctrl+J I K L        | swap left, up, down, right            |
