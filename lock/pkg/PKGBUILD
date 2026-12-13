@@ -1,7 +1,7 @@
 # Local package: builds the checkout this file lives in (no download), so
 # `just lock::install` is the whole update. The checkout is the desk repository root.
 pkgname=desk-lock
-pkgver=0.1.0.r135.g6565444
+pkgver=0.1.0.r149.g1823480
 pkgrel=1
 pkgdesc='Lock screen for the desk desktop: an ext-session-lock client unlocking with PAM'
 arch=(x86_64)
