@@ -8,7 +8,8 @@
 - Components: `widgets` (key guide, list rows, inline field), `items` (a list or a grid with the highlight built in), `grid`
   (its tiles), `image` (a picture: texture, loaded image or blank), `page` (a picture with details), `playbar`, `hub` (the hub's look, app rows and columns), `monitor` (the hub's machine column), `tasks` (its processes), `glyph` (its line drawings), `layout` (margins and
   the side panel).
-- The machine: `system` (processor, memory, disk, network, battery and process readings), `battery` (its indicator).
+- The machine: `system` (processor, memory, disk, network, battery and process readings).
+- `pen` (`hub.md`): what the hub's and the lock's look is drawn with.
 - Screens drawn without a GPU: `password` (the field), `lock` (the lock screen), `grant` (the grant prompt), `capture`
   (the screenshot overlay), `raster` (egui painted on the CPU).
 

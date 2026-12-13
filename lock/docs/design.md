@@ -34,15 +34,18 @@ session) or log in again.
 
 ## Visual design
 
-The picture is `deskkit::lock` (`deskkit/ui/docs/lock.md`; gallery specimens `lock screen`, `lock failed`); this
-program fills in what it shows. Kept from the old lock screen: the time (136 pt), the date, a 400 px password field with dots, the keyboard layout name
-under the left edge of the field, the battery (gauge, percentage, bolt when plugged in; red at 15 % or less while
-discharging) under the right edge, `Caps Lock` between them, and the error under the field. Colours are deskkit's
-palette (`Palette::desk()`) plus a red for errors; the font is deskkit's, set up on a thread because FastFrame asks the
-desktop portal, so the first frame uses egui's own font. Sizes grow with the monitor's height over 1080 px.
+Built from `deskkit/mockup/free/lock-classic.html` (open it in a browser; keys 1 to 6 are its states), in the colours of
+the hub. The picture is `deskkit::lock` (`deskkit/ui/docs/lock.md`); this program fills in what it shows.
 
-egui renders on the CPU (`deskkit::raster`): a few hundred triangles when the content changes (each minute, on a key, when the
-battery or layout changes). The layout names are read from the keymap the compositor sends.
+Decided, with the user: the time, the date, the password field and, under it, pills for the keyboard layout, Caps Lock
+and the battery, straight on black. No boxes around the clock or the password area, and no key hints at the foot. Nothing
+is shown that the lock did not show before: no user name, media or notifications.
+
+The font is deskkit's, set up on a thread because FastFrame asks the desktop portal, so the first frame uses egui's own
+font. Sizes grow with the monitor's height over 1080 px.
+
+egui renders on the CPU (`deskkit::raster`): a few hundred triangles when the content changes (each minute, on a key, when
+the battery or layout changes). The layout names are read from the keymap the compositor sends.
 
 ## Testing
 

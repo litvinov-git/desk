@@ -5,7 +5,7 @@
 use crate::fake::{self, Album, Song};
 use deskkit::text::fmt_time;
 use deskkit::{
-    battery, capture, grant, grid, hub,
+    capture, grant, grid, hub,
     image::{self, Picture},
     items, layout, lock, monitor, page, password,
     playbar::{self, Data},
@@ -199,7 +199,6 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "search field", show: search, keys: None },
     Specimen { name: "password field", show: password_fields, keys: None },
     Specimen { name: "pictures", show: pictures, keys: None },
-    Specimen { name: "battery", show: batteries, keys: None },
     Specimen { name: "notes", show: notes, keys: None },
     Specimen { name: "system stats", show: system_stats, keys: None },
     Specimen { name: "system stats bare", show: system_stats_bare, keys: None },
@@ -214,6 +213,8 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "grant prompt", show: grant_prompt, keys: None },
     Specimen { name: "grant failed", show: grant_failed, keys: None },
     Specimen { name: "lock screen", show: lock_screen, keys: None },
+    Specimen { name: "lock typing", show: lock_typing, keys: None },
+    Specimen { name: "lock checking", show: lock_checking, keys: None },
     Specimen { name: "lock failed", show: lock_failed, keys: None },
     Specimen { name: "capture overlay", show: capture_overlay, keys: None },
     Specimen { name: "capture start", show: capture_start, keys: None },
@@ -507,18 +508,33 @@ fn lock_content() -> lock::Content {
 
 /// The lock screen as it comes up.
 fn lock_screen(ui: &mut Ui, _: &mut State, _: &Ctx) {
-    lock::draw(ui.painter(), ui.max_rect(), &lock_content(), &deskkit::theme::Palette::desk());
+    lock::draw(ui.painter(), ui.max_rect(), &lock_content());
 }
 
-/// The lock screen after a wrong password: Caps Lock on, a low battery.
+/// The lock screen with a password being typed, on a charger.
+fn lock_typing(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let content = lock::Content { typed: 9, battery: Some(Battery { percent: 100, plugged: true }), ..lock_content() };
+    lock::draw(ui.painter(), ui.max_rect(), &content);
+}
+
+/// The lock screen while the password is checked.
+fn lock_checking(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let content = lock::Content { typed: 9, checking: true, ..lock_content() };
+    lock::draw(ui.painter(), ui.max_rect(), &content);
+}
+
+/// The lock screen after a failure: a long message and more typed than there are dots, Caps Lock on, a low battery and
+/// a long layout name.
 fn lock_failed(ui: &mut Ui, _: &mut State, _: &Ctx) {
     let content = lock::Content {
+        typed: 40,
         battery: Some(Battery { percent: 8, plugged: false }),
+        layout: "English (US, intl., with dead keys and a name that goes on past its room)".into(),
         caps_lock: true,
-        message: Some("Wrong password".into()),
+        message: Some("The account is locked due to 3 failed logins.\n(10 minutes left to unlock)".into()),
         ..lock_content()
     };
-    lock::draw(ui.painter(), ui.max_rect(), &content, &deskkit::theme::Palette::desk());
+    lock::draw(ui.painter(), ui.max_rect(), &content);
 }
 
 /// The password field in each of its states.
@@ -535,16 +551,6 @@ fn password_fields(ui: &mut Ui, _: &mut State, _: &Ctx) {
         ui.weak(name);
         let (rect, _) = ui.allocate_exact_size(password::SIZE, Sense::hover());
         password::draw(ui.painter(), rect, state, &palette);
-    }
-}
-
-/// The battery indicator: full, part, low, and plugged in.
-fn batteries(ui: &mut Ui, _: &mut State, _: &Ctx) {
-    let (quiet, background) = (ui.visuals().weak_text_color(), ui.visuals().panel_fill);
-    for (percent, plugged) in [(100, false), (82, false), (15, false), (3, false), (3, true), (64, true)] {
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(120.0, 26.0), Sense::hover());
-        let right = rect.right_center();
-        battery::draw(ui.painter(), right, Battery { percent, plugged }, 17.0, quiet, background);
     }
 }
 

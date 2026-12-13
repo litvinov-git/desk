@@ -65,11 +65,12 @@ keys for list behaviour. If it does, that belongs in deskkit.
 | Fuzzy search over several weighted texts | `search::weighted` |
 | Pointer takes the focus, arrows the app used | `focus::pointed`, `focus::follow_pointer`, `input::plain_arrow` |
 | Lock screen | `lock::draw` |
+| The hub's and the lock's plates, text, glyphs, key caps | `pen::Pen` |
 | Hub layout | `hub::columns`, `hub::column`, `hub::head`, `hub::app_row`, `hub::keys` |
 | Line drawings (the hub's only) | `glyph::paint` |
 | Machine panel (time, CPU, memory, links, levels, disks) | `monitor::show` |
 | Processes: list, search, sort, end one | `tasks::Tasks` |
-| Machine readings, battery | `system::Sampler`, `system::History`, `system::Status`, `system::battery`, `battery::draw` |
+| Machine readings, battery | `system::Sampler`, `system::History`, `system::Status`, `system::battery` |
 | Password field, grant screen, no-GPU drawing | `password::draw`, `grant::draw`, `raster::Raster` |
 | Overlay over a frozen screen (dim, frame, key guide bar) | `capture::draw`, `capture::entries`, `raster::shade` |
 | Keys of a client that reads Wayland itself | `input::key_event` |
@@ -101,8 +102,9 @@ keys for list behaviour. If it does, that belongs in deskkit.
 - The compositor uses the same directions (`Super` + `i j k l`, `compositor/compositor/src/config.rs`): do not take `Super`.
 
 ## Look
-- The hub has its own look, chosen by the user (`deskkit/ui/docs/hub.md`, `hub/docs/design.md`): black, `theme::oled`,
-  cards with round corners, section titles, sliders and key hint bars. The points below are for everything else.
+- The hub and the lock have their own look, chosen by the user (`deskkit/ui/docs/hub.md`, `hub/docs/design.md`,
+  `lock/docs/design.md`): black, `theme::oled`, round corners; the hub in cards, the lock with no boxes around its
+  parts and no key hints. The points below are for everything else.
 - Colours only from `theme::Palette` or `ui.visuals()`; sizes from `theme::Metrics` (`theme::metrics(ctx)`) and the body
   text style. A new token goes into `theme.rs` and the mockup (`kit.js` `DEFAULTS`, `kit.css`).
 - Dark only, **square corners** (radius 0), flat: no shadows, gradients, rounded boxes, separator lines, or boxes around
@@ -149,7 +151,7 @@ keys for list behaviour. If it does, that belongs in deskkit.
 
 ## Known gaps (do not copy; fix only if asked, and update this list)
 - The layout name and Caps Lock under the password field are laid out twice (`lock.rs`, `grant.rs`), differently.
-- The specimens added for existing screens (lock, password field, battery, pictures, notes, the detail and grant
+- The specimens added for existing screens (password field, pictures, notes, the detail and grant
   states, hub keys, capture window) have no mockup draft, so `compare` does not work for them.
 - Closing an empty search moves the highlight back to the first item (`Prompt::close_search`), though the list did not
   change.

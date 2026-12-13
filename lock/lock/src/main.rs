@@ -13,7 +13,7 @@ use deskkit::{
     raster::Raster,
     system::{self, Battery},
     text::layout_names,
-    theme::Palette,
+    theme::oled,
 };
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
@@ -90,7 +90,6 @@ struct App {
 
     egui: egui::Context,
     raster: Raster,
-    palette: Palette,
     /// Set to leave the event loop with this exit status.
     exit: Option<i32>,
 }
@@ -142,7 +141,6 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         results: results.clone(),
         egui: egui::Context::default(),
         raster: Raster::default(),
-        palette: Palette::desk(),
         exit: None,
     };
 
@@ -246,10 +244,9 @@ impl App {
             ..Default::default()
         };
         let context = self.egui.clone();
-        let palette = self.palette.clone();
         let mut output = context.run_ui(input, |_| {
             let painter = context.layer_painter(egui::LayerId::background());
-            lock::draw(&painter, screen, content, &palette);
+            lock::draw(&painter, screen, content);
         });
         self.raster.update(&mut output.textures_delta);
         let primitives = context.tessellate(output.shapes, output.pixels_per_point);
@@ -257,7 +254,7 @@ impl App {
             canvas,
             (width as usize, height as usize),
             output.pixels_per_point,
-            self.palette.window,
+            oled::GROUND,
             &primitives,
         );
 

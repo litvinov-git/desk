@@ -6,6 +6,7 @@ use egui::{Color32, Painter, Pos2, Shape, Stroke, pos2, vec2};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Glyph {
     Search,
+    Lock,
     /// The keys, as they are written on caps.
     Shift,
     Enter,
@@ -73,6 +74,12 @@ pub fn paint(painter: &Painter, glyph: Glyph, centre: Pos2, size: f32, color: Co
         Glyph::Enter => {
             line(&[(13.0, 4.0), (13.0, 9.5), (3.5, 9.5)]);
             line(&[(6.5, 6.5), (3.5, 9.5), (6.5, 12.5)]);
+        }
+        Glyph::Lock => {
+            rect(3.0, 7.0, 10.0, 7.0);
+            arc(8.0, 5.0, 3.0, 180.0, 360.0);
+            line(&[(5.0, 5.0), (5.0, 7.0)]);
+            line(&[(11.0, 5.0), (11.0, 7.0)]);
         }
         Glyph::Search => {
             circle(7.0, 7.0, 4.8);
