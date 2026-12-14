@@ -125,11 +125,12 @@ fn pixel(pool: &mut SlotPool, color: Color32) -> Option<Buffer> {
     Some(buffer)
 }
 
-/// The card's size on an output of `room` logical pixels: that of `deskkit::mini`, smaller where it does not fit.
-fn card_size(room: Option<(i32, i32)>) -> (u32, u32) {
-    let size = deskkit::mini::SIZE;
-    let fit = room.map_or(1.0, |(w, h)| ((w as f32 - AROUND) / size.x).min((h as f32 - AROUND) / size.y).min(1.0));
-    ((size.x * fit).round().max(1.0) as u32, (size.y * fit).round().max(1.0) as u32)
+/// The card's size on an output of `room` logical pixels, at the UI's `zoom`: that of `deskkit::mini` in points,
+/// each side cut to what fits.
+fn card_size(room: Option<(i32, i32)>, zoom: f32) -> (u32, u32) {
+    let size = deskkit::mini::SIZE * zoom;
+    let size = room.map_or(size, |(w, h)| size.min(egui::vec2(w as f32, h as f32) - egui::Vec2::splat(AROUND)));
+    (size.x.round().max(1.0) as u32, size.y.round().max(1.0) as u32)
 }
 
 impl App {
@@ -137,7 +138,7 @@ impl App {
     fn mini_size(&self, output: Option<&wl_output::WlOutput>) -> (u32, u32) {
         let room = |o: &wl_output::WlOutput| self.output_state.info(o).and_then(|i| i.logical_size);
         let smallest = || self.output_state.outputs().filter_map(|o| room(&o)).min_by_key(|r| r.0.min(r.1));
-        card_size(output.map_or_else(smallest, room))
+        card_size(output.map_or_else(smallest, room), self.zoom)
     }
 
     /// Makes the surfaces on `output` (`None`: the compositor picks), brought up if `shown`.
@@ -175,6 +176,13 @@ impl App {
             layer.wl_surface().set_input_region(None);
         } else if let Ok(none) = Region::new(&self.compositor) {
             layer.wl_surface().set_input_region(Some(none.wl_region()));
+        }
+    }
+
+    /// A new zoom: a card that is up takes its new size.
+    pub(super) fn mini_zoomed(&mut self) {
+        if self.mini.shown {
+            self.set_card(true);
         }
     }
 
@@ -539,8 +547,11 @@ mod tests {
 
     #[test]
     fn the_card_fits_the_screen() {
-        assert_eq!(card_size(None), (760, 580));
-        assert_eq!(card_size(Some((2560, 1440))), (760, 580));
-        assert_eq!(card_size(Some((412, 900))), (380, 290));
+        assert_eq!(card_size(None, 1.0), (760, 580));
+        assert_eq!(card_size(Some((2560, 1440)), 1.0), (760, 580));
+        assert_eq!(card_size(Some((412, 900)), 1.0), (380, 580));
+        // Zoomed, it has the same room in points, until the screen ends.
+        assert_eq!(card_size(Some((1920, 1080)), 1.2), (912, 696));
+        assert_eq!(card_size(Some((1920, 1080)), 2.0), (1520, 1048));
     }
 }

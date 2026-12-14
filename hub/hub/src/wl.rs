@@ -378,6 +378,7 @@ impl App {
             self.ctx.set_zoom_factor(now);
             self.mini.ctx.set_zoom_factor(now);
             zoom::save(now);
+            self.mini_zoomed();
         }
     }
 

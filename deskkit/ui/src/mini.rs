@@ -24,6 +24,10 @@ const RADIUS: f32 = 14.0;
 pub const DIM: Color32 = Color32::from_black_alpha(128);
 /// Where the header's figures begin, right of the clock.
 const BESIDE: f32 = 245.0;
+/// From one of the brief's figures to the next, where the card has the room.
+const STEP: f32 = 125.0;
+/// The least the brief's last figure, the network's name, is left.
+const NAME: f32 = 100.0;
 
 /// Where the card and its two parts are.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -133,15 +137,23 @@ fn stats(brief: &Brief<'_>) -> Vec<Stat> {
     stats
 }
 
+/// From one of the brief's `count` figures to the next on a card `width` wide: closer together on a narrow one, so
+/// that the last keeps its room.
+fn step(width: f32, count: usize) -> f32 {
+    let between = count.saturating_sub(1).max(1) as f32;
+    ((width - 21.0 - BESIDE - NAME) / between).clamp(0.0, STEP)
+}
+
 /// The header with the time and the machine in brief.
 pub fn brief(ui: &mut Ui, areas: &Areas, brief: Brief<'_>) {
     clock(ui, areas, brief.time, brief.date);
     let stats = stats(&brief);
     let last = stats.len() - 1;
+    let step = step(areas.card.width(), stats.len());
     for (i, stat) in stats.iter().enumerate() {
-        let x = BESIDE + i as f32 * 125.0;
+        let x = BESIDE + i as f32 * step;
         // The last one, a name, has all the room that is left.
-        let width = if i == last { areas.card.width() - 21.0 - x } else { 104.0 };
+        let width = if i == last { areas.card.width() - 21.0 - x } else { (step - 21.0).max(0.0) };
         let color = card::battery_color(stat.low, widgets::ink(ui));
         figure(ui, areas, pos2(x, 0.0), width, stat.name, (&stat.value, color), [44.0, 68.0]);
         let dim = widgets::dim(ui);
@@ -280,6 +292,14 @@ mod tests {
         assert_eq!(room(1920.0, 1080.0).card.size(), SIZE);
         // About seven tenths of the card are the list's.
         assert!((full.body.height() / full.card.height() - 0.74).abs() < 0.05);
+    }
+
+    #[test]
+    fn the_figures_close_up_on_a_narrow_card_and_leave_the_name_its_room() {
+        assert_eq!(step(SIZE.x, 4), STEP);
+        let narrow = step(633.0, 4);
+        assert!(narrow < STEP);
+        assert_eq!(633.0 - 21.0 - (BESIDE + 3.0 * narrow), NAME);
     }
 
     #[test]
