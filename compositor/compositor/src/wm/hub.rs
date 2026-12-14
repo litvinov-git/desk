@@ -1,6 +1,8 @@
 //! The hub: a layer surface on the background layer that shows through when the windows of a monitor are hidden
 //! (Super tapped), or when its workspace is empty.
 
+use std::{os::unix::net::UnixDatagram, path::Path};
+
 use smithay::{
     desktop::{LayerSurface, layer_map_for_output},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
@@ -68,12 +70,50 @@ impl State {
         })
     }
 
+    /// Asks for the card, which shows it or puts it away: the message to the hub, else the command. `token` is the one
+    /// it is to show to be typed to.
+    fn ask_card(&self, token: Option<&str>) {
+        let mini = &self.config.hub.mini;
+        if !(mini.send && self.send_card(token)) {
+            self.spawn_with_token(mini.command, token);
+        }
+    }
+
+    /// Sends the hub of this display its message. Says whether there was one to take it; never waits for it.
+    fn send_card(&self, token: Option<&str>) -> bool {
+        let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") else {
+            return false;
+        };
+        let path = protocol::card_socket(Path::new(&dir), &self.socket_name);
+        let message = protocol::card_message(None, token);
+        UnixDatagram::unbound()
+            .and_then(|socket| {
+                socket.set_nonblocking(true)?;
+                socket.send_to(message.as_bytes(), path)
+            })
+            .is_ok()
+    }
+
+    /// Brings the card up, holding what is typed until it has the keyboard.
+    pub(crate) fn open_card(&mut self) {
+        self.hold_for(|state, token| state.ask_card(token));
+    }
+
+    /// Puts the card away if it is up, else brings it up.
+    pub fn toggle_card(&mut self) {
+        if self.mini_hub_up() {
+            self.ask_card(None);
+        } else {
+            self.open_card();
+        }
+    }
+
     /// Puts away whatever of the hub is in front on the focused monitor: the card, or the full hub that hid the
     /// windows. Says whether there was such a thing.
     pub fn close_hub(&mut self) -> bool {
         let monitor = self.workspaces.active;
         if self.mini_hub_up() {
-            self.spawn(self.config.hub.mini.command);
+            self.ask_card(None);
         } else if self.full_hub_on(monitor) {
             self.restore_from_hub(monitor);
         } else {
@@ -86,11 +126,11 @@ impl State {
     /// this workspace.
     pub fn toggle_hub(&mut self) {
         if self.mini_hub_up() {
-            return self.spawn(self.config.hub.mini.command);
+            return self.ask_card(None);
         }
         match self.hub_view() {
             HubView::Mini if self.hub_surface(self.workspaces.active).is_some() => {
-                self.open(self.config.hub.mini.command);
+                self.open_card();
             }
             _ => self.toggle_full_hub(),
         }
@@ -102,7 +142,7 @@ impl State {
         let monitor = self.workspaces.active;
         let card = self.mini_hub_up();
         if card {
-            self.spawn(self.config.hub.mini.command);
+            self.ask_card(None);
         }
         if self.full_hub_on(monitor) && !card {
             self.restore_from_hub(monitor);

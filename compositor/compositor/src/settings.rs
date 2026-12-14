@@ -116,6 +116,8 @@ pub enum Action {
     ToggleHub,
     /// Like `ToggleHub`, but always the full hub.
     ToggleFullHub,
+    /// Shows the hub's card over the windows, or puts it away (`MiniHub`).
+    ToggleCard,
     /// Turns the focused window's dwindle split.
     ToggleSplit,
     Focus(Direction),
@@ -165,7 +167,10 @@ pub enum HubView {
 pub struct MiniHub {
     /// Namespace of its layer surface; it is up while that takes the keyboard.
     pub namespace: &'static str,
-    /// Shows it, or puts it away when it is up.
+    /// The hub to send the message to itself (`protocol::card_socket`), which is quicker than starting `command`.
+    /// `None` for a card that is another program's.
+    pub send: bool,
+    /// Shows it, or puts it away when it is up: run when the message is not sent.
     pub command: &'static str,
 }
 

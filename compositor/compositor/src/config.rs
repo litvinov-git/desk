@@ -91,8 +91,6 @@ pub const CONFIG: Config = Config {
         bind(SUPER, key::KEY_Up, Resize(Up)),
         bind(SUPER, key::KEY_Down, Resize(Down)),
         bind(CTRL_ALT, key::KEY_BackSpace, Quit),
-        // The hub's mini card over the windows, shown and put away.
-        bind(SUPER, key::KEY_m, Open("hub mini")),
         bind(SUPER, key::KEY_g, Spawn(CONFIG_MENU)),
         bind(SUPER, key::KEY_Escape, Spawn("makoctl dismiss -a")),
         bind(SUPER_CTRL, key::KEY_q, Spawn("hyprpicker -a")),
@@ -174,6 +172,7 @@ pub const CONFIG: Config = Config {
         empty_view: HubView::Full,
         mini: MiniHub {
             namespace: "hub-mini",
+            send: true,
             command: "hub mini",
         },
     },

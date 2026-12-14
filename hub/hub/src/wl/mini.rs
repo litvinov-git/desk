@@ -356,7 +356,11 @@ impl App {
         }
         self.after_pass(&ctx, zoom, &output);
         self.cursor_of(&output);
-        if fresh {
+        // The card is on its way to the screen: now what it was drawn without is read.
+        if self.mini.hub.due() {
+            let _ = self.conn.flush();
+        }
+        if self.mini.hub.refresh() || fresh {
             self.repaint_at = Some(Instant::now());
         }
     }
@@ -397,7 +401,7 @@ impl App {
 
     pub(super) fn tick_mini(&mut self) {
         if !self.mini.shown {
-            return;
+            return self.mini.hub.read_unseen();
         }
         if self.mini.hub.tick(false) {
             self.mini.dirty();

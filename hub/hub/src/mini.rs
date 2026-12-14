@@ -9,12 +9,17 @@ use std::{
         fs::PermissionsExt,
         net::{UnixDatagram, UnixStream},
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
     time::Duration,
 };
 
 use deskkit::mini::Connection;
-use protocol::{Command, Monitor, Outcome, Reply, Request};
+use protocol::{Command, Event, EventKind, Monitor, Outcome, Reply, Request, card_message, card_socket};
 
 use crate::{menu::Pane, status};
 
@@ -47,11 +52,6 @@ pub fn pane(name: &str) -> Option<Pane> {
     PANES.iter().find(|p| p.0 == name).map(|p| p.1)
 }
 
-/// `mini [pane]`, and on a line of its own the token.
-fn encode(pane: Option<&str>, token: Option<&str>) -> String {
-    format!("mini {}\n{}", pane.unwrap_or_default(), token.unwrap_or_default())
-}
-
 pub fn parse(bytes: &[u8]) -> Option<Ask> {
     let text = std::str::from_utf8(bytes).ok()?;
     let (command, token) = text.split_once('\n').unwrap_or((text, ""));
@@ -70,8 +70,7 @@ pub fn parse(bytes: &[u8]) -> Option<Ask> {
 /// The socket of this display's hub, in the runtime directory only.
 fn path() -> io::Result<PathBuf> {
     let dir = env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is not set"))?;
-    let display = env::var("WAYLAND_DISPLAY").unwrap_or_default().replace('/', "_");
-    Ok(PathBuf::from(dir).join(format!("hub-{display}.sock")))
+    Ok(card_socket(Path::new(&dir), &env::var_os("WAYLAND_DISPLAY").unwrap_or_default()))
 }
 
 /// The running hub's end of the socket. Only the hub holding the single-instance lock may call this: it replaces what a
@@ -91,7 +90,7 @@ pub fn listen() -> io::Result<UnixDatagram> {
 /// Tells the running hub.
 pub fn send(pane: Option<&str>) -> io::Result<()> {
     let token = env::var("XDG_ACTIVATION_TOKEN").ok();
-    let message = encode(pane, token.as_deref());
+    let message = card_message(pane, token.as_deref());
     UnixDatagram::unbound()?.send_to(message.as_bytes(), path()?).map(drop)
 }
 
@@ -107,6 +106,48 @@ pub fn focused_monitor() -> Option<String> {
     let Outcome::Ok(value) = serde_json::from_str::<Reply>(&line).ok()?.outcome else { return None };
     let monitors: Vec<Monitor> = serde_json::from_value(value).ok()?;
     monitors.into_iter().find(|m| m.active).map(|m| m.name)
+}
+
+/// The ids of the two requests of `watch_lock`.
+const SUBSCRIBE: u64 = 1;
+const LOCKED: u64 = 2;
+
+/// What a line from the compositor says of the lock, if it does.
+fn lock_said(line: &str) -> Option<bool> {
+    if let Ok(event) = serde_json::from_str::<Event>(line) {
+        return match event {
+            Event::Lock { locked } => Some(locked),
+            _ => None,
+        };
+    }
+    let reply = serde_json::from_str::<Reply>(line).ok()?;
+    let Outcome::Ok(value) = reply.outcome else { return None };
+    (reply.id == LOCKED).then(|| value.as_bool()).flatten()
+}
+
+/// Whether the session is locked, followed for as long as the process runs: this desktop's compositor says when that
+/// changes, so nothing is asked over and over. Under another compositor it is taken to be unlocked.
+pub fn watch_lock() -> Arc<AtomicBool> {
+    let locked = Arc::new(AtomicBool::new(false));
+    let Some(path) = env::var_os("COMPOSITOR_SOCKET") else { return locked };
+    let said = locked.clone();
+    thread::spawn(move || {
+        let Ok(mut stream) = UnixStream::connect(path) else { return };
+        // Subscribed first, so that no change falls between the answer and the events.
+        let subscribe = Request { id: SUBSCRIBE, command: Command::Subscribe { events: vec![EventKind::Lock] } };
+        let ask = Request { id: LOCKED, command: Command::Locked };
+        let asked = [subscribe, ask].iter().try_for_each(|r| stream.write_all(&protocol::encode(r)));
+        if asked.is_ok() {
+            for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                if let Some(now) = lock_said(&line) {
+                    said.store(now, Ordering::Relaxed);
+                }
+            }
+        }
+        // Nobody left to say: the figures are not held back for good.
+        said.store(false, Ordering::Relaxed);
+    });
+    locked
 }
 
 /// The interface of the default route with the lowest metric, from `/proc/net/route`.
@@ -147,7 +188,7 @@ mod tests {
 
     #[test]
     fn a_command_is_read_back_and_nothing_that_leaves_the_hub_is_taken() {
-        let ask = |pane, token| parse(encode(pane, token).as_bytes());
+        let ask = |pane, token| parse(card_message(pane, token).as_bytes());
         assert_eq!(ask(None, None), Some(Ask::default()));
         let asked = Ask { pane: Some(Pane::Net), token: Some("abc".into()) };
         assert_eq!(ask(Some("net"), Some("abc")), Some(asked));
@@ -155,6 +196,15 @@ mod tests {
             assert_eq!(parse(bad.as_bytes()), None, "{bad}");
         }
         assert_eq!(parse(b"\xff"), None);
+    }
+
+    #[test]
+    fn the_lock_is_heard_from_the_answer_and_from_events() {
+        assert_eq!(lock_said(r#"{"id":2,"ok":true}"#), Some(true));
+        assert_eq!(lock_said(r#"{"event":"lock","locked":false}"#), Some(false));
+        for other in [r#"{"id":1,"ok":null}"#, r#"{"event":"monitor-added","name":"x"}"#, "nonsense"] {
+            assert_eq!(lock_said(other), None, "{other}");
+        }
     }
 
     #[test]

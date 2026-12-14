@@ -32,6 +32,7 @@ The wallpaper, its blur and dimming are set in ~/.config/desk/theme.toml, and ~/
     blur = 24
     dim = 50
 and `processes = true` there gives the processes a column of their own.
+The card's figures are read also while it is away, to be current as it comes up, unless `background_stats = false`.
 The clipboard's history (clp) is in memory only; `clipboard_save = true` in hub.toml also keeps it on disk.";
 
 fn main() {

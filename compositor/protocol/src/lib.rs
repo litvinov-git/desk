@@ -6,6 +6,7 @@
 //! `subscribe` it also receives [`Event`]s, which carry no `id`. Unknown
 //! fields are ignored, so either side may grow without breaking the other.
 
+mod card;
 mod command;
 mod event;
 mod grant;
@@ -14,6 +15,7 @@ mod prompt;
 mod reply;
 mod types;
 
+pub use card::{card_message, card_socket};
 pub use command::{Action, Button, Command, Direction, Request};
 pub use event::{Event, EventKind, Switch};
 pub use grant::{Geometry, GrantInfo, Ring, Scope, WindowInfo};

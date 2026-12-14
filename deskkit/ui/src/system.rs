@@ -312,6 +312,12 @@ pub struct Sampler {
 
 impl Sampler {
     pub fn read(&mut self) -> Reading {
+        self.read_with(true)
+    }
+
+    /// `read`, looking at each process only if they are `listed`: that is most of what a reading costs. Without it
+    /// there are no processes and no count of them, and the first reading with them again says nothing of what they took.
+    pub fn read_with(&mut self, listed: bool) -> Reading {
         let text = |path: &str| fs::read_to_string(path).unwrap_or_default();
         let stat = text("/proc/stat");
         let now: Vec<(u64, u64)> = stat.lines().take_while(|l| l.starts_with("cpu")).filter_map(parse_cpu).collect();
@@ -346,7 +352,13 @@ impl Sampler {
             None => [0; 4],
         };
 
-        let (processes, tasks) = self.processes(elapsed_jiffies);
+        let (processes, tasks) = if listed {
+            self.processes(elapsed_jiffies)
+        } else {
+            // What they had used by then is not what they use between two readings now.
+            self.processes.clear();
+            (Vec::new(), 0)
+        };
         let (watts, seconds_left) = power(Path::new("/sys/class/power_supply"));
         let first = |s: String| s.split_whitespace().next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
         Reading {

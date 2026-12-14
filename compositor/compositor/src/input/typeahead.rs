@@ -48,6 +48,12 @@ pub(super) struct Hold {
 impl State {
     /// Starts a program that takes the keyboard, and holds what is typed until it has it.
     pub fn open(&mut self, command: &str) {
+        self.hold_for(|state, token| state.spawn_with_token(command, token));
+    }
+
+    /// Holds what is typed for whatever `start` brings up, which is given the token to show; without one, if keys
+    /// cannot be held.
+    pub(crate) fn hold_for(&mut self, start: impl FnOnce(&Self, Option<&str>)) {
         self.drop_held_keys();
         let timer = Timer::from_duration(self.config.typeahead_timeout);
         let timer = self.loop_handle.insert_source(timer, |_, _, state| {
@@ -61,7 +67,7 @@ impl State {
             Ok(timer) => timer,
             Err(err) => {
                 tracing::warn!(?err, "failed to hold keys");
-                return self.spawn(command);
+                return start(self, None);
             }
         };
         let token = self
@@ -70,7 +76,7 @@ impl State {
             .create_external_token(None)
             .0
             .clone();
-        self.spawn_with_token(command, Some(&token));
+        start(self, Some(token.as_str()));
         self.input.hold = Some(Hold {
             token,
             claimed: None,

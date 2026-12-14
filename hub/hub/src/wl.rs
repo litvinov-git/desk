@@ -346,6 +346,13 @@ impl App {
         if index == self.active {
             self.cursor_of(&output);
         }
+        // A list new on screen was drawn without what it lists: that is read now.
+        if self.hub.due() {
+            let _ = self.conn.flush();
+        }
+        if self.hub.refresh() {
+            self.repaint_at = Some(Instant::now());
+        }
     }
 
     /// What a pass asked for besides what it drew: another pass, and a zoom for both contexts.

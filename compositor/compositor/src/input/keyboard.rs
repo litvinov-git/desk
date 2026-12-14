@@ -178,7 +178,7 @@ impl State {
                 time,
                 |_, _, _| FilterResult::Intercept(()),
             );
-            self.open(self.config.hub.mini.command);
+            self.open_card();
             self.hold_key(code, KeyState::Pressed, time);
             return;
         }

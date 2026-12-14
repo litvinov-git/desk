@@ -8,7 +8,8 @@ place, what the tool shown says about itself, `Tool::info`) over what would have
 
     hub mini [apps|menu|top|net|blu|audio|clp|wrk|pic|mus]
 
-The desktop's compositor binds it to Super+M. It shows the card (on the pane named, else the applications), and put
+The desktop's compositor shows it on a Super tap over windows (and has `ToggleCard` to bind to a key), and sends the hub the same message itself (`protocol::card_message`),
+which saves starting `hub mini`; it runs the command only if nothing took the message. It shows the card (on the pane named, else the applications), and put
 again puts it away; with another pane it switches to it. Any other compositor can bind the same command. The screenshot,
 the lock and the power cannot be asked for this way; they are in its Space menu as in the hub.
 
@@ -18,6 +19,19 @@ progress (as in the hub).
 Esc unwinds a step at a time (what is typed, the search, a pane back to the applications) and then puts the card away. So
 do a click outside it, launching something, a tool that is done with the visit (`Tool::done`), and losing the keyboard
 (the lock, another launcher's exclusive surface). `screen` puts the card away first and takes the picture 0.2 s later.
+
+## Drawn first, read afterwards
+
+A summoned card is drawn with what the hub already has; the applications, the network and the machine are read after
+that frame and drawn in the next (`Hub::summoned`, `Hub::refresh`). So for a moment its figures are those of the last
+time, and a newly installed application is not listed yet. The processes are read only while they are listed
+(`Sampler::read_with`).
+
+The card's figures (not the processes) are also read every 2 s while it is away, so they are current as it comes up.
+Not while the session is locked: the hub has this desktop's compositor tell it of that (`mini::watch_lock`); under
+another compositor it reads on. It costs about 3 ms of one core each time (the hub wakes every second
+as it is, so no wake-up is added); its cost in power is estimated at under 10 mW, not measured. `background_stats = false`
+in `~/.config/desk/hub.toml` turns it off; a change of the key takes effect the next time the card is shown.
 
 ## How it works
 
@@ -33,7 +47,7 @@ do a click outside it, launching something, a tool that is done with the visit (
   no sheet: nothing is dimmed and a click outside goes where it would.
 - Brought up, the card takes its size and the keyboard (`Exclusive`). On this desktop's compositor it moves to the
   focused monitor; elsewhere, with more than one monitor, the surfaces are made again so that the compositor picks.
-- The command passes on `XDG_ACTIVATION_TOKEN` and the card is activated with it, so that what is typed after Super+M,
+- The command passes on `XDG_ACTIVATION_TOKEN` and the card is activated with it, so that what is typed right after the key,
   before the card has the keyboard, reaches it (`Action::Open`).
 - State is its own: a second `Hub` with its own egui context, so what is typed or open in the hub stays there. When the
   card gives the keyboard back to the hub, the hub is as it was. Shared: the launch counts (the file is read again before

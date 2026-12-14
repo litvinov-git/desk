@@ -14,6 +14,8 @@ use egui::{Color32, ColorImage, Context, TextureHandle, TextureOptions};
 
 /// The key that leaves the processes' column out.
 const PROCESSES: &str = "processes";
+/// The key that says whether the machine is read for the card also while nothing is shown; it is, unless this is false.
+const BACKGROUND: &str = "background_stats";
 /// The key that names the directory `pic` picks wallpapers from.
 pub const WALLPAPERS: &str = "wallpapers";
 /// The keys of how typing in the actions opens one: without Enter, from how many letters, with slips forgiven.
@@ -23,7 +25,7 @@ const TYPOS: &str = "open_typos";
 pub const WALLPAPER: wallpaper::App = wallpaper::App {
     name: "hub",
     scaled: true,
-    others: &[PROCESSES, WALLPAPERS, AT_ONCE, LETTERS, TYPOS, crate::clips::SAVE],
+    others: &[PROCESSES, BACKGROUND, WALLPAPERS, AT_ONCE, LETTERS, TYPOS, crate::clips::SAVE],
 };
 
 /// What the config says of the hub itself.
@@ -32,6 +34,8 @@ pub struct Settings {
     /// The processes have a column.
     pub processes: bool,
     pub opening: Opening,
+    /// The card's figures are kept read, to be current as it comes up.
+    pub background: bool,
 }
 
 /// Which pictures are to be shown: when they were prepared, or none.
@@ -61,7 +65,11 @@ pub fn settings() -> Result<Settings, String> {
         letters: WALLPAPER.number(LETTERS)?.map_or(default.letters, |n| n as usize),
         typos: WALLPAPER.switch(TYPOS)?.unwrap_or(default.typos),
     };
-    Ok(Settings { processes: WALLPAPER.switch(PROCESSES)?.unwrap_or(false), opening })
+    Ok(Settings {
+        processes: WALLPAPER.switch(PROCESSES)?.unwrap_or(false),
+        opening,
+        background: WALLPAPER.switch(BACKGROUND)?.unwrap_or(true),
+    })
 }
 
 impl Paper {

@@ -64,7 +64,8 @@ EGL. Source in `hub/src/`:
 - Bluetooth lists the connected devices only; with none it says "none connected". Paired devices are not shown.
 - The clock is looked at once a second and redraws on the minute. The machine is read every 2 s, and only when a frame
   callback comes: the hub asks for one when a reading is due, so nothing is read while the compositor does not draw it
-  (the screen is locked, or windows cover the hub: `render/frames.rs`). The graphs hold the last 60 readings and have
+  (the screen is locked, or windows cover the hub: `render/frames.rs`); the card away is the exception
+  (`background_stats`, `mini.md`). The graphs hold the last 60 readings and have
   no gap marks. The links and levels (`status.rs`) are asked for with each reading and arrive when they arrive; what
   the machine lacks, or what does not answer, is left out.
 - The pointer highlights the row it moves over, scrolls a list with the wheel or a touchpad and shows the hand over a

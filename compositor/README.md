@@ -118,7 +118,6 @@ copy, without drawing it again.
 | Key                       | Action                                |
 |---------------------------|---------------------------------------|
 | Super (tap)               | the hub: its mini card over windows, the full hub on an empty workspace; again: put it away                      |
-| Super+M                   | the hub's mini card over the windows, shown or put away (`hub mini`)                                             |
 | Super + an unbound key    | bring up the hub and type the key there (the focused window sees only Super) |
 | Super+Return, Super+R     | terminal                              |
 | Super+Q                   | close window; with the hub in front, put the hub away instead |

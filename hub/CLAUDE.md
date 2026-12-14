@@ -10,7 +10,7 @@ This is the `hub/` project of the desk monorepo (see the root `CLAUDE.md`). One 
 binary). Shell commands run from the repository root.
 
 - `docs/overview.md`: how it fits together (the modules, the compositor's side, what could not be verified).
-- `docs/mini.md`: the mini hub, the card over the windows (`hub mini [pane]`, Super+M): its surfaces, its state and what
+- `docs/mini.md`: the mini hub, the card over the windows (`hub mini [pane]`, a Super tap over windows): its surfaces, its state and what
   it shares with the hub.
 - `docs/bluetooth.md`: the Bluetooth tool (`src/blu.rs`), its pairing agent and its test against a mock BlueZ.
 - `docs/design.md`: what the look is after; read it before changing how anything looks.
@@ -22,7 +22,8 @@ binary). Shell commands run from the repository root.
   looks are drafted in `deskkit/mockup/` first (root `CLAUDE.md`, "Drafting UI"), then ported; do not tune numbers here.
 - Both lists behave as the player's do, except that their searches are open from the start.
 - Configuration: the wallpaper (`wallpaper`, `blur`, `dim`, all optional) from `~/.config/desk/theme.toml`, overridden key
-  by key by `~/.config/desk/hub.toml` (`../wallpaper/`, prepared by `hub wallpaper`); in `hub.toml` also `processes = true` for a processes' column beside the apps, off by default (followed while the hub runs), and the environment variable `HUB_ICON_THEME`. The compositor's side (the `hub` namespace, Super, the autostart) is in
+  by key by `~/.config/desk/hub.toml` (`../wallpaper/`, prepared by `hub wallpaper`); in `hub.toml` also `processes = true` for a processes' column beside the apps, off by default (followed while the hub runs), `background_stats = false` not to read the card's figures while it is away
+  (on by default, `docs/mini.md`), and the environment variable `HUB_ICON_THEME`. The compositor's side (the `hub` namespace, Super, the autostart) is in
   `compositor/compositor/src/config.rs`.
 
 ## Checks
@@ -48,3 +49,5 @@ Packaging follows the root convention: `just hub::pkg` builds `pkg/PKGBUILD` as 
 ## Open
 
 - Draft, not built: the hub also drawing the windows of light tools in its own process (`docs/single-instance.md`).
+- Not built: doing the mini hub's first pass at start, so that its first showing is as quick as the rest; watching the
+  app folders instead of listing them at each showing. Figures: `docs/launcher-benchmarks.md`.

@@ -7,6 +7,10 @@
 
 use std::{
     collections::HashMap,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -144,6 +148,14 @@ pub struct Hub {
     close: bool,
     /// The network in use, for the mini hub's header.
     connection: mini::Connection,
+    /// The applications and the network are to be read once what there is has been drawn (`refresh`).
+    due_listing: bool,
+    /// So is the machine.
+    due_reading: bool,
+    /// The card's figures are read also while it is away.
+    background: bool,
+    /// The session is locked: nothing is read for a card nobody can see.
+    locked: Arc<AtomicBool>,
     /// This hub's clipboard tool is the one that watches.
     has_clipboard: bool,
     /// What is still being typed of the name of the tool that was opened by it.
@@ -190,6 +202,10 @@ impl Hub {
             close: false,
             connection: Default::default(),
             has_clipboard: true,
+            due_listing: false,
+            due_reading: false,
+            background: false,
+            locked: Default::default(),
             rest: None,
             leaving: None,
         };
@@ -202,21 +218,61 @@ impl Hub {
         Self { mini: true, has_clipboard: false, ..Self::new(ctx) }
     }
 
-    /// The mini hub is brought up: fresh, on `pane`.
+    /// The mini hub is brought up: fresh, on `pane`. It is drawn with what there already is, so that it is on screen at
+    /// once; what has to be read is read after that (`refresh`).
     pub fn summoned(&mut self, pane: Pane) {
         self.usage = Usage::load();
         // It follows no config while away: what it says is read as the card comes up.
         match paper::settings() {
-            Ok(settings) => self.panes.open_by(settings.opening),
+            Ok(settings) => {
+                self.panes.open_by(settings.opening);
+                self.background = settings.background;
+            }
             Err(err) => eprintln!("hub: {err}"),
         }
-        self.shown();
+        self.rest = None;
+        self.restart();
         self.switch(pane);
-        // The processors' load since the mini hub was last up says little: it is read again shortly.
-        self.reading = self.sampler.read();
-        self.connection = crate::mini::connection();
         self.time = Local::now();
-        self.read_at = Instant::now() - STATS_EVERY + AFTER_ACT;
+        self.due_listing = true;
+        // Kept read, the figures are current; the processes never are.
+        // Not kept while the screen was locked, say.
+        let old = self.read_at.elapsed() > 2 * STATS_EVERY;
+        self.due_reading = !self.background || old || self.lists_processes();
+    }
+
+    /// Whether there is something to read after the frame just drawn.
+    pub fn due(&self) -> bool {
+        self.due_listing || self.due_reading
+    }
+
+    /// Reads what `summoned` or a change of pane left for after the first frame. Says whether it did, and so whether
+    /// there is something else to draw.
+    pub fn refresh(&mut self) -> bool {
+        let due = self.due();
+        if std::mem::take(&mut self.due_listing) {
+            self.apps = apps::load();
+            self.connection = crate::mini::connection();
+        }
+        if std::mem::take(&mut self.due_reading) {
+            self.reading = self.sampler.read_with(self.lists_processes());
+            // The load since the last reading says little: it is read again shortly.
+            self.read_at = Instant::now() - STATS_EVERY + AFTER_ACT;
+        }
+        due
+    }
+
+    fn lists_processes(&self) -> bool {
+        self.panes.shown == Pane::Top || !self.mini && self.processes
+    }
+
+    /// Reads the machine for a card that is away, if the config asks for that.
+    pub fn read_unseen(&mut self) {
+        if self.background && !self.locked.load(Ordering::Relaxed) && self.sample_due() {
+            self.read_at = Instant::now();
+            self.reading = self.sampler.read_with(false);
+            self.connection = crate::mini::connection();
+        }
     }
 
     /// The mini hub is put away: the tool shown is closed and what was typed is gone.
@@ -248,6 +304,10 @@ impl Hub {
     /// Takes over what the config says now.
     fn follow_settings(&mut self) {
         let Some(settings) = self.paper.as_ref().map(Paper::settings) else { return };
+        if settings.processes && !self.processes {
+            // The column is new: its list is not waited for until the next reading.
+            self.due_reading = true;
+        }
         self.processes = settings.processes;
         self.panes.open_by(settings.opening);
     }
@@ -256,6 +316,12 @@ impl Hub {
     pub fn go_live(&mut self, ctx: &Context) {
         // The mini hub borrows the hub's watcher of the clipboard when it shows it.
         self.panes.go_live(ctx, self.has_clipboard);
+        if self.mini {
+            // For the figures of a card that was never brought up.
+            self.background = paper::settings().is_ok_and(|s| s.background);
+            self.locked = crate::mini::watch_lock();
+            self.connection = crate::mini::connection();
+        }
         self.shares.go_live(ctx);
     }
 
@@ -303,7 +369,7 @@ impl Hub {
         }
         if visible && self.read_at.elapsed() >= STATS_EVERY {
             self.read_at = Instant::now();
-            self.reading = self.sampler.read();
+            self.reading = self.sampler.read_with(self.lists_processes());
             self.history.push(&self.reading);
             if self.mini {
                 self.connection = crate::mini::connection();
@@ -578,6 +644,9 @@ impl Hub {
     fn open(&mut self, pane: Pane) {
         if pane == Pane::Apps {
             self.prompt = fresh();
+        }
+        if pane == Pane::Top && self.panes.shown != Pane::Top {
+            self.due_reading = true;
         }
         if pane == Pane::Top || self.panes.shown == Pane::Top {
             self.tasks.reset();
@@ -1490,6 +1559,36 @@ mod tests {
             Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers: Default::default() };
         drawn.extend(card(ctx, hub, vec![up]));
         drawn
+    }
+
+    #[test]
+    fn a_summoned_card_reads_after_it_is_drawn_and_processes_only_to_list_them() {
+        let (_, mut hub) = mini_hub();
+        hub.refresh();
+        hub.apps.clear();
+        hub.summoned(Pane::Apps);
+        assert!(hub.apps.is_empty() && hub.due(), "nothing is read before the first frame");
+        assert!(hub.refresh() && !hub.due() && !hub.refresh());
+        assert!(hub.reading.processes.is_empty() && hub.reading.ram_total > 0);
+        hub.switch(Pane::Top);
+        assert!(hub.refresh());
+        assert!(!hub.reading.processes.is_empty());
+    }
+
+    #[test]
+    fn a_card_that_is_away_is_read_for_only_if_the_config_asks() {
+        let (_, mut hub) = mini_hub();
+        hub.read_at = Instant::now() - STATS_EVERY;
+        hub.reading = Reading::default();
+        hub.read_unseen();
+        assert_eq!(hub.reading.ram_total, 0);
+        hub.background = true;
+        hub.locked.store(true, Ordering::Relaxed);
+        hub.read_unseen();
+        assert_eq!(hub.reading.ram_total, 0, "locked");
+        hub.locked.store(false, Ordering::Relaxed);
+        hub.read_unseen();
+        assert!(hub.reading.ram_total > 0 && hub.reading.processes.is_empty() && !hub.sample_due());
     }
 
     #[test]
