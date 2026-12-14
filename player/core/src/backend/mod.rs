@@ -78,6 +78,13 @@ impl Backend {
         Self::with_source(label, move || connect(&cfg), media, Box::new(wake))
     }
 
+    /// Like `spawn`, but with no desktop media controls: for a view of the player that comes and goes inside another
+    /// program. The thread ends soon after the `Backend` is dropped.
+    pub fn quiet(cfg: Config, wake: impl Fn() + Send + 'static) -> Self {
+        let label = cfg.mpd_addr.clone();
+        Self::with_source(label, move || connect(&cfg), |_| None, Box::new(wake))
+    }
+
     /// Starts the worker thread on any `Source`; `media` makes the desktop controls, if there are any.
     pub fn with_source(
         label: String,
@@ -106,6 +113,10 @@ impl Backend {
                     media.gone();
                 }
                 thread::sleep(Duration::from_secs(2));
+                // Nothing reads the state any more: there is no one to connect again for.
+                if Arc::strong_count(&s) == 1 {
+                    break;
+                }
             }
         });
         Self { shared, tx }

@@ -1,7 +1,8 @@
 # `player/egui/src/app.rs`
 
-The application: it owns the player connection, the two pages and everything the keys and the layout depend on.
-It implements `eframe::App`. What the keyboard and the pointer do is in
+The player as a view: it owns the player connection, the two pages and everything the keys and the layout depend on.
+It is the library's `Player` (`lib.rs`): `frame` draws it into a `Ui`, in the window of `main.rs` (which implements
+`eframe::App`, and keeps the zoom, the saved view and the scroll tuning) or inside the hub. What the keyboard and the pointer do is in
 `input.rs` (`input.md`).
 
 ## State (`App`)
@@ -13,11 +14,10 @@ It implements `eframe::App`. What the keyboard and the pointer do is in
 | `options`, `help` | The pane open in Now playing's place, if any: the options, or the keybinds. |
 | `keys`, `mouse_focus`, `sides`, `now_playing_scale` | From the config. |
 | `spaced`, `wide` | Facts of the last frame that `input.rs` needs: a space was typed; the window is wider than tall. |
-| `backend`, `covers`, `playbar`, `scrolling` | The player connection, the cover loader, the seek drag, scroll tuning. |
-| `state`, `remember_zoom`, `zoom` | What is saved between runs. |
+| `backend`, `covers`, `playbar` | The player connection, the cover loader, the seek drag. |
 
 ## One frame (`ui`)
-1. `scrolling.apply` (FastFrame's wheel/touchpad tuning) and `remember_zoom` (saves Ctrl +/- unless the config sets a scale).
+1. (In `main.rs`, before it: scroll tuning and remembering the zoom; after it: saving the view.)
 2. Snapshot of the player (`Backend::shared`): albums, queue, status, error, stored playlists. Build the `Env`.
 3. Without a song there is only the album grid, so the focus is Albums.
 4. `input` (`input.md`): routes this frame's key events, before anything is drawn.

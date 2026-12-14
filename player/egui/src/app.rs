@@ -6,12 +6,11 @@ use crate::{
     pages::{Env, albums, help, now_playing, options},
     playbar,
     player::Track,
-    state::{self, State},
     view::{Focus, View},
 };
 use deskkit::layout::{self, Sides};
 
-/// The application: the player connection, the two pages, the options pane and everything the keys and the layout
+/// The player as a view: its connection, the two pages, the options pane and everything the keys and the layout
 /// depend on (the focus, the view, the keybinds).
 pub struct App {
     pub(crate) backend: Backend,
@@ -40,21 +39,15 @@ pub struct App {
     pub(crate) mouse_focus: bool,
     /// The sides Now playing takes in the split view (config).
     pub(crate) sides: Sides,
-    /// What is saved between runs: the view, and the last scale when the config sets none.
-    state: State,
-    remember_zoom: bool,
-    zoom: f32,
-    /// Wheel and touchpad scrolling that feels like the platform's.
-    scrolling: fastframe_scroll::Scrolling,
 }
 
 impl App {
-    /// Builds the app from the config and the saved state. `zoom` is the UI scale the window already uses.
-    pub fn new(backend: Backend, cfg: &Config, state: State, zoom: f32, ctx: egui::Context) -> Self {
+    /// A player on `backend`, set up as the config says, in the view it was last left in.
+    pub fn new(backend: Backend, cfg: &Config, view: Option<View>, ctx: egui::Context) -> Self {
         Self {
             backend,
             covers: Covers::new(backend::art(cfg), ctx),
-            view: state.view.unwrap_or(View::Split),
+            view: view.unwrap_or(View::Split),
             focus: Focus::Albums,
             spaced: false,
             wide: true,
@@ -68,11 +61,24 @@ impl App {
             now_playing_scale: cfg.now_playing_scale,
             mouse_focus: cfg.mouse_focus,
             sides: Sides { right: cfg.now_playing_right, bottom: cfg.now_playing_bottom },
-            state,
-            remember_zoom: cfg.ui_scale.is_none(),
-            zoom,
-            scrolling: Default::default(),
         }
+    }
+
+    /// Split or single, as the keys have left it.
+    pub fn view(&self) -> View {
+        self.view
+    }
+
+    /// Shows one page at a time, for a room too narrow for both.
+    pub fn show_single(&mut self) {
+        self.view = View::Single;
+    }
+
+    /// Nothing is open or being typed that Esc would close first: a program that shows the player inside itself may
+    /// take Esc as leaving it.
+    pub fn at_rest(&self) -> bool {
+        let prompt = if self.focus == Focus::Albums { &self.albums.prompt } else { &self.np.prompt };
+        !self.help && self.options.is_none() && !prompt.prompting() && !prompt.takes_text()
     }
 
     /// Carries out what was chosen in the open options and closes them.
@@ -83,18 +89,10 @@ impl App {
     }
 }
 
-impl eframe::App for App {
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
-        deskkit::input::drop_tab(raw);
-    }
-
-    /// One frame: read the player, move the focus, handle the keys, draw the playbar and the pages, then act on what
-    /// the options chose.
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // First thing in the frame, before any scroll area reads the input.
-        self.scrolling.apply(ui.ctx());
-        self.remember_zoom(ui.ctx());
-
+impl App {
+    /// One frame into `ui`: read the player, move the focus, handle the keys, draw the playbar and the pages, then act
+    /// on what the options chose.
+    pub fn frame(&mut self, ui: &mut egui::Ui) {
         let (albums, queue, status, error, playlists) = {
             let s = self.backend.shared.lock().unwrap();
             (s.albums.clone(), s.queue.clone(), s.status.clone(), s.error.clone(), s.playlists.clone())
@@ -125,12 +123,6 @@ impl eframe::App for App {
         {
             self.focus = self.focus.toggled();
         }
-        // Remember the view for the next start.
-        if self.state.view != Some(self.view) {
-            self.state.view = Some(self.view);
-            state::save(&self.state);
-        }
-
         let chosen = self.pages(ui, &env, current, focus, error.as_deref());
 
         // Playing an album replaced the queue, which is therefore in number order again.
@@ -149,18 +141,6 @@ impl eframe::App for App {
 }
 
 impl App {
-    /// Ctrl +/- changes egui's zoom factor; remember it for the next start unless the config sets one.
-    fn remember_zoom(&mut self, ctx: &egui::Context) {
-        let zoom = ctx.zoom_factor();
-        if (zoom - self.zoom).abs() > 1e-3 {
-            self.zoom = zoom;
-            if self.remember_zoom {
-                self.state.ui_scale = Some(zoom);
-                state::save(&self.state);
-            }
-        }
-    }
-
     /// The page or pages: both side by side, or the one with the focus; the options and the keybinds take Now playing's
     /// place, or the whole window in the single view. Returns what a click on an option chose.
     fn pages(

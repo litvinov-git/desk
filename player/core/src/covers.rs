@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -42,6 +43,8 @@ pub struct Loader {
     pending: HashSet<Key>,
     queue: Queue,
     started: bool,
+    /// The loader is gone: the workers are to end.
+    closed: Arc<AtomicBool>,
     wake: Arc<dyn Fn() + Send + Sync>,
     tx: Sender<(Key, Option<Image>)>,
     rx: Receiver<(Key, Option<Image>)>,
@@ -57,6 +60,7 @@ impl Loader {
             pending: HashSet::new(),
             queue: Default::default(),
             started: false,
+            closed: Default::default(),
             wake: Arc::new(wake),
             tx,
             rx,
@@ -70,7 +74,8 @@ impl Loader {
             for _ in 0..WORKERS {
                 let (q, tx, wake, art, disk) =
                     (self.queue.clone(), self.tx.clone(), self.wake.clone(), self.art.clone(), self.disk.clone());
-                std::thread::spawn(move || worker(q, tx, wake, art, disk));
+                let closed = self.closed.clone();
+                std::thread::spawn(move || worker(q, tx, wake, art, disk, closed));
             }
         }
         let key = (cover.clone(), size);
@@ -92,6 +97,16 @@ impl Loader {
     }
 }
 
+impl Drop for Loader {
+    fn drop(&mut self) {
+        let (jobs, signal) = &*self.queue;
+        // Under the lock, so that no worker is between its check and its wait.
+        let _jobs = jobs.lock();
+        self.closed.store(true, Ordering::Relaxed);
+        signal.notify_all();
+    }
+}
+
 /// Takes the most recently requested cover first, so what scrolls into view loads first.
 fn worker(
     queue: Queue,
@@ -99,12 +114,16 @@ fn worker(
     wake: Arc<dyn Fn() + Send + Sync>,
     art: Art,
     disk: Option<PathBuf>,
+    closed: Arc<AtomicBool>,
 ) {
     let (jobs, signal) = &*queue;
     loop {
         let key = {
             let mut jobs = jobs.lock().unwrap();
             loop {
+                if closed.load(Ordering::Relaxed) {
+                    return;
+                }
                 if let Some(k) = jobs.pop() {
                     break k;
                 }
