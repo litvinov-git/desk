@@ -13,7 +13,7 @@ use super::{Place, Tool};
 const BOTH: f32 = 1000.0;
 
 #[derive(Default)]
-pub struct Mpd {
+pub struct Mus {
     live: Option<Context>,
     player: Option<Player>,
     /// Why there is no player.
@@ -25,7 +25,7 @@ pub struct Mpd {
     prompt: Prompt,
 }
 
-impl Mpd {
+impl Mus {
     fn start(&mut self, ctx: &Context) -> Result<Player, String> {
         let cfg = Config::load(None)?;
         let wake = ctx.clone();
@@ -34,7 +34,7 @@ impl Mpd {
     }
 }
 
-impl Tool for Mpd {
+impl Tool for Mus {
     fn go_live(&mut self, ctx: &Context) {
         self.live = Some(ctx.clone());
     }
@@ -110,13 +110,13 @@ mod tests {
 
     #[test]
     fn nothing_runs_before_the_hub_does_and_esc_leaves() {
-        let mut mpd = Mpd::default();
-        mpd.open();
-        assert!(mpd.player.is_none() && mpd.captures() && mpd.fills());
+        let mut mus = Mus::default();
+        mus.open();
+        assert!(mus.player.is_none() && mus.captures() && mus.fills());
         let ctx = Context::default();
         let connect = || Ok(Box::new(Fake::new(3)) as Box<dyn Source>);
         let backend = Backend::with_source("fake".into(), connect, |_| None, Box::new(|| {}));
-        mpd.player = Some(Player::new(backend, &Config::default(), None, ctx));
+        mus.player = Some(Player::new(backend, &Config::default(), None, ctx));
         let esc = Event::Key {
             key: Key::Escape,
             physical_key: Some(Key::Escape),
@@ -124,7 +124,7 @@ mod tests {
             repeat: false,
             modifiers: Default::default(),
         };
-        mpd.event(&esc, &Keymap::default());
-        assert!(mpd.left() && !mpd.left());
+        mus.event(&esc, &Keymap::default());
+        assert!(mus.left() && !mus.left());
     }
 }

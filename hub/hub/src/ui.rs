@@ -523,7 +523,7 @@ impl Hub {
                     self.carry_out(act);
                 }
             }
-            Pane::Net | Pane::Blu | Pane::Audio | Pane::Clp | Pane::Wrk | Pane::Pic | Pane::Mpd => {
+            Pane::Net | Pane::Blu | Pane::Audio | Pane::Clp | Pane::Wrk | Pane::Pic | Pane::Mus => {
                 let place = Place { rect, scale, unit, keys: &self.keys, focused, pointed, help };
                 if let Some(tool) = self.panes.tool() {
                     tool.show(ui, place);
@@ -567,7 +567,7 @@ impl Hub {
             Action::Clp => self.open(Pane::Clp),
             Action::Wrk => self.open(Pane::Wrk),
             Action::Pic => self.open(Pane::Pic),
-            Action::Mpd => self.open(Pane::Mpd),
+            Action::Mus => self.open(Pane::Mus),
             Action::Screen | Action::Lock | Action::Logout | Action::Reboot | Action::Shut => {
                 self.launch = Some(Start::System(action))
             }

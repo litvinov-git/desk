@@ -22,7 +22,7 @@ pub enum Action {
     Clp,
     Wrk,
     Pic,
-    Mpd,
+    Mus,
     Screen,
     Lock,
     Logout,
@@ -40,7 +40,7 @@ pub const ACTIONS: [(Action, &str, &str, Glyph); 13] = [
     (Action::Clp, "clp", "Clipboard history", Glyph::Clipboard),
     (Action::Wrk, "wrk", "Open windows", Glyph::Window),
     (Action::Pic, "pic", "Wallpaper", Glyph::Picture),
-    (Action::Mpd, "mpd", "Music player", Glyph::Music),
+    (Action::Mus, "mus", "Music player", Glyph::Music),
     (Action::Screen, "screen", "Take a screenshot", Glyph::Screen),
     (Action::Lock, "lock", "Lock the screen", Glyph::Lock),
     (Action::Logout, "logout", "Back to the login screen", Glyph::Logout),
@@ -303,7 +303,7 @@ mod tests {
     #[test]
     fn a_name_is_taken_as_soon_as_no_other_starts_so() {
         for (query, name) in
-            [("n", "net"), ("a", "audio"), ("m", "mpd"), ("t", "top"), ("sc", "screen"), ("wall", "pic")]
+            [("n", "net"), ("a", "audio"), ("m", "mus"), ("t", "top"), ("sc", "screen"), ("wall", "pic")]
         {
             assert_eq!(settled(query), Some(name), "{query}");
         }

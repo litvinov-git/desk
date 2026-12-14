@@ -6,7 +6,7 @@ place, what the tool shown says about itself, `Tool::info`) over what would have
 
 ## Using it
 
-    hub mini [apps|menu|top|net|blu|audio|clp|wrk|pic]
+    hub mini [apps|menu|top|net|blu|audio|clp|wrk|pic|mus]
 
 The desktop's compositor binds it to Super+M. It shows the card (on the pane named, else the applications), and put
 again puts it away; with another pane it switches to it. Any other compositor can bind the same command. The screenshot,

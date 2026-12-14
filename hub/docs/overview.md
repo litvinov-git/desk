@@ -93,7 +93,7 @@ EGL. Source in `hub/src/`:
   Sound, Bluetooth and the pictures start with no search; the networks keep theirs only while none is joined.
 - Shift with a motion goes first to the tool's panels (`Tool::panel`: the pictures' directories, outputs and inputs,
   the network lists), then to the hub's columns.
-- `mpd` (`tools/mpd.rs`) is the player's own view (`mpdgrid::Player`, `player/egui` as a library) on the whole screen,
+- `mus` (`tools/mus.rs`) is the player's own view (`mpdgrid::Player`, `player/egui` as a library) on the whole screen,
   or on the whole of the mini hub's card, one page at a time there. It reads the player's config
   (`~/.config/mpdgrid/config.toml`), connects while it is shown and registers no media controls. It has the player's
   keys, and the hub sees only the Esc that leaves it.

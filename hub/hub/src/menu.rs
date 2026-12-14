@@ -31,7 +31,7 @@ pub enum Pane {
     Clp,
     Wrk,
     Pic,
-    Mpd,
+    Mus,
 }
 
 #[derive(Default)]
@@ -46,14 +46,14 @@ pub struct Panes {
     pub clp: tools::clp::Clp,
     pub wrk: tools::wrk::Wrk,
     pub pic: tools::pic::Pic,
-    pub mpd: tools::mpd::Mpd,
+    pub mus: tools::mus::Mus,
 }
 
 impl Panes {
     /// Lets the tools run their programs and threads: only on the hub that runs.
     /// Without `clipboard`, the clipboard's history is left alone: it is watched once in the process.
     pub fn go_live(&mut self, ctx: &Context, clipboard: bool) {
-        for pane in [Pane::Net, Pane::Blu, Pane::Audio, Pane::Clp, Pane::Wrk, Pane::Pic, Pane::Mpd] {
+        for pane in [Pane::Net, Pane::Blu, Pane::Audio, Pane::Clp, Pane::Wrk, Pane::Pic, Pane::Mus] {
             if pane == Pane::Clp && !clipboard {
                 continue;
             }
@@ -102,7 +102,7 @@ impl Panes {
             Pane::Clp => &mut self.clp,
             Pane::Wrk => &mut self.wrk,
             Pane::Pic => &mut self.pic,
-            Pane::Mpd => &mut self.mpd,
+            Pane::Mus => &mut self.mus,
         })
     }
 
@@ -116,7 +116,7 @@ impl Panes {
             Pane::Clp => &self.clp,
             Pane::Wrk => &self.wrk,
             Pane::Pic => &self.pic,
-            Pane::Mpd => &self.mpd,
+            Pane::Mus => &self.mus,
         })
     }
 }
@@ -143,7 +143,7 @@ pub fn perform(action: Action) {
         | Action::Clp
         | Action::Wrk
         | Action::Pic
-        | Action::Mpd => {}
+        | Action::Mus => {}
     }
 }
 

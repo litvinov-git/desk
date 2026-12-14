@@ -7,7 +7,7 @@
 pub mod audio;
 pub mod blu;
 pub mod clp;
-pub mod mpd;
+pub mod mus;
 pub mod net;
 pub mod pic;
 pub mod wrk;

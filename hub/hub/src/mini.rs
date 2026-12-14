@@ -37,7 +37,7 @@ const PANES: [(&str, Pane); 10] = [
     ("clp", Pane::Clp),
     ("wrk", Pane::Wrk),
     ("pic", Pane::Pic),
-    ("mpd", Pane::Mpd),
+    ("mus", Pane::Mus),
 ];
 
 /// The longest command taken.
