@@ -9,9 +9,9 @@ EGL. Source in `hub/src/`:
 | `apps.rs` | XDG desktop entries (all `applications` dirs, `Exec` field codes, `OnlyShowIn`, `NoDisplay`; entries whose `TryExec` or `Exec` program is not installed are left out), search with `deskkit::search` (name x4 and abbreviatable; keywords x2, description, id as written), launching, typed commands | no |
 | `icons.rs` | freedesktop icon theme lookup (`index.theme` directories and `Inherits`, then `hicolor`, then `pixmaps`), PNG (`png`) and SVG (`resvg`) decoding | no |
 | `clock.rs` | local time via `localtime_r`, as text | no |
-| `paper.rs` | `hub.toml`: a thread that follows it (the wallpaper, `processes`) and has the pictures prepared (`hub wallpaper`, the `wallpaper` crate), and the texture for each screen size | no |
+| `paper.rs` | `hub.toml`: a thread that follows it (the wallpaper, `processes`; `background_stats` for the card) and has the pictures prepared (`hub wallpaper`, the `wallpaper` crate), and the texture for each screen size | no |
 | `usage.rs` | how often each application was launched from the hub | no |
-| `mini.rs`, `wl/mini.rs` | the mini hub, the card over the windows (`mini.md`): `hub mini`'s socket, the focused monitor, the connection; its surfaces | `wl/mini.rs` |
+| `mini.rs`, `wl/mini.rs` | the mini hub, the card over the windows (`mini.md`): the socket that `hub mini` and the compositor write to, the focused monitor, the connection, following the lock; its surfaces | `wl/mini.rs` |
 | `ui.rs` | the egui side: the three columns, the focus between them, launching and ending processes, using `deskkit` (`focus`, `hub`, `items`, `monitor`, `prompt`, `routing`, `system`, `tasks`) | no |
 | `menu.rs` | what takes the apps' place (the actions, processes, networks, outputs), and what is done outside: the pickers' threads, the screenshot, the lock, the power | no |
 | `net.rs`, `net/` | the network tool's backend: NetworkManager over D-Bus, a thread that lives while the tool is shown (`network.md`) | no |
