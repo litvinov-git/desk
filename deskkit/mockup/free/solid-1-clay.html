@@ -1,0 +1,169 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hub, solid ground 1: clay</title>
+<!-- Tonal sheets on a warm charcoal ground: depth from three steps of one warm hue, two filled colour blocks (time,
+     battery) as the focal points, thick controls instead of hairlines. Fake data. -->
+<style>
+  @font-face { font-family:Fig; src:url(../fonts/Figtree.ttf); font-weight:300 900; }
+  :root { --ground:#221d1c; --sheet:#2e2826; --raise:#3b3431; --ink:#f3e9e1; --soft:#cdbfb4; --mute:#a2938a;
+          --apricot:#eca57c; --sage:#b4c49a; --sky:#9db9cc; --on:#2b1c14; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; overflow:hidden; background:var(--ground); }
+  body { color:var(--ink); font:500 15px/1.35 Fig, sans-serif; font-variant-numeric:tabular-nums; }
+  #page { height:100vh; max-width:2100px; margin:0 auto; padding:28px; display:grid; gap:20px;
+          grid-template-columns:clamp(400px,23vw,480px) minmax(0,1fr) clamp(380px,22vw,460px); grid-template-rows:minmax(0,1fr); }
+  .col { display:flex; flex-direction:column; gap:20px; min-height:0; }
+  .sheet { background:var(--sheet); border-radius:28px; padding:24px 26px; box-shadow:0 1px 0 #ffffff0a inset, 0 14px 30px #0000002e; }
+  .grow { flex:1; min-width:0; } .row { display:flex; align-items:center; gap:12px; }
+  .label { font-size:14px; font-weight:600; color:var(--mute); }
+  .clock { background:var(--apricot); color:var(--on); padding:24px 30px 28px; }
+  .time { font-size:132px; font-weight:700; letter-spacing:-.05em; line-height:1.02; margin-left:-6px; }
+  .date { font-size:23px; font-weight:600; letter-spacing:-.01em; }
+  .day { display:flex; gap:4px; margin-top:22px; } .day i { flex:1; height:8px; border-radius:4px; background:#2b1c1426; } .day i.p { background:var(--on); } .day i.n { background:linear-gradient(90deg,var(--on) 12%,#2b1c1426 12%); }
+  .stat { display:grid; grid-template-columns:1fr auto; align-items:end; row-gap:10px; }
+  .stat + .stat { margin-top:24px; }
+  .num { font-size:36px; font-weight:700; letter-spacing:-.03em; line-height:1; } .num small { font-size:17px; font-weight:600; color:var(--mute); letter-spacing:0; margin-left:4px; }
+  .meter { grid-column:1/-1; height:12px; border-radius:6px; background:var(--raise); overflow:hidden; } .meter i { display:block; height:100%; border-radius:6px; }
+  .cores { grid-column:1/-1; display:grid; grid-template-columns:repeat(8,1fr); gap:6px; height:clamp(64px,calc(46vh - 345px),320px); }
+  .cores i { position:relative; background:var(--raise); border-radius:8px; overflow:hidden; } .cores i::after { content:""; position:absolute; left:0; right:0; bottom:0; height:var(--v); background:var(--apricot); }
+  .slide { position:relative; height:54px; border-radius:18px; background:var(--raise); overflow:hidden; }
+  .slide + .slide { margin-top:10px; }
+  .slide i { position:absolute; inset:0 auto 0 0; background:var(--c); border-radius:0 8px 8px 0; }
+  .slide div { position:absolute; inset:0; display:flex; align-items:center; justify-content:space-between; padding:0 18px; font-weight:700; }
+  .slide .g { color:var(--on); } .slide.off .g, .slide.off span { color:var(--mute); }
+  .search { display:flex; align-items:center; gap:14px; height:72px; padding:0 14px 0 26px; border-radius:36px; background:var(--sheet); color:var(--mute); font-size:19px; box-shadow:0 14px 30px #0000002e; }
+  .caret { width:2px; height:26px; background:var(--apricot); margin-right:-8px; }
+  .pill { display:inline-flex; align-items:center; gap:7px; height:40px; padding:0 17px; border-radius:20px; background:var(--raise); color:var(--soft); font-size:14px; font-weight:600; white-space:nowrap; }
+  .pill u { text-underline-offset:3px; text-decoration-color:var(--apricot); text-decoration-thickness:2px; }
+  .apps { flex:1; min-height:0; display:grid; grid-template-columns:repeat(var(--n),1fr); grid-auto-rows:minmax(0,190px); align-content:start; padding:18px; row-gap:6px; column-gap:6px; }
+  .app { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; border-radius:22px; min-width:0; align-self:center; height:min(100%,180px); }
+  .app.sel { background:var(--raise); box-shadow:0 0 0 2px var(--apricot) inset; }
+  .app b { font-weight:600; font-size:15.5px; }
+  .foot { display:flex; align-items:center; gap:10px; }
+  .batt { background:var(--sage); color:#1f2715; }
+  .batt .num { font-size:56px; } .batt .num small { color:#1f2715; opacity:.7; font-size:24px; }
+  .bt { display:grid; grid-template-columns:40px 1fr auto; gap:14px; align-items:center; height:52px; }
+  .dot { width:40px; height:40px; border-radius:14px; background:var(--raise); display:grid; place-items:center; color:var(--sky); }
+  .net { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:16px 0 14px; }
+  .tile { background:var(--raise); border-radius:18px; padding:12px 16px 0; overflow:hidden; }
+  .tile .num { font-size:26px; } .tile .num small { font-size:13px; } .tile svg.sp { display:block; margin:6px -16px 0; width:calc(100% + 32px); }
+  .proc { display:grid; grid-template-columns:1fr 62px 80px; height:34px; align-items:center; font-size:15px; }
+  .proc div + div { text-align:right; color:var(--mute); }
+  @media (max-height:1000px) { .time { font-size:100px; } }
+</style>
+<div id="page">
+  <div class="col">
+    <div class="sheet clock"><div class="time">14:07</div><div class="date">Monday, 14 December</div><div class="day" id="day"></div></div>
+    <div class="sheet" id="sys" style="flex:1;display:flex;flex-direction:column;justify-content:space-between"></div>
+    <div class="sheet" id="levels" style="padding:14px"></div>
+  </div>
+  <div class="col">
+    <div class="search"></div>
+    <div class="sheet apps" id="apps"></div>
+    <div class="foot">
+      <span class="pill"><span><u>f</u>ind</span></span><span class="pill"><span><u>s</u>ort</span></span><span class="pill"><span>? help</span></span>
+      <div class="grow"></div><span class="label">21 applications, most used first</span>
+    </div>
+  </div>
+  <div class="col">
+    <div class="sheet batt" id="batt"></div>
+    <div class="sheet" id="net"></div>
+    <div class="sheet" id="procs" style="flex:1;min-height:0;overflow:hidden"></div>
+  </div>
+</div>
+<script>
+// Line glyphs (24x24), and stand-in application icons (original drawings; the hub shows the real ones). Fake data.
+const G = {
+  search:'<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
+  wifi:'<path d="M3 9.2a13.5 13.5 0 0 1 18 0M6.2 12.7a8.8 8.8 0 0 1 11.6 0M9.4 16.1a4.2 4.2 0 0 1 5.2 0"/><path d="M12 19.3h.01"/>',
+  bt:'<path d="m7 7.5 10 9-5 4.5V3l5 4.5-10 9"/>',
+  head:'<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6.5" rx="1.8"/><rect x="16.5" y="14" width="4" height="6.5" rx="1.8"/>',
+  mouse:'<rect x="6.5" y="3.5" width="11" height="17" rx="5.5"/><path d="M12 7v3.5"/>',
+  keys:'<rect x="2.5" y="6.5" width="19" height="11" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/>',
+  sun:'<circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M2.8 12h2M19.2 12h2M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4"/>',
+  vol:'<path d="M11 5.5 6.5 9H3v6h3.5l4.5 3.5zM15 9a4.5 4.5 0 0 1 0 6M18 6.5a8.5 8.5 0 0 1 0 11"/>',
+  mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
+  micoff:'<path d="M3.5 3.5l17 17M9 9v2a3 3 0 0 0 4.8 2.4M15 9.5V6a3 3 0 0 0-5.7-1.3M5.5 11.5a6.5 6.5 0 0 0 11 4.7M18.5 11.5v.5M12 18v3"/>',
+  bat:'<rect x="2.5" y="7.5" width="17" height="9" rx="2.5"/><path d="M22 10.8v2.4M6 10.8v2.4M9.4 10.8v2.4M12.8 10.8v2.4"/>',
+  cpu:'<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.8V6M14.5 2.8V6M9.5 18v3.2M14.5 18v3.2M2.8 9.5H6M2.8 14.5H6M18 9.5h3.2M18 14.5h3.2"/>',
+  ram:'<rect x="3" y="6" width="18" height="10" rx="2"/><path d="M6.5 16v3M12 16v3M17.5 16v3M8 9.5v3M12 9.5v3M16 9.5v3"/>',
+  disk:'<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M3.5 14h17M7.5 17h.01"/>',
+  down:'<path d="M12 4.5v15M6.5 14l5.5 5.5 5.5-5.5"/>', up:'<path d="M12 19.5v-15M6.5 10 12 4.5 17.5 10"/>',
+  temp:'<path d="M10 14V5.5a2 2 0 0 1 4 0V14a4 4 0 1 1-4 0z"/>',
+};
+const g = (n, s = 18, w = 1.7, c = 'currentColor') =>
+  `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" style="flex:none;display:block">${G[n]}</svg>`;
+
+// name, what it is, two colours, shape, drawing (white, in a 48x48 box)
+const APPS = [
+  ['Firefox','Web browser','#ff9a4d','#d9485f','o','<circle cx="24" cy="24" r="11"/><path d="M13 24h22M24 13c-8 7-8 15 0 22M24 13c8 7 8 15 0 22"/>'],
+  ['Files','File manager','#5fa8f0','#2f6fd0','s','<path d="M12 17a3 3 0 0 1 3-3h6l3 4h9a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3z"/>'],
+  ['Ghostty','Terminal','#4a4e63','#20222e','s','<path d="m14 18 7 6-7 6M25 31h10"/>'],
+  ['Telegram','Messages','#4fc0e8','#2088c4','o','<path d="m12 23 24-10-5 23-8-6-4 5v-8l11-9-15 8z"/>'],
+  ['Discord','Voice and chat','#8b8ff5','#5058d8','s','<path d="M13 16h22v14H22l-7 6v-6h-2z"/><path d="M20 23h.01M28 23h.01"/>'],
+  ['Emacs','Text editor','#b084d8','#6b4aa8','o','<path d="M31 16H18l12 8-13 8h15"/>'],
+  ['GIMP','Image editor','#c9a878','#8a6a48','s','<path d="M32 13 21 27M19 27c-5 1-3 7-8 8 5 3 13 1 12-5z"/>'],
+  ['mpv','Video player','#8a4f8f','#4d2458','o','<path d="M20 16.5 33 24l-13 7.5z" fill="#fff"/>'],
+  ['Music','mpdgrid','#f0708a','#b8385f','s','<path d="M19 33V15l15-3v18"/><circle cx="15" cy="33" r="4"/><circle cx="30" cy="30" r="4"/>'],
+  ['Helix','Text editor','#8f7be0','#4b3a8f','s','<path d="M15 14c0 10 18 10 18 20M33 14c0 10-18 10-18 20M19 19h10M19 29h10"/>'],
+  ['btop++','Resource monitor','#e06060','#8e2b35','s','<path d="M14 34V24M21 34V14M28 34V20M35 34V28"/>'],
+  ['Chrome','Web browser','#6fc48a','#2f8a66','o','<circle cx="24" cy="24" r="6"/><circle cx="24" cy="24" r="12"/><path d="M24 18h11M19 27l-6-9M29 27l-5 9"/>'],
+  ['Calc','Spreadsheet','#58c089','#23835c','d','<path d="M16 20h16M16 26h16M16 32h16M24 20v12"/>'],
+  ['Writer','Documents','#62a0e8','#2a62b8','d','<path d="M17 20h14M17 26h14M17 32h9"/>'],
+  ['Kdenlive','Video editor','#6c86a8','#35465f','s','<rect x="12" y="15" width="24" height="18" rx="2"/><path d="M18 15v18M30 15v18M12 21h6M12 27h6M30 21h6M30 27h6"/>'],
+  ['Settings','System','#8e939e','#555a66','o','<circle cx="24" cy="24" r="5"/><path d="M24 12v5M24 31v5M12 24h5M31 24h5M15.5 15.5 19 19M29 29l3.5 3.5M32.5 15.5 29 19M19 29l-3.5 3.5"/>'],
+  ['Mail','E-mail','#efb04f','#c4761f','s','<rect x="12" y="16" width="24" height="17" rx="2.5"/><path d="m13 18 11 9 11-9"/>'],
+  ['Notes','Plain notes','#e8cf6a','#b7962e','d','<path d="M17 21h14M17 27h10"/>'],
+  ['Calendar','Events','#e8776a','#b4473f','s','<rect x="13" y="15" width="22" height="20" rx="3"/><path d="M13 22h22M19 12v6M29 12v6"/>'],
+  ['Camera','Photos','#74b7b4','#357a80','s','<path d="M12 19h6l3-4h6l3 4h6v15H12z"/><circle cx="24" cy="26" r="5"/>'],
+  ['Books','Reader','#c07a5a','#83452f','d','<path d="M24 18c-3-2-6-2-9-1v17c3-1 6-1 9 1 3-2 6-2 9-1V17c-3-1-6-1-9 1zM24 18v17"/>'],
+];
+let gid = 0;
+function appIcon(i, size) {
+  const [, , a, b, shape, d] = APPS[i % APPS.length], id = 'g' + gid++;
+  const base = shape === 'o' ? `<circle cx="24" cy="24" r="22" fill="url(#${id})"/>`
+    : shape === 'd' ? `<path d="M10 5a3 3 0 0 1 3-3h17l11 11v30a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3z" fill="url(#${id})"/><path d="M30 2v8a3 3 0 0 0 3 3h8z" fill="#ffffff55"/>`
+    : `<rect x="3" y="3" width="42" height="42" rx="12" fill="url(#${id})"/>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 48 48" style="display:block;flex:none"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>${base}<g fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${d}</g></svg>`;
+}
+const PROCS = [['firefox',8.2,'1.4 GB'],['Isolated Web Co',1.2,'640 MB'],['Telegram',0.1,'410 MB'],['ghostty',3.1,'212 MB'],['compositor',1.7,'96 MB'],['hub',0.4,'78 MB'],['Xwayland',0.3,'64 MB'],['mpdgrid',0.2,'52 MB'],['containerd',0.1,'45 MB'],['mpd',0.6,'38 MB'],['wireplumber',0.2,'34 MB'],['systemd',0,'14 MB'],['udisksd',0,'12 MB'],['pipewire',0.3,'11 MB'],['iwd',0,'9 MB'],['bluetoothd',0,'8 MB'],['polkitd',0,'7 MB'],['dbus-broker',0,'6 MB']];
+// A plausible, repeatable history: n values in 0..1 round base, with a burst.
+function series(n, seed, base, amp, burst) {
+  let v = base, s = seed;
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  return Array.from({length: n}, (_, i) => {
+    v += (rnd() - .5) * amp; v += (base - v) * .18;
+    const b = burst ? Math.exp(-((i - n * burst) ** 2) / (n * n * .0016)) * .45 : 0;
+    return Math.max(.03, Math.min(.97, v + b));
+  });
+}
+const $ = id => document.getElementById(id);
+$('day').innerHTML = Array.from({length:24}, (_, h) => `<i class="${h < 14 ? 'p' : h === 14 ? 'n' : ''}"></i>`).join('');
+document.querySelector('.search').innerHTML = `${g('search', 22, 2)}<div class="caret"></div><span class="grow">Find an application</span>`;
+$('sys').innerHTML = `
+  <div class="stat"><div class="label">Processor · 54 °C · 3.2 GHz</div><div class="num">12<small>%</small></div>
+    <div class="cores">${[34,8,61,5,12,22,4,88].map(v => `<i style="--v:${v}%"></i>`).join('')}</div></div>
+  <div class="stat"><div class="label">Memory · of 16 GB</div><div class="num">5.1<small>GB</small></div><div class="meter"><i style="width:32%;background:var(--sky)"></i></div></div>
+  <div class="stat"><div class="label">System disk · of 476 GB</div><div class="num">290<small>GB</small></div><div class="meter"><i style="width:61%;background:var(--sage)"></i></div></div>
+  <div class="stat"><div class="label">Home disk · of 916 GB</div><div class="num">750<small>GB</small></div><div class="meter"><i style="width:82%;background:var(--sage)"></i></div></div>`;
+$('levels').innerHTML = [['sun',60,'60%','var(--apricot)'],['vol',74,'74%','var(--apricot)'],['micoff',0,'Muted','var(--apricot)']].map(([n,v,t,c]) =>
+  `<div class="slide ${v ? '' : 'off'}"><i style="width:${v}%;--c:${c};background:${c}"></i><div><span class="g">${g(n, 22, 2)}</span><span style="${v > 90 ? 'color:var(--on)' : ''}">${t}</span></div></div>`).join('');
+$('batt').innerHTML = `<div class="row">${g('bat', 24, 2)}<span style="font-weight:700">Battery</span><div class="grow"></div><span style="font-weight:600">4 h 10 m left</span></div>
+  <div class="num" style="margin-top:16px">82<small>%</small></div>
+  <div style="height:12px;border-radius:6px;background:#1f271526;margin-top:14px"><div style="width:82%;height:100%;border-radius:6px;background:#1f2715"></div></div>`;
+const spark = (seed, base, burst, c) => { const p = series(60, seed, base, .16, burst).map((v, i) => `${(i * 200 / 59).toFixed(1)},${(44 - v * 40).toFixed(1)}`).join(' ');
+  return `<svg class="sp" viewBox="0 0 200 44" preserveAspectRatio="none" height="44"><polygon points="0,44 ${p} 200,44" fill="${c}" opacity=".32"/><polyline points="${p}" fill="none" stroke="${c}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`; };
+$('net').innerHTML = `
+  <div class="row" style="gap:14px"><div class="dot" style="background:var(--sky);color:#16232c">${g('wifi', 22, 2)}</div><div class="grow"><div style="font-size:19px;font-weight:700">Homelab 5G</div><div class="label">−52 dBm · 5.2 GHz</div></div></div>
+  <div class="net">${[['down','2.4','MB/s',7,.3,.7,'#9db9cc'],['up','38','KB/s',11,.2,0,'#9db9cc']].map(([i,v,u,s,b,br,c]) =>
+    `<div class="tile"><div class="row" style="gap:6px">${g(i, 16, 2, c)}<span class="num">${v}<small>${u}</small></span></div>${spark(s, b, br, c)}</div>`).join('')}</div>
+  ${[['head','WH-1000XM4','80%'],['mouse','MX Master 3','55%'],['keys','K380 Keyboard','']].map(([i,n,b]) => `<div class="bt"><div class="dot">${g(i, 20)}</div><span>${n}</span><span class="label">${b}</span></div>`).join('')}`;
+function draw() {
+  const a = $('apps'), w = a.clientWidth - 36, h = a.clientHeight - 36, cols = Math.max(3, Math.min(7, Math.floor(w / 170))), rows = Math.max(2, Math.floor(h / 140));
+  a.style.setProperty('--n', cols);
+  $('procs').innerHTML = `<div class="proc" style="height:28px"><div class="label">412 processes · up 3 d 4 h</div><div class="label">CPU</div><div class="label">Memory</div></div>` +
+    PROCS.slice(0, Math.max(3, Math.floor(($('procs').clientHeight - 76) / 34))).map(([n,c,m]) => `<div class="proc"><div>${n}</div><div>${c.toFixed(1)}</div><div>${m}</div></div>`).join('');
+  a.innerHTML = APPS.slice(0, cols * rows).map(([n], i) => `<div class="app ${i ? '' : 'sel'}">${appIcon(i, 68)}<b>${n}</b></div>`).join('');
+}
+document.fonts.ready.then(draw); addEventListener('resize', draw);
+</script>

@@ -1,0 +1,165 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hub, solid ground 4: signal</title>
+<!-- An instrument: graphite ground, one signal orange, very large numerals, dot-matrix meters that make the readings
+     into the ornament, applications as a keyboard of keys with grey drawings; what is lit is orange. Fake data. -->
+<style>
+  @font-face { font-family:Geist; src:url(../fonts/Geist.ttf); font-weight:100 900; }
+  @font-face { font-family:GeistM; src:url(../fonts/GeistMono.ttf); font-weight:100 900; }
+  :root { --ground:#1c1e1d; --key:#272a28; --edge:#353936; --ink:#eeede6; --soft:#bfc0b8; --mute:#868a83; --signal:#ff7a3d; --dim:#3a3e3b; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; overflow:hidden; background:var(--ground); }
+  body { color:var(--ink); font:400 15px/1.35 Geist, sans-serif; }
+  .mono, .tag { font-family:GeistM, monospace; }
+  .tag { font-size:12.5px; font-weight:500; letter-spacing:.14em; text-transform:uppercase; color:var(--mute); white-space:nowrap; }
+  #page { height:100vh; max-width:2240px; margin:0 auto; padding:36px 48px 32px; display:flex; flex-direction:column; gap:26px; }
+  .rule { border-top:2px solid var(--edge); }
+  .head { display:grid; grid-template-columns:minmax(0,1.9fr) repeat(4,minmax(0,1fr)); }
+  .head > div { border-left:2px solid var(--edge); padding:2px 0 2px 26px; }
+  .head > div:first-child { border:0; padding-left:0; }
+  .time { font-size:clamp(190px,11.6vw,270px); font-weight:600; letter-spacing:-.055em; line-height:.9; margin:4px 0 0 -10px; white-space:nowrap; }
+  .time span { color:var(--signal); }
+  .date { margin-top:12px; font-size:15px; color:var(--ink); }
+  .n { font-size:92px; font-weight:500; letter-spacing:-.05em; line-height:1; margin:14px 0 16px -4px; white-space:nowrap; }
+  .n small { font-size:28px; font-weight:400; color:var(--mute); letter-spacing:0; margin-left:4px; }
+  .mid { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 470px; gap:40px; padding-top:24px; }
+  .left { display:flex; flex-direction:column; gap:20px; min-height:0; }
+  .find { display:flex; align-items:center; gap:14px; }
+  .find .q { font:400 26px GeistM, monospace; color:var(--mute); display:flex; align-items:center; gap:12px; }
+  .find .q i { width:13px; height:28px; background:var(--signal); }
+  .cap { display:inline-flex; align-items:center; height:28px; padding:0 12px; border-radius:6px; background:var(--key); box-shadow:0 2px 0 #00000055; font:500 13px GeistM, monospace; color:var(--soft); white-space:pre; }
+  .cap u { text-underline-offset:3px; text-decoration-color:var(--signal); text-decoration-thickness:2px; }
+  .grow { flex:1; }
+  .keys { flex:1; min-height:0; display:grid; grid-template-columns:repeat(var(--n),1fr); grid-template-rows:repeat(var(--r),minmax(0,184px)); align-content:start; gap:12px; padding-bottom:3px; }
+  .k { background:var(--key); border-radius:10px; box-shadow:0 3px 0 #0000004d, 0 1px 0 #ffffff0d inset; display:flex; flex-direction:column; justify-content:space-between; padding:14px 16px 13px; position:relative; min-width:0; min-height:0; }
+  .k svg { color:var(--soft); }
+  .k b { font-weight:500; font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .k em { position:absolute; right:14px; top:12px; font:400 12px GeistM, monospace; color:#6b6f69; }
+  .k.sel { background:var(--signal); color:#1c1208; } .k.sel svg { color:#1c1208; } .k.sel em { color:#1c1208aa; }
+  .side { display:flex; flex-direction:column; min-height:0; border-left:2px solid var(--edge); padding-left:30px; }
+  .side h3 { margin-bottom:10px; display:flex; justify-content:space-between; }
+  .row { display:grid; align-items:center; height:33px; gap:14px; font-family:GeistM, monospace; font-size:14px; }
+  .row span:last-child { text-align:right; color:var(--mute); }
+  .link { grid-template-columns:20px 1fr 110px; }
+  .link svg { color:var(--mute); }
+  .disk { grid-template-columns:60px 1fr 110px; }
+  .seg { display:flex; gap:3px; height:14px; } .seg i { flex:1; background:var(--dim); } .seg i.on { background:var(--ink); } .seg i.hot { background:var(--signal); }
+  .proc { grid-template-columns:1fr 50px 72px; height:29px; } .proc span:nth-child(2) { text-align:right; color:var(--soft); }
+  .block { margin-bottom:26px; }
+  .foot { padding-top:20px; }
+  .foot .tag { display:flex; justify-content:space-between; margin-bottom:12px; }
+  #hist { display:block; width:100%; height:112px; }
+</style>
+<div id="page">
+  <div class="head" id="head"></div>
+  <div class="rule" style="margin-top:4px"></div>
+  <div class="mid" style="padding-top:0">
+    <div class="left">
+      <div class="find"><div class="q"><i></i>find an application</div><div class="grow"></div><span class="cap"><u>f</u>ind</span><span class="cap"><u>s</u>ort</span><span class="cap">? help</span></div>
+      <div class="keys" id="keys"></div>
+    </div>
+    <div class="side">
+      <div class="block" id="links"></div>
+      <div class="block" id="disks"></div>
+      <div id="procs" style="flex:1;min-height:0;overflow:hidden"></div>
+    </div>
+  </div>
+  <div class="rule foot"><div class="tag"><span>Processor, the last five minutes</span><span>8 cores · 54 °C · 3.20 GHz · up 3 d 4 h</span></div><svg id="hist"></svg></div>
+</div>
+<script>
+// Line glyphs (24x24), and stand-in application icons (original drawings; the hub shows the real ones). Fake data.
+const G = {
+  search:'<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
+  wifi:'<path d="M3 9.2a13.5 13.5 0 0 1 18 0M6.2 12.7a8.8 8.8 0 0 1 11.6 0M9.4 16.1a4.2 4.2 0 0 1 5.2 0"/><path d="M12 19.3h.01"/>',
+  bt:'<path d="m7 7.5 10 9-5 4.5V3l5 4.5-10 9"/>',
+  head:'<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6.5" rx="1.8"/><rect x="16.5" y="14" width="4" height="6.5" rx="1.8"/>',
+  mouse:'<rect x="6.5" y="3.5" width="11" height="17" rx="5.5"/><path d="M12 7v3.5"/>',
+  keys:'<rect x="2.5" y="6.5" width="19" height="11" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/>',
+  sun:'<circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M2.8 12h2M19.2 12h2M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4"/>',
+  vol:'<path d="M11 5.5 6.5 9H3v6h3.5l4.5 3.5zM15 9a4.5 4.5 0 0 1 0 6M18 6.5a8.5 8.5 0 0 1 0 11"/>',
+  mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
+  micoff:'<path d="M3.5 3.5l17 17M9 9v2a3 3 0 0 0 4.8 2.4M15 9.5V6a3 3 0 0 0-5.7-1.3M5.5 11.5a6.5 6.5 0 0 0 11 4.7M18.5 11.5v.5M12 18v3"/>',
+  bat:'<rect x="2.5" y="7.5" width="17" height="9" rx="2.5"/><path d="M22 10.8v2.4M6 10.8v2.4M9.4 10.8v2.4M12.8 10.8v2.4"/>',
+  cpu:'<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.8V6M14.5 2.8V6M9.5 18v3.2M14.5 18v3.2M2.8 9.5H6M2.8 14.5H6M18 9.5h3.2M18 14.5h3.2"/>',
+  ram:'<rect x="3" y="6" width="18" height="10" rx="2"/><path d="M6.5 16v3M12 16v3M17.5 16v3M8 9.5v3M12 9.5v3M16 9.5v3"/>',
+  disk:'<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M3.5 14h17M7.5 17h.01"/>',
+  down:'<path d="M12 4.5v15M6.5 14l5.5 5.5 5.5-5.5"/>', up:'<path d="M12 19.5v-15M6.5 10 12 4.5 17.5 10"/>',
+  temp:'<path d="M10 14V5.5a2 2 0 0 1 4 0V14a4 4 0 1 1-4 0z"/>',
+};
+const g = (n, s = 18, w = 1.7, c = 'currentColor') =>
+  `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" style="flex:none;display:block">${G[n]}</svg>`;
+
+// name, what it is, two colours, shape, drawing (white, in a 48x48 box)
+const APPS = [
+  ['Firefox','Web browser','#ff9a4d','#d9485f','o','<circle cx="24" cy="24" r="11"/><path d="M13 24h22M24 13c-8 7-8 15 0 22M24 13c8 7 8 15 0 22"/>'],
+  ['Files','File manager','#5fa8f0','#2f6fd0','s','<path d="M12 17a3 3 0 0 1 3-3h6l3 4h9a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3z"/>'],
+  ['Ghostty','Terminal','#4a4e63','#20222e','s','<path d="m14 18 7 6-7 6M25 31h10"/>'],
+  ['Telegram','Messages','#4fc0e8','#2088c4','o','<path d="m12 23 24-10-5 23-8-6-4 5v-8l11-9-15 8z"/>'],
+  ['Discord','Voice and chat','#8b8ff5','#5058d8','s','<path d="M13 16h22v14H22l-7 6v-6h-2z"/><path d="M20 23h.01M28 23h.01"/>'],
+  ['Emacs','Text editor','#b084d8','#6b4aa8','o','<path d="M31 16H18l12 8-13 8h15"/>'],
+  ['GIMP','Image editor','#c9a878','#8a6a48','s','<path d="M32 13 21 27M19 27c-5 1-3 7-8 8 5 3 13 1 12-5z"/>'],
+  ['mpv','Video player','#8a4f8f','#4d2458','o','<path d="M20 16.5 33 24l-13 7.5z" fill="#fff"/>'],
+  ['Music','mpdgrid','#f0708a','#b8385f','s','<path d="M19 33V15l15-3v18"/><circle cx="15" cy="33" r="4"/><circle cx="30" cy="30" r="4"/>'],
+  ['Helix','Text editor','#8f7be0','#4b3a8f','s','<path d="M15 14c0 10 18 10 18 20M33 14c0 10-18 10-18 20M19 19h10M19 29h10"/>'],
+  ['btop++','Resource monitor','#e06060','#8e2b35','s','<path d="M14 34V24M21 34V14M28 34V20M35 34V28"/>'],
+  ['Chrome','Web browser','#6fc48a','#2f8a66','o','<circle cx="24" cy="24" r="6"/><circle cx="24" cy="24" r="12"/><path d="M24 18h11M19 27l-6-9M29 27l-5 9"/>'],
+  ['Calc','Spreadsheet','#58c089','#23835c','d','<path d="M16 20h16M16 26h16M16 32h16M24 20v12"/>'],
+  ['Writer','Documents','#62a0e8','#2a62b8','d','<path d="M17 20h14M17 26h14M17 32h9"/>'],
+  ['Kdenlive','Video editor','#6c86a8','#35465f','s','<rect x="12" y="15" width="24" height="18" rx="2"/><path d="M18 15v18M30 15v18M12 21h6M12 27h6M30 21h6M30 27h6"/>'],
+  ['Settings','System','#8e939e','#555a66','o','<circle cx="24" cy="24" r="5"/><path d="M24 12v5M24 31v5M12 24h5M31 24h5M15.5 15.5 19 19M29 29l3.5 3.5M32.5 15.5 29 19M19 29l-3.5 3.5"/>'],
+  ['Mail','E-mail','#efb04f','#c4761f','s','<rect x="12" y="16" width="24" height="17" rx="2.5"/><path d="m13 18 11 9 11-9"/>'],
+  ['Notes','Plain notes','#e8cf6a','#b7962e','d','<path d="M17 21h14M17 27h10"/>'],
+  ['Calendar','Events','#e8776a','#b4473f','s','<rect x="13" y="15" width="22" height="20" rx="3"/><path d="M13 22h22M19 12v6M29 12v6"/>'],
+  ['Camera','Photos','#74b7b4','#357a80','s','<path d="M12 19h6l3-4h6l3 4h6v15H12z"/><circle cx="24" cy="26" r="5"/>'],
+  ['Books','Reader','#c07a5a','#83452f','d','<path d="M24 18c-3-2-6-2-9-1v17c3-1 6-1 9 1 3-2 6-2 9-1V17c-3-1-6-1-9 1zM24 18v17"/>'],
+];
+let gid = 0;
+function appIcon(i, size) {
+  const [, , a, b, shape, d] = APPS[i % APPS.length], id = 'g' + gid++;
+  const base = shape === 'o' ? `<circle cx="24" cy="24" r="22" fill="url(#${id})"/>`
+    : shape === 'd' ? `<path d="M10 5a3 3 0 0 1 3-3h17l11 11v30a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3z" fill="url(#${id})"/><path d="M30 2v8a3 3 0 0 0 3 3h8z" fill="#ffffff55"/>`
+    : `<rect x="3" y="3" width="42" height="42" rx="12" fill="url(#${id})"/>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 48 48" style="display:block;flex:none"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>${base}<g fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${d}</g></svg>`;
+}
+const PROCS = [['firefox',8.2,'1.4 GB'],['Isolated Web Co',1.2,'640 MB'],['Telegram',0.1,'410 MB'],['ghostty',3.1,'212 MB'],['compositor',1.7,'96 MB'],['hub',0.4,'78 MB'],['Xwayland',0.3,'64 MB'],['mpdgrid',0.2,'52 MB'],['containerd',0.1,'45 MB'],['mpd',0.6,'38 MB'],['wireplumber',0.2,'34 MB'],['systemd',0,'14 MB'],['udisksd',0,'12 MB'],['pipewire',0.3,'11 MB'],['iwd',0,'9 MB'],['bluetoothd',0,'8 MB'],['polkitd',0,'7 MB'],['dbus-broker',0,'6 MB']];
+// A plausible, repeatable history: n values in 0..1 round base, with a burst.
+function series(n, seed, base, amp, burst) {
+  let v = base, s = seed;
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  return Array.from({length: n}, (_, i) => {
+    v += (rnd() - .5) * amp; v += (base - v) * .18;
+    const b = burst ? Math.exp(-((i - n * burst) ** 2) / (n * n * .0016)) * .45 : 0;
+    return Math.max(.03, Math.min(.97, v + b));
+  });
+}
+const $ = id => document.getElementById(id);
+// a meter of dots, filled row by row from the foot
+function dots(value, cols = 20, rows = 4, hot = false) {
+  const lit = Math.round(value / 100 * cols);
+  let s = '';
+  for (let x = 0; x < cols; x++) for (let y = 0; y < rows; y++)
+    s += `<circle cx="${x * 11 + 4}" cy="${y * 11 + 4}" r="3.6" fill="${x < lit ? (hot && x === lit - 1 ? '#ff7a3d' : '#eeede6') : '#3a3e3b'}"/>`;
+  return `<svg width="100%" height="${rows * 11}" viewBox="0 0 ${cols * 11 - 3} ${rows * 11 - 3}" preserveAspectRatio="xMinYMid meet" style="display:block;max-width:240px">${s}</svg>`;
+}
+$('head').innerHTML = `<div><div class="time">14<span>:</span>07</div><div class="tag date">Monday · 14 December</div></div>` +
+  [['Processor','12','%',12,'54 °C'],['Memory','5.1','GB',32,'of 16 GB'],['Battery','82','%',82,'4 h 10 m'],['Volume','74','%',74,'mic off · screen 60%']].map(([t,v,u,p,sub]) =>
+    `<div><div class="tag">${t}</div><div class="n">${v}<small>${u}</small></div>${dots(p, 20, 4, true)}<div class="tag" style="margin-top:14px;color:var(--soft)">${sub}</div></div>`).join('');
+$('links').innerHTML = `<h3 class="tag"><span>Links</span><span>−52 dBm · 5.2 GHz</span></h3>` +
+  [['wifi','Homelab 5G','↓ 2.4 MB/s'],['head','WH-1000XM4','80%'],['mouse','MX Master 3','55%'],['keys','K380 Keyboard','on']].map(([i,n,v]) => `<div class="row link">${g(i, 18)}<span>${n}</span><span>${v}</span></div>`).join('');
+$('disks').innerHTML = `<h3 class="tag"><span>Disks</span><span>r 1.2 MB/s · w 84 KB/s</span></h3>` +
+  [['/',61,'290 / 476'],['/home',82,'750 / 916']].map(([n,p,v]) => `<div class="row disk"><span>${n}</span><div class="seg">${Array.from({length:24}, (_, i) => `<i class="${i < Math.round(p * .24) ? (p > 80 && i >= 19 ? 'hot' : 'on') : ''}"></i>`).join('')}</div><span>${v}</span></div>`).join('');
+function draw() {
+  const k = $('keys'), cols = Math.max(4, Math.min(8, Math.floor(k.clientWidth / 180))), rows = Math.max(2, Math.min(Math.ceil(APPS.length / cols), Math.floor(k.clientHeight / 128)));
+  k.style.setProperty('--n', cols); k.style.setProperty('--r', rows);
+  k.innerHTML = APPS.slice(0, cols * rows).map((a, i) => `<div class="k ${i ? '' : 'sel'}"><svg width="44" height="44" viewBox="7 7 34 34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${a[5].replace(/#fff/g, 'currentColor')}</svg><b>${a[0]}</b><em>${String(i + 1).padStart(2, '0')}</em></div>`).join('');
+  const p = $('procs'), n = Math.max(2, Math.floor((p.clientHeight - 26) / 29));
+  p.innerHTML = `<h3 class="tag"><span>412 processes</span><span>cpu · memory</span></h3>` + PROCS.slice(0, n).map(([n,c,m]) => `<div class="row proc"><span>${n}</span><span>${c.toFixed(1)}</span><span>${m}</span></div>`).join('');
+  const h = $('hist'), W = h.clientWidth, cols2 = Math.floor(W / 12), vals = series(cols2, 9, .24, .26, .76);
+  let s = '';
+  vals.forEach((v, x) => { const lit = Math.max(1, Math.round(v * 9)); for (let y = 0; y < 9; y++) {
+    const on = y < lit, peak = v > .5 && y === lit - 1;
+    s += `<rect x="${x * W / cols2}" y="${100 - y * 12.4}" width="8" height="8" rx="4" fill="${peak || (v > .5 && on) ? '#ff7a3d' : on ? '#bfc0b8' : '#2c2f2d'}"/>`; } });
+  h.setAttribute('viewBox', `0 0 ${W} 112`); h.innerHTML = s;
+}
+document.fonts.ready.then(draw); addEventListener('resize', draw);
+</script>
