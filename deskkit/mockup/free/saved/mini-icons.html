@@ -1,0 +1,113 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hub mini: header with icons</title>
+<!-- The mini hub's header as built (the clock, then battery, CPU, memory, network in a row), without bars and titles:
+     an icon says which figure it is, the battery's also whether it charges and the Wi-Fi's how strong the signal is.
+     The figures take the width they need and wrap where they have none. The card stays 760x580 on the screen, so a
+     zoom leaves 760/zoom points inside it. Fake data. -->
+<style>
+  :root { --bg:#000000; --raise:#1d1b1f; --line:#312f33; --ink:#d6d5da; --mute:#949297; --faint:#3f3e42; --z:1; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { background:#2a3140; overflow:hidden; height:100%; }
+  body { color:var(--ink); font:14px/1.3 Inter, "Inter Variable", system-ui, sans-serif; font-variant-numeric:tabular-nums; }
+  body.z12 { --z:1.2; } body.z15 { --z:1.5; } body.z20 { --z:2; }
+  #card { position:fixed; left:calc(50% - 380px); top:calc(50% - 290px); width:760px; height:580px; background:var(--bg); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  #in { zoom:var(--z); width:calc(758px / var(--z)); height:calc(578px / var(--z)); display:flex; flex-direction:column; container-type:inline-size; }
+
+  .head { height:150px; flex:none; display:flex; align-items:center; padding:0 21px; position:relative; white-space:nowrap; }
+  .head::after { content:""; position:absolute; left:17px; right:17px; bottom:0; height:1px; background:var(--line); }
+  .clock { flex:none; display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .time { font-size:50px; font-weight:600; letter-spacing:-.04em; line-height:1; }
+  .date { font-size:13px; color:var(--mute); }
+
+  /* the icon on the figure's own line, what more there is to say under both, the two centred on each other */
+  .figs { flex:1; min-width:0; display:flex; flex-wrap:wrap; padding-left:12px; justify-content:space-evenly; align-content:center; align-items:flex-start; gap:18px 22px; }
+  .fig { display:flex; min-width:0; }
+  .col { display:flex; flex-direction:column; align-items:center; min-width:0; max-width:100%; }
+  .top { height:24px; display:flex; align-items:center; gap:8px; }
+  .fig b { font-size:19px; line-height:24px; font-weight:600; }
+  .fig span { display:block; max-width:100%; font-size:12.5px; color:var(--mute); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* the name takes what is left of the row, and a row of its own where that is too little */
+  .fig.net { flex:1 1 90px; max-width:max-content; }
+
+  svg.i { width:20px; height:20px; flex:none; fill:none; stroke:var(--mute); stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+
+  @container (max-width:560px) {
+    .time { font-size:40px; } .date { font-size:12px; }
+    .figs { gap:12px 20px; }
+  }
+  @container (max-width:440px) {
+    .head { flex-direction:column; justify-content:center; align-items:stretch; gap:12px; }
+    .clock { flex-direction:row; align-items:baseline; justify-content:center; gap:10px; } .time { font-size:32px; }
+    .figs { flex:none; padding-left:0; gap:8px 18px; }
+    .fig b { font-size:17px; }
+  }
+
+  .apps { flex:1; min-height:0; overflow:hidden; padding:15px 17px 0; }
+  .title { display:flex; justify-content:space-between; font-size:12px; font-weight:600; padding:0 4px; } .title .dim { color:var(--mute); }
+  .search { margin-top:11px; height:44px; background:var(--raise); border:1px solid #817f84; border-radius:10px; color:var(--mute); padding:12px 43px; }
+  .chips { display:flex; gap:6px; margin:12px 0 8px; } .chips span { border:1px solid var(--line); border-radius:8px; padding:6px 14px; font-size:13px; color:var(--mute); }
+  .chips .on { background:var(--ink); border-color:var(--ink); color:#000; font-weight:600; }
+  .app { height:52px; display:flex; align-items:center; gap:13px; padding:0 11px; border-radius:9px; } .app:first-of-type { background:var(--raise); }
+  .app i { width:32px; height:32px; border-radius:8px; background:#3f3e42; } .app b { display:block; font-size:13.5px; font-weight:500; } .app span { display:block; font-size:11.3px; color:var(--mute); }
+</style>
+
+<div id="card"><div id="in">
+  <div class="head">
+    <div class="clock"><div class="time">14:32</div><div class="date">Monday, 14 December</div></div>
+    <div class="figs">
+      <div class="fig"><div class="col"><div class="top"><svg class="i" viewBox="0 0 20 20" id="batt"></svg><b id="percent"></b></div><span id="left"></span></div></div>
+      <div class="fig"><div class="col"><div class="top"><svg class="i" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="2"/><path d="M8 2v3M12 2v3M8 15v3M12 15v3M2 8h3M2 12h3M15 8h3M15 12h3"/></svg><b>12%</b></div><span>46 °C</span></div></div>
+      <div class="fig"><div class="col"><div class="top"><svg class="i" viewBox="0 0 20 20"><rect x="1.5" y="5.5" width="17" height="8" rx="1"/><path d="M5 13.5v2.5M10 13.5v2.5M15 13.5v2.5M5.5 8v3M10 8v3M14.5 8v3"/></svg><b>40%</b></div><span>6.2 / 15.6 GB</span></div></div>
+      <div class="fig net"><div class="col"><div class="top"><svg class="i" viewBox="0 0 20 20" id="wifi"></svg></div><span id="net"></span></div></div>
+    </div>
+  </div>
+  <div class="apps">
+    <div class="title"><span>APPLICATIONS</span><span class="dim">84 installed</span></div>
+    <div class="search">Search applications…</div>
+    <div class="chips"><span>A–Z</span><span>New</span><span class="on">Often</span></div>
+    <div id="list"></div>
+  </div>
+</div></div>
+
+<script src="../switcher.js"></script>
+<script>
+  for (const s of 'Firefox|Web browser,Rio|Terminal,Telegram|Messaging,mpdgrid|Music player,Files|File manager'.split(',')) {
+    const [n, a] = s.split('|');
+    document.getElementById('list').insertAdjacentHTML('beforeend', `<div class="app"><i></i><div><b>${n}</b><span>${a}</span></div></div>`);
+  }
+
+  // The battery's body with its charge in it; a bolt over it while it charges.
+  function battery(percent, charging, low) {
+    const color = low ? '#e0787e' : '#d6d5da';
+    const bolt = charging ? '<path d="M10.5 3.5 6.5 11h3l-1 5.5 4.5-8h-3z" style="fill:#d6d5da; stroke:#000; stroke-width:1.4"/>' : '';
+    return `<rect x="1.5" y="5.5" width="15" height="9" rx="2"/><path d="M18.5 8.5v3"/>` +
+      `<rect x="3.5" y="7.5" width="${11 * percent / 100}" height="5" style="fill:${color}; stroke:none"/>${bolt}`;
+  }
+  // The dot and three arcs, as many lit as the signal is strong.
+  function wifi(bars) {
+    const on = i => `style="stroke:${i < bars ? '#d6d5da' : '#3f3e42'}"`;
+    return `<circle cx="10" cy="16" r="1.4" style="fill:#d6d5da; stroke:none"/><path d="M7.2 12.8a4 4 0 0 1 5.6 0" ${on(0)}/>` +
+      `<path d="M4.4 9.8a8 8 0 0 1 11.2 0" ${on(1)}/><path d="M1.6 6.8a12 12 0 0 1 16.8 0" ${on(2)}/>`;
+  }
+
+  switcher({ groups: [
+    { key: 'p', name: 'Power', options: [['', 'Battery'], ['charging', 'Charging'], ['low', 'Low']] },
+    { key: 's', name: 'Signal', options: [['', 'Strong'], ['fair', 'Fair'], ['weak', 'Weak']] },
+    { key: 'z', name: 'Zoom', options: [['', '100%'], ['z12', '120%'], ['z15', '150%'], ['z20', '200%']] },
+    { key: 'n', name: 'Name', options: [['', 'Short'], ['long', 'Long']] },
+  ] });
+
+  function fill() {
+    const has = c => document.body.classList.contains(c);
+    const set = (id, key, value) => { const e = document.getElementById(id); if (e[key] !== value) e[key] = value; };
+    const [percent, left] = has('charging') ? [64, '52 m to full'] : has('low') ? [9, '21 m left'] : [82, '4 h 10 m left'];
+    set('percent', 'textContent', percent + '%');
+    set('left', 'textContent', left);
+    set('batt', 'innerHTML', battery(percent, has('charging'), has('low')));
+    set('wifi', 'innerHTML', wifi(has('weak') ? 1 : has('fair') ? 2 : 3));
+    set('net', 'textContent', has('long') ? 'The Upstairs Neighbours 5 GHz' : 'Kitchen 5 GHz');
+  }
+  new MutationObserver(fill).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  fill();
+</script>
