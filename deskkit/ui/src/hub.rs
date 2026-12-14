@@ -336,6 +336,9 @@ pub fn list_ui(ui: &mut Ui, room: Rect, salt: &str) -> Ui {
     list
 }
 
+/// The key that leaves a tool for the applications, where it has nothing open and nothing is typed or being sorted.
+pub const QUIT: egui::Key = egui::Key::Q;
+
 /// The keybinds list in the machine's place: the keys of a list, those between the columns and on a process, with `sorts` the apps'
 /// orders as (letter, name). Without a column of `processes`, only the apps' keys.
 pub fn keys(ui: &mut Ui, rect: Rect, scale: f32, keys: &Keymap, sorts: &[(char, &str)], processes: bool) {
@@ -355,6 +358,7 @@ pub(crate) fn key_list(keys: &Keymap, sorts: &[(char, &str)], processes: bool) -
     let sorts: Vec<_> = sorts.iter().copied().chain(orders).collect();
     let mut pairs = routing::single_list_help(keys, &sorts);
     pairs.insert(1, ("Space".into(), "Actions".into()));
+    pairs.insert(2, (QUIT.name().into(), "Quit a tool".into()));
     let [_, back, _, on] = keys.focus().map(|(_, bind)| bind.label());
     pairs.push((format!("{back}, {on}"), "Folders, inputs, network lists".into()));
     pairs.push((format!("{}, R, A", keys.view.label()), "Networks: next list, rescan, add".into()));
@@ -367,7 +371,7 @@ pub(crate) fn key_list(keys: &Keymap, sorts: &[(char, &str)], processes: bool) -
     pairs.push(("Delete, C, middle click".into(), "Window: close".into()));
     if processes {
         let [_, left, _, right] = keys.focus().map(|(_, bind)| bind.label());
-        pairs.insert(2, (format!("{left}, {right}"), "Apps, processes".into()));
+        pairs.insert(3, (format!("{left}, {right}"), "Apps, processes".into()));
         let acts = tasks::ACTIONS.map(|(_, letter, name)| (format!("Enter, {}", letter.to_uppercase()), name));
         pairs.extend(acts.map(|(key, name)| (key, format!("Process: {name}"))));
     }

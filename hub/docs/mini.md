@@ -12,6 +12,9 @@ The desktop's compositor binds it to Super+M. It shows the card (on the pane nam
 again puts it away; with another pane it switches to it. Any other compositor can bind the same command. The screenshot,
 the lock and the power cannot be asked for this way; they are in its Space menu as in the hub.
 
+`q` goes from a tool back to the applications at once, where the tool has nothing open and no search or sort is in
+progress (as in the hub).
+
 Esc unwinds a step at a time (what is typed, the search, a pane back to the applications) and then puts the card away. So
 do a click outside it, launching something, a tool that is done with the visit (`Tool::done`), and losing the keyboard
 (the lock, another launcher's exclusive surface). `screen` puts the card away first and takes the picture 0.2 s later.

@@ -82,7 +82,9 @@ EGL. Source in `hub/src/`:
 - A tool opens as soon as what is typed in the actions can only mean it (`deskkit/ui/docs/menu.md`). In `hub.toml`,
   followed while the hub runs: `open_at_once = false` asks for Enter again, `open_letters = 3` waits for that many
   letters (default 1), `open_typos = false` forgives no slip.
-- In a tool the first Esc leaves the search field, so that the motion keys move; the next closes it or leaves the tool.
+- In a tool the first Esc leaves the search field, so that the motion keys move; the next closes it or leaves the tool. `q`
+  (`deskkit::hub::QUIT`) leaves for the apps where Esc would leave: with nothing open in the tool, no search typed and
+  no sort being picked; in a search field it types.
   Sound, Bluetooth and the pictures start with no search; the networks keep theirs only while none is joined.
 - Shift with a motion goes first to the tool's panels (`Tool::panel`: the pictures' directories, outputs and inputs,
   the network lists), then to the hub's columns.

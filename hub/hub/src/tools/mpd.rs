@@ -1,9 +1,9 @@
 //! Music: the player's own view (`mpdgrid::Player`) on the whole screen of the hub, or on the whole of the mini hub's
 //! card. It has
-//! its own keys, as in its window; Esc with nothing open in it leaves it. It connects while it is shown, and registers
+//! its own keys, as in its window; Esc or `q` with nothing open in it leaves it. It connects while it is shown, and registers
 //! no media controls: those are the player's own program's.
 
-use deskkit::{keys::Keymap, prompt::Prompt};
+use deskkit::{hub, keys::Keymap, prompt::Prompt};
 use egui::{Context, Event, Key, Ui, UiBuilder};
 use mpdgrid::{Player, backend::Backend, config::Config};
 
@@ -78,7 +78,7 @@ impl Tool for Mpd {
     fn event(&mut self, event: &Event, _keys: &Keymap) -> bool {
         // The player reads the keys as it is drawn; only leaving it is the hub's.
         let at_rest = self.player.as_ref().is_none_or(Player::at_rest);
-        self.left |= at_rest && deskkit::input::plain(event, Key::Escape);
+        self.left |= at_rest && [Key::Escape, hub::QUIT].into_iter().any(|key| deskkit::input::plain(event, key));
         false
     }
 

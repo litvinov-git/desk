@@ -608,6 +608,11 @@ impl Hub {
         self.focus == Region::Apps && at_rest && !prompt.searching() && !typing && prompt.mode != Mode::Sort
     }
 
+    /// Whether the quit key now leaves the tool shown: it has the keys, with nothing open, typed or being sorted.
+    fn quits(&self) -> bool {
+        self.panes.shown != Pane::Menu && self.leaves_pane()
+    }
+
     /// A click takes the focus to its column; a moving pointer does while no search is being typed.
     fn pointer(&mut self, ui: &Ui, regions: &Regions<Region>) {
         let clicked = ui.input(|i| i.pointer.any_pressed());
@@ -679,6 +684,12 @@ impl Hub {
             }
             if deskkit::input::plain(&event, Key::Escape) && self.leaves_pane() {
                 self.open(Pane::Apps);
+                continue;
+            }
+            if deskkit::input::plain(&event, hub::QUIT) && self.quits() {
+                self.open(Pane::Apps);
+                // The letter is not typed into the search of the applications.
+                used = true;
                 continue;
             }
             // The last step of the mini hub's Esc puts it away.
@@ -918,6 +929,34 @@ mod tests {
     /// Shift + `l` or `j`, typing what it would type.
     fn shift(ctx: &Context, hub: &mut Hub, key: Key) {
         frame(ctx, hub, stroke(key, egui::Modifiers::SHIFT, key.name()));
+    }
+
+    #[test]
+    fn q_leaves_a_tool_that_has_nothing_open() {
+        let ctx = Context::default();
+        let mut hub = Hub::new(&ctx);
+        let q = || stroke(Key::Q, Default::default(), "q");
+        // The pictures start with no search: q leaves at once, and is not typed into the apps' search.
+        hub.switch(Pane::Pic);
+        frame(&ctx, &mut hub, q());
+        assert_eq!((hub.pane(), hub.prompt.query.as_str()), (Pane::Apps, ""));
+        // The windows start in their search: q types, until Esc has left the field.
+        hub.switch(Pane::Wrk);
+        // The field takes the keyboard as it is first drawn.
+        frame(&ctx, &mut hub, Vec::new());
+        frame(&ctx, &mut hub, q());
+        assert_eq!((hub.pane(), hub.panes.wrk.widget.prompt.query.as_str()), (Pane::Wrk, "q"));
+        hub.switch(Pane::Apps);
+        hub.switch(Pane::Wrk);
+        press(&ctx, &mut hub, Key::Escape);
+        frame(&ctx, &mut hub, q());
+        assert_eq!(hub.pane(), Pane::Apps);
+        // A sort being picked is not left by it.
+        hub.switch(Pane::Top);
+        press(&ctx, &mut hub, Key::Escape);
+        frame(&ctx, &mut hub, stroke(Key::S, Default::default(), "s"));
+        frame(&ctx, &mut hub, q());
+        assert_eq!(hub.pane(), Pane::Top);
     }
 
     /// A process of our own to end, and a hub listing it and no other.
