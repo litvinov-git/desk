@@ -1,6 +1,6 @@
 # hub
 
-The desktop's hub: the time and the machine beside the applications (and the processes, if the config asks), Space for the hub's own actions (top, net, audio, screen, lock, logout, reboot, shut), thin lines between them, living on a wlr-layer-shell `BACKGROUND` surface
+The desktop's hub: the time and the machine beside the applications (and the processes, if the config asks), Space for the hub's own actions (top, net, aud, screen, lock, logout, reboot, shut), thin lines between them, living on a wlr-layer-shell `BACKGROUND` surface
 that covers every output, below all regular windows. It shows through on an empty workspace, and when the compositor
 hides the windows of a monitor (Super tapped alone). First draft: it works and is meant to be tuned.
 

@@ -31,7 +31,7 @@ search box. The colours are `theme::oled`, the font the desktop's.
   picked (a click sorts), and the hints. Returns the list's room and the chip clicked.
 - `list_ui(ui, room, salt)`: a list's `Ui`, with an id of its own so that two lists do not share a scroll position.
 - `card(...)`: a card in the apps' place for a list with no orders (actions, networks, outputs): search, an optional
-  head line (`head_line`), the foot without "Sort". `unsorted_event` is its keys: `routing::list_event` without the sort.
+  head line (`head_line`), the foot without "Sort" and with the list's own hints. `unsorted_event` is its keys: `routing::list_event` without the sort.
 - `action_row(ui, unit, lit, name, about, glyph)`: one of the hub's actions as an app's row, a line drawing for its icon.
 - `app_row(ui, unit, lit, name, about, icon)`: the icon (`ICON`, 36 units) or the name's first letter, the name and what
   it is. The highlighted row has a plate. The whole row is clicked.

@@ -1,7 +1,10 @@
 //! What the hub's and the lock's look is drawn with: text at a weight, plates and borders with round corners, a card's title, bars, glyphs, key pills, in the colours of `theme::oled`. Positions are on the screen, sizes are the
 //! drafts' and grow by the pen's `unit`.
 
-use egui::{Color32, CornerRadius, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, text::LayoutJob, vec2};
+use egui::{
+    Color32, CornerRadius, FontId, Id, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, text::LayoutJob,
+    vec2,
+};
 use fastframe_fonts::Weight;
 
 use crate::{
@@ -96,6 +99,39 @@ impl Pen {
         if lit >= 1.0 {
             self.plate(Rect::from_min_size(rect.min, vec2(lit.max(rect.height()), rect.height())), radius, oled::INK);
         }
+    }
+
+    /// A round button with a glyph, filled while `on`. Returns whether it was clicked.
+    pub fn toggle(&self, ui: &mut Ui, id: Id, centre: Pos2, radius: f32, glyph: Glyph, on: bool) -> bool {
+        self.round(centre, radius, glyph, on);
+        let area = Rect::from_center_size(centre, Vec2::splat(2.0 * radius * self.unit));
+        ui.interact(area, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    }
+
+    /// The look of [`Pen::toggle`], where there is nothing to click.
+    pub fn round(&self, centre: Pos2, radius: f32, glyph: Glyph, on: bool) {
+        self.painter.circle_filled(centre, radius * self.unit, if on { oled::INK } else { oled::RAISE });
+        self.glyph(glyph, centre, radius + 1.0, if on { oled::GROUND } else { oled::DIM });
+    }
+
+    /// A slider along `track`: a bar with a knob of radius `knob`, dimmer while not `on`. Returns the level a click or
+    /// a drag asks for.
+    pub fn slider(&self, ui: &mut Ui, id: Id, track: Rect, level: f32, on: bool, knob: f32) -> Option<f32> {
+        let area = track.expand2(vec2(0.0, 10.0 * self.unit));
+        let response = ui.interact(area, id, Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let mut level = level.clamp(0.0, 1.0);
+        let mut asked = None;
+        if (response.clicked() || response.dragged())
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            level = ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0);
+            asked = Some(level);
+        }
+        self.bar(track, level);
+        let at = pos2(track.left() + track.width() * level, track.center().y);
+        self.painter.circle_filled(at, (knob + 3.0) * self.unit, oled::GROUND);
+        self.painter.circle_filled(at, knob * self.unit, if on { oled::INK } else { oled::ACCENT });
+        asked
     }
 
     pub fn line(&self, from: Pos2, to: Pos2) {

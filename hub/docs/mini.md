@@ -7,7 +7,7 @@ place in the hub.
 
 ## Using it
 
-    hub mini [apps|menu|top|net|blu|audio|clp|wrk|pic|mus]
+    hub mini [apps|menu|top|net|blu|aud|clp|wrk|pic|mus]
 
 The desktop's compositor shows it on a Super tap over windows (and has `ToggleCard` to bind to a key), and sends the hub the same message itself (`protocol::card_message`),
 which saves starting `hub mini`; it runs the command only if nothing took the message. It shows the card (on the pane named, else the applications), and put

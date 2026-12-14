@@ -99,7 +99,7 @@ impl Networks {
         let typed = focused && self.prompt.takes_text();
         let hint = self.hint();
         let prompt = &mut self.prompt;
-        let mut room = hub::card(ui, rect, scale, doing, typed, true, keys, |ui, room, font| {
+        let mut room = hub::card(ui, rect, scale, doing, typed, true, keys, &[], |ui, room, font| {
             if !secret {
                 prompt.search_box(ui, "networks", room, font, &hint, focused);
             }

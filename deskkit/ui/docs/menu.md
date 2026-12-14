@@ -4,11 +4,13 @@ Space in the hub. Each is a card (`hub::card`) with a searched list and its own 
 (`hub/hub/src/menu.rs`), as `tasks` does. The actions' search is open and being typed when they are shown; the sound's
 devices start with none, so that the motion keys move (the networks': `networks.md`).
 
-- `actions::Menu`: `ACTIONS` in the order listed, what cannot be taken back last: top, net, blu, audio, clp, wrk, pic, mus,
+- `actions::Menu`: `ACTIONS` in the order listed, what cannot be taken back last: top, net, blu, aud, clp, wrk, pic, mus,
   screen, lock, logout, reboot, shut. `show` returns the one picked.
 - `networks::Networks`: the network, several lists and a form of its own (`networks.md`).
-- `outputs::Outputs`: the sound's outputs or, by the chips and `panel`, its inputs, the default marked; Enter or a
-  click makes one the default. `defaults` says which two are in use.
+- `outputs::Outputs`: the sound's quick settings: the outputs or, by the chips and `panel`, the inputs, the default
+  marked, each with its volume's slider and mute button. Enter or a click makes one the default; Left and Right (or the
+  sideways motions) change the highlighted one's volume by 5%, `m` (`MUTE`) mutes it, both once the search field is
+  left. `defaults` says which two are in use, `turn` changes one of them.
 
 Keys follow the desktop's (`hub::unsorted_event`); no sort. Each key is hinted once, and only while it works. The
 gallery's `hub actions …`, `hub networks …` and `hub outputs …` specimens show their states.

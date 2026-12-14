@@ -543,7 +543,11 @@ impl Hub {
                 mini::info(ui, &areas, &time, &date, &said);
             }
             Header::Sound(output, input) => {
-                mini::sound(ui, &areas, &time, &date, output.as_ref(), input.as_ref());
+                let turned = mini::sound(ui, &areas, &time, &date, output.as_ref(), input.as_ref());
+                if let Some((input, change)) = turned {
+                    self.panes.aud.turn(input, change);
+                    ui.ctx().request_repaint();
+                }
             }
         }
         let unit = mini::list_unit(&areas, ui.ctx());
@@ -592,7 +596,7 @@ impl Hub {
                     self.carry_out(act);
                 }
             }
-            Pane::Net | Pane::Blu | Pane::Audio | Pane::Clp | Pane::Wrk | Pane::Pic | Pane::Mus => {
+            Pane::Net | Pane::Blu | Pane::Aud | Pane::Clp | Pane::Wrk | Pane::Pic | Pane::Mus => {
                 let place = Place { rect, scale, unit, keys: &self.keys, focused, pointed, help };
                 if let Some(tool) = self.panes.tool() {
                     tool.show(ui, place);
@@ -632,7 +636,7 @@ impl Hub {
             Action::Top => self.open(Pane::Top),
             Action::Net => self.open(Pane::Net),
             Action::Blu => self.open(Pane::Blu),
-            Action::Audio => self.open(Pane::Audio),
+            Action::Aud => self.open(Pane::Aud),
             Action::Clp => self.open(Pane::Clp),
             Action::Wrk => self.open(Pane::Wrk),
             Action::Pic => self.open(Pane::Pic),
@@ -1524,8 +1528,8 @@ mod tests {
         assert_eq!((hub.panes.shown, hub.panes.menu.prompt.query.as_str()), (Pane::Menu, ""));
         press(&ctx, &mut hub, Key::Escape);
         assert_eq!(hub.panes.shown, Pane::Apps);
-        run_action(&ctx, &mut hub, "audio");
-        assert_eq!(hub.panes.shown, Pane::Audio);
+        run_action(&ctx, &mut hub, "aud");
+        assert_eq!(hub.panes.shown, Pane::Aud);
         hub.shown();
         assert_eq!(hub.panes.shown, Pane::Apps);
     }
@@ -1673,7 +1677,7 @@ mod tests {
         key(&ctx, &mut hub, Key::Escape, "");
         assert!(hub.take_close());
         // From a pane: back to the apps first.
-        hub.switch(Pane::Audio);
+        hub.switch(Pane::Aud);
         card(&ctx, &mut hub, Vec::new());
         card(&ctx, &mut hub, Vec::new());
         key(&ctx, &mut hub, Key::Escape, "");
@@ -1741,7 +1745,7 @@ mod tests {
     fn an_output_is_made_the_default() {
         use deskkit::outputs::{Act, Event as Got, Output};
         let (ctx, mut hub) = shown();
-        run_action(&ctx, &mut hub, "audio");
+        run_action(&ctx, &mut hub, "aud");
         let output = |name: &str, default| Output {
             name: name.into(),
             description: name.into(),
@@ -1750,10 +1754,10 @@ mod tests {
             level: None,
             muted: false,
         };
-        hub.panes.audio.widget.got(Got::Listed(vec![output("speakers", true), output("headset", false)]));
+        hub.panes.aud.widget.got(Got::Listed(vec![output("speakers", true), output("headset", false)]));
         frame(&ctx, &mut hub, Vec::new());
         press(&ctx, &mut hub, Key::ArrowDown);
         press(&ctx, &mut hub, Key::Enter);
-        assert_eq!(hub.panes.audio.sent.last(), Some(&Act::Set("headset".into())));
+        assert_eq!(hub.panes.aud.sent.last(), Some(&Act::Set("headset".into())));
     }
 }

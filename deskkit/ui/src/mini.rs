@@ -7,9 +7,11 @@ use egui::{Color32, Pos2, Rect, Ui, Vec2, pos2, vec2};
 use fastframe_fonts::Weight;
 
 use crate::{
+    glyph::Glyph,
     hub,
     keys::Keymap,
     monitor,
+    outputs::Change,
     pen::{At, Pen},
     system::{self, Reading},
     theme::oled,
@@ -245,28 +247,50 @@ pub struct Sound {
     pub muted: bool,
 }
 
-/// The header of the sound: the time, and the output and the input in use with their levels.
-pub fn sound(ui: &mut Ui, areas: &Areas, time: &str, date: &str, output: Option<&Sound>, input: Option<&Sound>) {
+/// The header of the sound: the time, and the output and the input in use, each with its mute button and its volume's
+/// slider, level with the time and the date. Returns what one of them asks for, and whether of the input.
+pub fn sound(
+    ui: &mut Ui,
+    areas: &Areas,
+    time: &str,
+    date: &str,
+    output: Option<&Sound>,
+    input: Option<&Sound>,
+) -> Option<(bool, Change)> {
     let pen = Pen::new(ui, areas.scale);
     split(&pen, areas);
     clock(&pen, areas, time, date);
     let u = areas.scale;
     let at = |x: f32, y: f32| areas.head.min + vec2(x, y) * u;
     let right = SIZE.x - 21.0;
-    for (name, device, top) in [("OUTPUT", output, 30.0), ("INPUT", input, 88.0)] {
-        pen.text(at(BESIDE, top), At::Left, name, 11.0, Weight::SemiBold, oled::DIM, 70.0 * u);
-        let said = match device {
-            None => "none",
-            Some(d) => &d.name,
+    let left = BESIDE + 40.0;
+    let mut asked = None;
+    let devices = [
+        (false, output, 49.0, [Glyph::Volume, Glyph::Muted], "No output"),
+        (true, input, 86.0, [Glyph::Mic, Glyph::MicOff], "No input"),
+    ];
+    for (is_input, device, top, [glyph, silent], none) in devices {
+        let centre = at(BESIDE + 14.0, top + 9.5);
+        let id = ui.scope_id().with(("sound", is_input));
+        let Some(Sound { name, level, muted }) = device else {
+            pen.round(centre, 14.0, silent, false);
+            pen.text(at(left, top + 9.5), At::Left, none, 14.0, Weight::Regular, oled::DIM, (right - left) * u);
+            continue;
         };
-        let room = (right - BESIDE - 70.0) * u;
-        pen.text(at(BESIDE + 70.0, top), At::Left, said, 14.0, Weight::Medium, oled::INK, room);
-        let Some(Sound { level: Some(level), muted, .. }) = device else { continue };
-        let bar = Rect::from_min_size(at(BESIDE, top + 18.0), vec2(right - BESIDE - 70.0, 4.0) * u);
-        pen.bar(bar, if *muted { 0.0 } else { level.clamp(0.0, 1.0) });
-        let figure = if *muted { "muted".to_string() } else { format!("{:.0}%", level * 100.0) };
-        pen.text(at(right, top + 20.0), At::Right, &figure, 12.5, Weight::Regular, oled::DIM, 60.0 * u);
+        if pen.toggle(ui, id.with("mute"), centre, 14.0, if *muted { silent } else { glyph }, !muted) {
+            asked = Some((is_input, Change::Mute));
+        }
+        pen.text(at(left, top), At::Left, name, 14.0, Weight::Medium, oled::INK, (right - left) * u);
+        let Some(level) = *level else { continue };
+        let track = Rect::from_min_max(at(left, top + 16.0), at(right - 56.0, top + 22.0));
+        if let Some(level) = pen.slider(ui, id, track, level, !muted, 7.0) {
+            asked = Some((is_input, Change::Level(level)));
+        }
+        let figure = if *muted { "Muted".to_string() } else { format!("{:.0}%", level * 100.0) };
+        let color = if *muted { oled::DIM } else { oled::INK };
+        pen.text(at(right, top + 19.0), At::Right, &figure, 12.5, Weight::Regular, color, 48.0 * u);
     }
+    asked
 }
 
 /// The keybinds list over the whole card, in two columns: `hub::keys`' list for a card that is wide and not tall.

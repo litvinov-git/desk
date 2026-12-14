@@ -318,7 +318,7 @@ pub fn apps_card(
 
 /// A card that takes the apps' place with a list that has no orders of its own (the actions, the networks, the outputs):
 /// its search box (drawn by `search`, which gets the room for the text) and the hints at its foot. With a `head` there
-/// is a line over the list, `head_line` high, for the caller to fill. Returns the room for the list.
+/// is a line over the list, `head_line` high, for the caller to fill. `more` are the hints of the list's own keys. Returns the room for the list.
 #[allow(clippy::too_many_arguments)]
 pub fn card(
     ui: &mut Ui,
@@ -328,6 +328,7 @@ pub fn card(
     typed: bool,
     head: bool,
     keys: &Keymap,
+    more: &[Hint],
     search: impl FnOnce(&mut Ui, Rect, FontId),
 ) -> Rect {
     let pen = Pen::new(ui, scale);
@@ -338,7 +339,12 @@ pub fn card(
         let y = head_line(rect, scale) + 15.0 * scale;
         pen.line(pos2(rect.left() + 17.0 * scale, y), pos2(rect.right() - 17.0 * scale, y));
     }
-    let shown: Vec<_> = foot(keys, doing).into_iter().filter(|h| h.0 != keys.sort).collect();
+    let mut shown: Vec<_> = foot(keys, doing).into_iter().filter(|h| h.0 != keys.sort).collect();
+    // The list's own keys, while they would work, before the help's.
+    if doing == Doing::Browsing {
+        let at = shown.len().saturating_sub(1);
+        shown.splice(at..at, more.iter().cloned());
+    }
     let bottom = hints(ui, &pen, rect, &shown);
     Rect::from_min_max(pos2(rect.left() + 17.0 * scale, top), pos2(rect.right() - 17.0 * scale, bottom.max(top)))
 }
@@ -395,6 +401,9 @@ pub(crate) fn key_list(keys: &Keymap, sorts: &[(char, &str)], processes: bool) -
     let options = keys.options.label();
     pairs.push((format!("{options}, C D E X"), "Network: connect, disconnect, edit, forget".into()));
     pairs.push(("S, O".into(), "Bluetooth: scan, on or off".into()));
+    let [_, down, _, up] = keys.motion.each_ref().map(crate::keys::Bind::label);
+    pairs.push((format!("{down}, {up}, arrows"), "Sound: volume".into()));
+    pairs.push((crate::outputs::MUTE.to_uppercase(), "Sound: mute".into()));
     pairs.push((format!("{options}, P C D T X"), "Device: pair, connect, disconnect, trust, forget".into()));
     pairs.push(("Delete, D".into(), "Clipboard: delete an entry".into()));
     pairs.push(("Shift+Delete, C".into(), "Clipboard: clear".into()));

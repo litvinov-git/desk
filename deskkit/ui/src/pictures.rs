@@ -207,7 +207,7 @@ impl Pictures {
             _ => "Search pictures…".to_string(),
         };
         let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, doing, typed, true, keys, |ui, room, font| {
+        let room = hub::card(ui, rect, scale, doing, typed, true, keys, &[], |ui, room, font| {
             prompt.search_box(ui, "pictures", room, font, &hint, focused);
         });
         let pen = Pen::new(ui, scale);

@@ -596,7 +596,7 @@ impl Devices {
         let count = if self.adapter == Adapter::On { self.devices.len() } else { 0 };
         let hint = hub::search_hint(count, "device", "devices");
         let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, doing, typed, true, keys, |ui, room, font| {
+        let room = hub::card(ui, rect, scale, doing, typed, true, keys, &[], |ui, room, font| {
             if !code {
                 prompt.search_box(ui, "bluetooth", room, font, &hint, focused);
             }

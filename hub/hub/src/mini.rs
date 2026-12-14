@@ -38,7 +38,7 @@ const PANES: [(&str, Pane); 10] = [
     ("top", Pane::Top),
     ("net", Pane::Net),
     ("blu", Pane::Blu),
-    ("audio", Pane::Audio),
+    ("aud", Pane::Aud),
     ("clp", Pane::Clp),
     ("wrk", Pane::Wrk),
     ("pic", Pane::Pic),

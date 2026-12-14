@@ -1,10 +1,10 @@
-//! Sound output: `deskkit::outputs` over `crate::audio`.
+//! The sound's quick settings: `deskkit::outputs` over `crate::audio`.
 
 use deskkit::{
     keys::Keymap,
     mini::Sound,
     nav::Direction,
-    outputs::{Act, Output, Outputs},
+    outputs::{Act, Change, Output, Outputs},
     prompt::Prompt,
 };
 use egui::{Context, Event, Ui};
@@ -13,7 +13,7 @@ use super::{Header, Place, Tool};
 use crate::audio::Picker;
 
 #[derive(Default)]
-pub struct Audio {
+pub struct Aud {
     pub widget: Outputs,
     live: Option<Context>,
     picker: Option<Picker>,
@@ -22,7 +22,14 @@ pub struct Audio {
     pub sent: Vec<Act>,
 }
 
-impl Audio {
+impl Aud {
+    /// The header's sliders and buttons: a change of the default output, or `input`.
+    pub fn turn(&mut self, input: bool, change: Change) {
+        if let Some(act) = self.widget.turn(input, change) {
+            self.ask(act);
+        }
+    }
+
     fn ask(&mut self, act: Act) {
         let Some(picker) = &self.picker else {
             #[cfg(test)]
@@ -32,11 +39,13 @@ impl Audio {
         match act {
             Act::Set(name) => picker.set_default(&name, false),
             Act::SetInput(name) => picker.set_default(&name, true),
+            Act::Change { name, input, change: Change::Level(level) } => picker.set_volume(&name, input, level),
+            Act::Change { name, input, change: Change::Mute } => picker.mute(&name, input),
         }
     }
 }
 
-impl Tool for Audio {
+impl Tool for Aud {
     fn go_live(&mut self, ctx: &Context) {
         self.live = Some(ctx.clone());
     }
@@ -81,7 +90,11 @@ impl Tool for Audio {
     }
 
     fn event(&mut self, event: &Event, keys: &Keymap) -> bool {
-        self.widget.event(event, keys)
+        let (act, help) = self.widget.event(event, keys);
+        if let Some(act) = act {
+            self.ask(act);
+        }
+        help
     }
 
     fn show(&mut self, ui: &mut Ui, p: Place) {

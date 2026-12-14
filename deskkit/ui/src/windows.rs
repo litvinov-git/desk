@@ -143,7 +143,7 @@ impl Windows {
         let count = if self.known { self.windows.len() } else { 0 };
         let hint = hub::search_hint(count, "window", "windows");
         let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, doing, typed, true, keys, |ui, room, font| {
+        let room = hub::card(ui, rect, scale, doing, typed, true, keys, &[], |ui, room, font| {
             prompt.search_box(ui, "windows", room, font, &hint, focused);
         });
         let listed = self.listed();

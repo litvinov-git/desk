@@ -18,7 +18,7 @@ pub enum Action {
     Top,
     Net,
     Blu,
-    Audio,
+    Aud,
     Clp,
     Wrk,
     Pic,
@@ -36,7 +36,7 @@ pub const ACTIONS: [(Action, &str, &str, Glyph); 13] = [
     (Action::Top, "top", "Processes", Glyph::Cpu),
     (Action::Net, "net", "Wi-Fi networks", Glyph::Wifi),
     (Action::Blu, "blu", "Bluetooth devices", Glyph::Bluetooth),
-    (Action::Audio, "audio", "Sound output", Glyph::Volume),
+    (Action::Aud, "aud", "Sound", Glyph::Volume),
     (Action::Clp, "clp", "Clipboard history", Glyph::Clipboard),
     (Action::Wrk, "wrk", "Open windows", Glyph::Window),
     (Action::Pic, "pic", "Wallpaper", Glyph::Picture),
@@ -265,7 +265,7 @@ impl Menu {
         let doing = Doing::of(&self.prompt, focused, help);
         let typed = focused && self.prompt.takes_text();
         let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, doing, typed, false, keys, |ui, room, font| {
+        let room = hub::card(ui, rect, scale, doing, typed, false, keys, &[], |ui, room, font| {
             prompt.search_box(ui, "actions", room, font, "Search actions…", focused);
         });
         if self.seen != self.prompt.query {
@@ -302,8 +302,7 @@ mod tests {
 
     #[test]
     fn a_name_is_taken_as_soon_as_no_other_starts_so() {
-        for (query, name) in
-            [("n", "net"), ("a", "audio"), ("m", "mus"), ("t", "top"), ("sc", "screen"), ("wall", "pic")]
+        for (query, name) in [("n", "net"), ("a", "aud"), ("m", "mus"), ("t", "top"), ("sc", "screen"), ("wall", "pic")]
         {
             assert_eq!(settled(query), Some(name), "{query}");
         }
@@ -374,7 +373,7 @@ mod tests {
             assert_eq!(typed_out(how, typed), Some((found, at, true)), "{typed}");
         }
         let three = Opening { letters: 3, ..how };
-        for (typed, found) in [("net", "net"), ("nte", "net"), ("tpo", "top"), ("aduio", "audio")] {
+        for (typed, found) in [("net", "net"), ("nte", "net"), ("tpo", "top"), ("adu", "aud")] {
             let opened = typed_out(three, typed).map(|(name, _, all)| (name, all));
             assert_eq!(opened, Some((found, true)), "{typed}");
         }

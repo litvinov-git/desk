@@ -16,7 +16,7 @@ EGL. Source in `hub/src/`:
 | `menu.rs` | what takes the apps' place (the actions, processes, networks, outputs), and what is done outside: the pickers' threads, the screenshot, the lock, the power | no |
 | `net.rs`, `net/` | the network tool's backend: NetworkManager over D-Bus, a thread that lives while the tool is shown (`network.md`) | no |
 | `memory.rs` | reads the processes' shares of the memory (PSS) on a thread per reading, while their list is shown: every 4 s, or 10 s with the libraries apart | no |
-| `audio.rs` | the output picker's backend (`pactl`), a thread that lives while its list is shown | no |
+| `audio.rs` | the sound settings' backend (`pactl`: defaults, volumes, mute), a thread that lives while its list is shown | no |
 | `status.rs`, `status/wifi.rs` | Wi-Fi (nl80211), Bluetooth (sysfs, rfkill, BlueZ over D-Bus), volume (`wpctl`, else `pactl`), screen brightness, read on their own thread | no |
 | `zoom.rs` | the Ctrl +/- zoom: kept in `$XDG_STATE_HOME/hub/zoom`, pointer input divided by it | no |
 | `input.rs` | Wayland key events as egui events | keysyms |
@@ -98,5 +98,5 @@ EGL. Source in `hub/src/`:
   or on the whole of the mini hub's card, one page at a time there. It reads the player's config
   (`~/.config/mpdgrid/config.toml`), connects while it is shown and registers no media controls. It has the player's
   keys, and the hub sees only the Esc that leaves it.
-- The mini hub's header says what the tool's subject is (`Tool::header`): processors over `top`, the devices in use over
-  `audio`. `blu`, `clp`, `wrk` and `pic` have none (`Header::Bare`): their list takes the whole card.
+- The mini hub's header says what the tool's subject is (`Tool::header`): processors over `top`, the sliders of the two
+  devices in use over `aud`. `blu`, `clp`, `wrk` and `pic` have none (`Header::Bare`): their list takes the whole card.

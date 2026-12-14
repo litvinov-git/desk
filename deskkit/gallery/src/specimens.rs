@@ -1294,7 +1294,7 @@ fn hub_outputs(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     };
     let outputs = vec![
         output("Built-in Audio Analog Stereo", true),
-        output("WH-1000XM4", false),
+        Output { muted: true, ..output("WH-1000XM4", false) },
         output("HDMI / DisplayPort 3 of a graphics card with a very long name of its own, Digital Stereo", false),
     ];
     lone_outputs(ui, cx, OutputEvent::Listed(outputs));
@@ -1354,7 +1354,9 @@ fn mini_sound(ui: &mut Ui, _: &mut State, _: &Ctx) {
 }
 
 fn mini_sound_none(ui: &mut Ui, _: &mut State, _: &Ctx) {
-    mini_head(ui, |ui, areas| deskkit::mini::sound(ui, areas, "14:32", "Mon, 14 December", None, None));
+    mini_head(ui, |ui, areas| {
+        deskkit::mini::sound(ui, areas, "14:32", "Mon, 14 December", None, None);
+    });
 }
 
 /// The hub as it is by default: the machine and the apps, which stay in the middle. The apps repeat, to fill a large

@@ -4,7 +4,7 @@
 //! A backend runs nothing until [`Tool::go_live`], which only the running hub calls; before that what is asked is only
 //! noted, so a test never touches the machine. (The one exception a tool may make is to read, never to change.)
 
-pub mod audio;
+pub mod aud;
 pub mod blu;
 pub mod clp;
 pub mod mus;

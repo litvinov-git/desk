@@ -346,7 +346,7 @@ impl Clips {
         let typed = focused && self.prompt.takes_text();
         let hint = hub::search_hint(self.clips.len(), "entry", "entries");
         let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, doing, typed, true, keys, |ui, room, font| {
+        let room = hub::card(ui, rect, scale, doing, typed, true, keys, &[], |ui, room, font| {
             prompt.search_box(ui, "clips", room, font, &hint, focused);
         });
         let pen = Pen::new(ui, scale);

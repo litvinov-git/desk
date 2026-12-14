@@ -1,5 +1,5 @@
-//! The hub's picker of the sound's output behind the screen: the devices, and making one the default, through `pactl`
-//! (PulseAudio's, which PipeWire answers too).
+//! The hub's sound settings behind the screen: the devices, making one the default, their volumes and muting, through
+//! `pactl` (PulseAudio's, which PipeWire answers too).
 //!
 //! It runs on a thread of its own, which does nothing until asked.
 
@@ -16,6 +16,10 @@ enum Ask {
     List,
     /// The device's name, and whether it is an input.
     Set(String, bool),
+    /// The device's name, whether it is an input, and its volume, 0 to 1.
+    Level(String, bool, f32),
+    /// Mute or unmute the device of this name.
+    Mute(String, bool),
 }
 
 /// The thread, from the outside. Dropping it ends the thread once it is done with what it is doing.
@@ -35,12 +39,25 @@ impl Picker {
                     wake();
                 }
             };
-            while let Ok(ask) = asked.recv() {
-                if let Ask::Set(name, input) = ask {
-                    let set = if input { "set-default-source" } else { "set-default-sink" };
-                    match pactl(&[set, &name]) {
-                        Ok(_) => emit(Event::Done(name)),
-                        Err(error) => emit(Event::Failed(error)),
+            while let Ok(first) = asked.recv() {
+                // All that waits is taken at once: a dragged slider asks faster than a program runs.
+                for ask in latest(std::iter::once(first).chain(asked.try_iter())) {
+                    let done = match &ask {
+                        Ask::List => continue,
+                        Ask::Set(name, input) => {
+                            let set = if *input { "set-default-source" } else { "set-default-sink" };
+                            pactl(&[set, name]).map(|_| emit(Event::Done(name.clone())))
+                        }
+                        Ask::Level(name, input, level) => {
+                            let percent = format!("{:.0}%", level * 100.0);
+                            pactl(&[&format!("set-{}-volume", kind(*input)), name, &percent]).map(drop)
+                        }
+                        Ask::Mute(name, input) => {
+                            pactl(&[&format!("set-{}-mute", kind(*input)), name, "toggle"]).map(drop)
+                        }
+                    };
+                    if let Err(error) = done {
+                        emit(Event::Failed(error));
                     }
                 }
                 match list() {
@@ -62,10 +79,36 @@ impl Picker {
         let _ = self.ask.send(Ask::Set(name.to_string(), input));
     }
 
+    pub fn set_volume(&self, name: &str, input: bool, level: f32) {
+        let _ = self.ask.send(Ask::Level(name.to_string(), input, level));
+    }
+
+    /// Mutes the device, or unmutes it.
+    pub fn mute(&self, name: &str, input: bool) {
+        let _ = self.ask.send(Ask::Mute(name.to_string(), input));
+    }
+
     /// The events that have not been taken, oldest first.
     pub fn take(&self) -> Vec<Event> {
         self.got.try_iter().collect()
     }
+}
+
+/// What `pactl` calls a device that plays, or records.
+fn kind(input: bool) -> &'static str {
+    if input { "source" } else { "sink" }
+}
+
+/// What waits to be done, in order, with only the newest volume of each device.
+fn latest(asked: impl Iterator<Item = Ask>) -> Vec<Ask> {
+    let mut asks: Vec<Ask> = Vec::new();
+    for ask in asked {
+        if let Ask::Level(name, input, _) = &ask {
+            asks.retain(|old| !matches!(old, Ask::Level(n, i, _) if n == name && i == input));
+        }
+        asks.push(ask);
+    }
+    asks
 }
 
 /// The output of `pactl`, or what it said went wrong.
@@ -138,5 +181,21 @@ mod tests {
         assert_eq!((found[0].description.as_str(), found[0].level, found[0].muted), ("Speakers", Some(0.74), true));
         assert_eq!(parse(json, "a", true).unwrap().len(), 2, "a monitor is no input");
         assert_eq!(parse("not json", "a", false), None);
+    }
+
+    #[test]
+    fn a_dragged_volume_is_set_once_and_every_mute_counts() {
+        let level = |name: &str, level| Ask::Level(name.into(), false, level);
+        let asked = [level("a", 0.1), Ask::Mute("a".into(), false), level("b", 0.2), level("a", 0.4)];
+        let kept = latest(asked.into_iter());
+        let said: Vec<_> = kept
+            .iter()
+            .map(|ask| match ask {
+                Ask::Level(name, _, level) => format!("{name} {level}"),
+                Ask::Mute(name, _) => format!("mute {name}"),
+                _ => "other".into(),
+            })
+            .collect();
+        assert_eq!(said, ["mute a", "b 0.2", "a 0.4"]);
     }
 }

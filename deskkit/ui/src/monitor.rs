@@ -7,7 +7,7 @@
 
 use std::collections::VecDeque;
 
-use egui::{Color32, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Ui, pos2, vec2};
 use fastframe_fonts::Weight;
 
 use crate::{
@@ -320,36 +320,21 @@ fn network(pen: &Pen, card: Rect, shown: Shown<'_>) {
 /// The screen's brightness, the sound and the microphone, each a slider; the button of the sound and the microphone
 /// mutes.
 fn levels(ui: &mut Ui, pen: &Pen, card: Rect, status: &Status) -> Option<Set> {
-    let u = pen.unit;
     let mut set = None;
     for (i, slider) in sliders(status).into_iter().enumerate() {
         let y = 33.0 + i as f32 * 43.0;
         let id = ui.scope_id().with(("level", i));
         let centre = at(pen, card, 38.0, y);
-        let button = Rect::from_center_size(centre, vec2(34.0, 34.0) * u);
         let on = !slider.muted;
-        pen.painter.circle_filled(centre, 17.0 * u, if on { oled::INK } else { oled::RAISE });
-        pen.glyph(slider.glyph, centre, 18.0, if on { oled::GROUND } else { oled::DIM });
-        if let Some(mute) = slider.mute {
-            let response = ui.interact(button, id.with("mute"), Sense::click());
-            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                set = Some(mute);
-            }
+        match slider.mute {
+            Some(mute) if pen.toggle(ui, id.with("mute"), centre, 17.0, slider.glyph, on) => set = Some(mute),
+            Some(_) => {}
+            None => pen.round(centre, 17.0, slider.glyph, on),
         }
         let track = Rect::from_min_max(at(pen, card, 71.0, y - 4.0), from_right(pen, card, 83.0, y + 4.0));
-        let response = ui.interact(track.expand2(vec2(0.0, 10.0 * u)), id, Sense::click_and_drag());
-        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        let mut level = slider.level.clamp(0.0, 1.0);
-        if (response.clicked() || response.dragged())
-            && let Some(pointer) = response.interact_pointer_pos()
-        {
-            level = ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0);
+        if let Some(level) = pen.slider(ui, id, track, slider.level, on, 8.0) {
             set = Some((slider.set)(level));
         }
-        pen.bar(track, level);
-        let knob = pos2(track.left() + track.width() * level, track.center().y);
-        pen.painter.circle_filled(knob, 11.0 * u, oled::GROUND);
-        pen.painter.circle_filled(knob, 8.0 * u, if on { oled::INK } else { oled::ACCENT });
         let reads = if slider.muted { "Muted".into() } else { format!("{:.0}%", slider.level * 100.0) };
         let color = if on { oled::INK } else { oled::DIM };
         pen.text(from_right(pen, card, 21.0, y), At::Right, &reads, 14.0, Weight::Regular, color, card.width());
