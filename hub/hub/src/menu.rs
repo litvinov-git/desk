@@ -131,11 +131,12 @@ pub fn perform(action: Action) {
                 apps::run("desk-lock");
             }
         }
-        // logind's, which elogind also answers. Ending the session is what every login manager waits for, whatever the
-        // compositor is.
+        // Ending the session is what every login manager waits for, whatever the compositor is; `loginctl` does it
+        // with systemd's logind and with elogind.
         Action::Logout => apps::run(r#"loginctl terminate-session "$XDG_SESSION_ID""#),
-        Action::Reboot => apps::run("loginctl reboot"),
-        Action::Shut => apps::run("loginctl poweroff"),
+        // With systemd these are `systemctl`'s, and its `loginctl` has neither; elogind's `loginctl` has both.
+        Action::Reboot => apps::run("systemctl reboot || loginctl reboot"),
+        Action::Shut => apps::run("systemctl poweroff || loginctl poweroff"),
         Action::Top
         | Action::Net
         | Action::Blu
