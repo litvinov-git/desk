@@ -29,8 +29,7 @@ use glutin::{
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
-    delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
-    delegate_seat, delegate_shm,
+    delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_seat,
     output::{OutputHandler, OutputState},
     reexports::{
         calloop::{EventLoop, Interest, LoopHandle, Mode, PostAction, generic::Generic, ping},
@@ -45,8 +44,7 @@ use smithay_client_toolkit::{
             xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1,
         },
     },
-    registry::{ProvidesRegistryState, RegistryState},
-    registry_handlers,
+    registry::RegistryState,
     seat::{
         Capability, SeatHandler, SeatState,
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
@@ -60,7 +58,7 @@ use smithay_client_toolkit::{
             Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
         },
     },
-    shm::{Shm, ShmHandler},
+    shm::Shm,
 };
 
 use crate::{
@@ -838,27 +836,14 @@ fn wheel(horizontal: AxisScroll, vertical: AxisScroll, modifiers: egui::Modifier
     (delta != vec2(0.0, 0.0)).then_some(Event::MouseWheel { unit, delta, phase, source, modifiers })
 }
 
-impl ShmHandler for App {
-    fn shm_state(&mut self) -> &mut Shm {
-        &mut self.shm
-    }
-}
-
-impl ProvidesRegistryState for App {
-    fn registry(&mut self) -> &mut RegistryState {
-        &mut self.registry_state
-    }
-    registry_handlers![OutputState, SeatState];
-}
-
 delegate_compositor!(App);
 delegate_output!(App);
 delegate_seat!(App);
 delegate_keyboard!(App);
 delegate_pointer!(App);
 delegate_layer!(App);
-delegate_shm!(App);
-delegate_registry!(App);
+wlkit::shm!(App);
+wlkit::registry!(App: OutputState, SeatState);
 delegate_noop!(App: WpViewporter);
 delegate_noop!(App: ignore WpViewport);
 delegate_noop!(App: ignore XdgActivationV1);

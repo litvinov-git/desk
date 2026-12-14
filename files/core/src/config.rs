@@ -72,11 +72,7 @@ impl Default for Config {
 
 /// `$XDG_CONFIG_HOME/desk/files.toml`, or under `~/.config`.
 pub fn default_path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
-    Some(base.join("desk/files.toml"))
+    Some(base::config_home()?.join("desk/files.toml"))
 }
 
 fn verb(entry: Entry, builtin: &Verbs) -> Result<Verb, String> {

@@ -16,10 +16,9 @@ use authkit::Entry;
 use deskkit::{grant::Content, raster::Raster, text::layout_names, theme::Palette};
 use protocol::{PROMPT_GRANTED, PromptRequest};
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState},
-    delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_registry,
-    delegate_seat, delegate_shm,
-    output::{OutputHandler, OutputState},
+    compositor::CompositorState,
+    delegate_layer,
+    output::OutputState,
     reexports::{
         calloop::{
             EventLoop, LoopHandle,
@@ -27,11 +26,10 @@ use smithay_client_toolkit::{
         },
         calloop_wayland_source::WaylandSource,
     },
-    registry::{ProvidesRegistryState, RegistryState},
-    registry_handlers,
+    registry::RegistryState,
     seat::{
-        Capability, SeatHandler, SeatState,
-        keyboard::{KeyEvent, KeyboardHandler, Keymap, Keysym, Modifiers, RawModifiers},
+        SeatState,
+        keyboard::{KeyEvent, Keysym, Modifiers},
     },
     shell::{
         WaylandSurface,
@@ -41,15 +39,12 @@ use smithay_client_toolkit::{
         },
     },
     shm::{
-        Shm, ShmHandler,
+        Shm,
         slot::{Buffer, SlotPool},
     },
 };
-use wayland_client::{
-    Connection, QueueHandle,
-    globals::registry_queue_init,
-    protocol::{wl_keyboard, wl_output, wl_seat, wl_shm, wl_surface},
-};
+use wayland_client::{Connection, QueueHandle, globals::registry_queue_init, protocol::wl_shm};
+use wlkit::{Devices, Keyboard};
 
 /// Wrong passwords before giving up: the system's own lockout starts at three.
 const ATTEMPTS: u32 = 3;
@@ -72,7 +67,7 @@ struct App {
     shm: Shm,
     pool: SlotPool,
     surface: LayerSurface,
-    keyboard: Option<wl_keyboard::WlKeyboard>,
+    input: Devices,
     size: Option<(u32, u32)>,
     /// The buffer on screen (it must outlive its use by the compositor).
     buffer: Option<Buffer>,
@@ -151,7 +146,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         pool: SlotPool::new(1 << 20, &shm)?,
         shm,
         surface,
-        keyboard: None,
+        input: Devices::default(),
         size: None,
         buffer: None,
         shown: None,
@@ -234,34 +229,16 @@ impl App {
         else {
             return false;
         };
-        let scale = (height as f32 / 1080.0).max(1.0);
-        let screen = egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(width as f32, height as f32) / scale,
-        );
-        let viewport = egui::ViewportInfo {
-            native_pixels_per_point: Some(scale),
-            ..Default::default()
-        };
-        let input = egui::RawInput {
-            screen_rect: Some(screen),
-            viewports: [(egui::ViewportId::ROOT, viewport)].into_iter().collect(),
-            ..Default::default()
-        };
         let palette = Palette::desk();
-        let context = self.egui.clone();
-        let mut output = context.run_ui(input, |_| {
-            let painter = context.layer_painter(egui::LayerId::background());
-            deskkit::grant::draw(&painter, screen, &content, &palette);
-        });
-        self.raster.update(&mut output.textures_delta);
-        let primitives = context.tessellate(output.shapes, output.pixels_per_point);
-        self.raster.paint(
+        let ground = Some(palette.window);
+        self.raster.frame(
+            &self.egui,
             canvas,
-            (width as usize, height as usize),
-            output.pixels_per_point,
-            palette.window,
-            &primitives,
+            (width, height),
+            ground,
+            |painter, screen| {
+                deskkit::grant::draw(painter, screen, &content, &palette);
+            },
         );
 
         let wl_surface = self.surface.wl_surface();
@@ -275,7 +252,7 @@ impl App {
         true
     }
 
-    fn key(&mut self, event: KeyEvent) {
+    fn press(&mut self, event: KeyEvent) {
         if self.shown.is_none_or(|shown| shown.elapsed() < SETTLE) {
             return;
         }
@@ -286,16 +263,40 @@ impl App {
         let shortcut = self.modifiers.logo || self.modifiers.alt;
         if let Some(password) = self.entry.key(event.keysym, self.modifiers.ctrl, shortcut) {
             let results = self.results.clone();
-            // Off the event loop, as PAM stalls on a wrong password.
-            let spawned = std::thread::Builder::new()
-                .name("pam".into())
-                .spawn(move || {
-                    let _ = results.send(Message::Checked(authkit::check(&password)));
-                });
-            if let Err(err) = spawned {
+            let done = move |verdict| {
+                let _ = results.send(Message::Checked(verdict));
+            };
+            if let Err(err) = authkit::check_aside(password, done) {
                 self.entry.checked(Err(format!("cannot check: {err}")));
             }
         }
+        self.redraw();
+    }
+}
+
+impl Keyboard for App {
+    const NAME: &'static str = "desk-prompt";
+
+    fn devices(&mut self) -> &mut Devices {
+        &mut self.input
+    }
+
+    fn loop_handle(&self) -> LoopHandle<'static, Self> {
+        self.handle.clone()
+    }
+
+    fn key(&mut self, event: KeyEvent, _repeat: bool) {
+        self.press(event);
+    }
+
+    fn modifiers(&mut self, modifiers: Modifiers, layout: u32) {
+        self.modifiers = modifiers;
+        self.layout = layout as usize;
+        self.redraw();
+    }
+
+    fn keymap(&mut self, keymap: &str) {
+        self.layouts = layout_names(keymap);
         self.redraw();
     }
 }
@@ -322,200 +323,9 @@ impl LayerShellHandler for App {
     }
 }
 
-impl KeyboardHandler for App {
-    fn enter(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: &wl_surface::WlSurface,
-        _: u32,
-        _: &[u32],
-        _: &[Keysym],
-    ) {
-    }
-
-    fn leave(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: &wl_surface::WlSurface,
-        _: u32,
-    ) {
-    }
-
-    fn press_key(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: u32,
-        event: KeyEvent,
-    ) {
-        self.key(event);
-    }
-
-    fn repeat_key(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: u32,
-        event: KeyEvent,
-    ) {
-        self.key(event);
-    }
-
-    fn release_key(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: u32,
-        _: KeyEvent,
-    ) {
-    }
-
-    fn update_modifiers(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: u32,
-        modifiers: Modifiers,
-        _: RawModifiers,
-        layout: u32,
-    ) {
-        self.modifiers = modifiers;
-        self.layout = layout as usize;
-        self.redraw();
-    }
-
-    fn update_keymap(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        keymap: Keymap<'_>,
-    ) {
-        self.layouts = layout_names(&keymap.as_string());
-        self.redraw();
-    }
-}
-
-impl SeatHandler for App {
-    fn seat_state(&mut self) -> &mut SeatState {
-        &mut self.seat_state
-    }
-
-    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
-
-    fn new_capability(
-        &mut self,
-        _: &Connection,
-        qh: &QueueHandle<Self>,
-        seat: wl_seat::WlSeat,
-        capability: Capability,
-    ) {
-        if capability == Capability::Keyboard && self.keyboard.is_none() {
-            let keyboard = self.seat_state.get_keyboard_with_repeat(
-                qh,
-                &seat,
-                None,
-                self.handle.clone(),
-                Box::new(|app, _, event| app.key(event)),
-            );
-            match keyboard {
-                Ok(keyboard) => self.keyboard = Some(keyboard),
-                Err(err) => eprintln!("desk-prompt: no keyboard: {err}"),
-            }
-        }
-    }
-
-    fn remove_capability(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: wl_seat::WlSeat,
-        capability: Capability,
-    ) {
-        if capability == Capability::Keyboard
-            && let Some(keyboard) = self.keyboard.take()
-        {
-            keyboard.release();
-        }
-    }
-
-    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
-}
-
-impl OutputHandler for App {
-    fn output_state(&mut self) -> &mut OutputState {
-        &mut self.output_state
-    }
-    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-}
-
-impl CompositorHandler for App {
-    fn scale_factor_changed(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: i32,
-    ) {
-    }
-
-    fn transform_changed(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: wl_output::Transform,
-    ) {
-    }
-
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
-
-    fn surface_enter(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: &wl_output::WlOutput,
-    ) {
-    }
-
-    fn surface_leave(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: &wl_output::WlOutput,
-    ) {
-    }
-}
-
-impl ShmHandler for App {
-    fn shm_state(&mut self) -> &mut Shm {
-        &mut self.shm
-    }
-}
-
-impl ProvidesRegistryState for App {
-    fn registry(&mut self) -> &mut RegistryState {
-        &mut self.registry_state
-    }
-    registry_handlers![OutputState, SeatState];
-}
-
-delegate_compositor!(App);
-delegate_output!(App);
-delegate_seat!(App);
-delegate_keyboard!(App);
 delegate_layer!(App);
-delegate_shm!(App);
-delegate_registry!(App);
+wlkit::compositor!(App);
+wlkit::outputs!(App);
+wlkit::shm!(App);
+wlkit::registry!(App: OutputState, SeatState);
+wlkit::keyboard!(App);

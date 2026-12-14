@@ -1,6 +1,6 @@
 //! How often each application has been launched from the hub, for the "used" order. Kept between runs.
 
-use std::{collections::HashMap, env, fs, path::PathBuf};
+use std::{collections::HashMap, fs, path::PathBuf};
 
 /// The launches by the desktop file's name. The default has no file and keeps nothing.
 #[derive(Default)]
@@ -12,9 +12,7 @@ pub struct Usage {
 impl Usage {
     /// What is kept in `$XDG_STATE_HOME/hub/launches`.
     pub fn load() -> Self {
-        let state = env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
-        let state = state.or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")));
-        Self::at(state.map(|s| s.join("hub/launches")))
+        Self::at(base::state_home().map(|s| s.join("hub/launches")))
     }
 
     fn at(file: Option<PathBuf>) -> Self {
@@ -54,6 +52,7 @@ fn parse(text: &str) -> HashMap<String, u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::env;
 
     #[test]
     fn launches_are_counted_and_kept() {

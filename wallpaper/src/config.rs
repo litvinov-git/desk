@@ -48,47 +48,51 @@ pub(crate) fn load(name: &str, others: &[&str]) -> Result<Option<Picture>, Strin
     if let Some((text, path, _)) = text(name)? {
         file = own(&text, others).map_err(|err| named(&path, err))?.or(file);
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    Ok(picture(file, &directory, home.as_deref()))
+    Ok(picture(file, &directory, base::home().as_deref()))
 }
 
-/// A yes-or-no key of the app's own in the same file; `None` without a config or without the key.
-pub(crate) fn switch(name: &str, key: &str) -> Result<Option<bool>, String> {
-    let Some((text, path, _)) = text(name)? else { return Ok(None) };
-    flag(&text, key).map_err(|err| format!("{}: {err}", path.display()))
+/// The app's own config, read once; with nothing in it where there is none.
+pub struct Keys {
+    path: PathBuf,
+    table: toml::Table,
 }
 
-/// A text key in the same file; `None` without a config or without the key.
-pub(crate) fn word(name: &str, key: &str) -> Result<Option<String>, String> {
-    let Some((text, path, _)) = text(name)? else { return Ok(None) };
-    string(&text, key).map_err(|err| format!("{}: {err}", path.display()))
-}
+impl Keys {
+    pub(crate) fn load(name: &str) -> Result<Self, String> {
+        let Some((text, path, _)) = text(name)? else {
+            return Ok(Self { path: PathBuf::new(), table: toml::Table::new() });
+        };
+        Self::parse(path, &text)
+    }
 
-/// A whole number of the app's own in the same file; `None` without a config or without the key.
-pub(crate) fn count(name: &str, key: &str) -> Result<Option<u32>, String> {
-    let Some((text, path, _)) = text(name)? else { return Ok(None) };
-    whole(&text, key).map_err(|err| format!("{}: {err}", path.display()))
-}
+    fn parse(path: PathBuf, text: &str) -> Result<Self, String> {
+        let table = toml::from_str(text).map_err(|err: toml::de::Error| format!("{}: {err}", path.display()))?;
+        Ok(Self { path, table })
+    }
 
-fn whole(text: &str, key: &str) -> Result<Option<u32>, String> {
-    let table: toml::Table = toml::from_str(text).map_err(|err| err.to_string())?;
-    let whole = |value: &toml::Value| value.as_integer().and_then(|n| u32::try_from(n).ok());
-    table.get(key).map(|value| whole(value).ok_or_else(|| format!("{key} is a whole number"))).transpose()
-}
+    /// The yes-or-no `key`; `None` without it.
+    pub fn switch(&self, key: &str) -> Result<Option<bool>, String> {
+        self.get(key, "true or false", toml::Value::as_bool)
+    }
 
-fn string(text: &str, key: &str) -> Result<Option<String>, String> {
-    let table: toml::Table = toml::from_str(text).map_err(|err| err.to_string())?;
-    let string = |value: &toml::Value| value.as_str().map(str::to_string);
-    table.get(key).map(|value| string(value).ok_or_else(|| format!("{key} is a text in quotes"))).transpose()
-}
+    /// The whole-number `key`; `None` without it.
+    pub fn number(&self, key: &str) -> Result<Option<u32>, String> {
+        self.get(key, "a whole number", |value| value.as_integer().and_then(|n| u32::try_from(n).ok()))
+    }
 
-fn flag(text: &str, key: &str) -> Result<Option<bool>, String> {
-    let table: toml::Table = toml::from_str(text).map_err(|err| err.to_string())?;
-    table.get(key).map(|value| value.as_bool().ok_or_else(|| format!("{key} is true or false"))).transpose()
+    /// The text `key`; `None` without it.
+    pub fn text(&self, key: &str) -> Result<Option<String>, String> {
+        self.get(key, "a text in quotes", |value| value.as_str().map(str::to_string))
+    }
+
+    fn get<T>(&self, key: &str, is: &str, read: impl Fn(&toml::Value) -> Option<T>) -> Result<Option<T>, String> {
+        let wrong = || format!("{}: {key} is {is}", self.path.display());
+        self.table.get(key).map(|value| read(value).ok_or_else(wrong)).transpose()
+    }
 }
 
 fn directory() -> Option<PathBuf> {
-    crate::base("XDG_CONFIG_HOME", ".config").map(|d| d.join("desk"))
+    base::config_home().map(|d| d.join("desk"))
 }
 
 /// The config's text, its path and its directory; `None` without one.
@@ -169,14 +173,15 @@ mod tests {
         assert_eq!(parse(""), Ok(None));
         assert_eq!(parse("blur = 3"), Ok(None));
         assert_eq!(parse("mine = false"), Ok(None));
-        assert_eq!(flag("mine = false\nblur = 3", "mine"), Ok(Some(false)));
-        assert_eq!(flag("blur = 3", "mine"), Ok(None));
-        assert!(flag("mine = 1", "mine").is_err());
-        assert_eq!(string("mine = \"a\"", "mine"), Ok(Some("a".into())));
-        assert_eq!(string("blur = 3", "mine"), Ok(None));
-        assert!(string("mine = 1", "mine").is_err());
-        assert_eq!(whole("mine = 2", "mine"), Ok(Some(2)));
-        assert!(whole("mine = -1", "mine").is_err() && whole("mine = true", "mine").is_err());
+        let keys = |text| Keys::parse("hub.toml".into(), text).unwrap();
+        assert_eq!(keys("mine = false\nblur = 3").switch("mine"), Ok(Some(false)));
+        assert_eq!(keys("blur = 3").switch("mine"), Ok(None));
+        assert!(keys("mine = 1").switch("mine").is_err());
+        assert_eq!(keys("mine = \"a\"").text("mine"), Ok(Some("a".into())));
+        assert_eq!(keys("blur = 3").text("mine"), Ok(None));
+        assert!(keys("mine = 1").text("mine").is_err());
+        assert_eq!(keys("mine = 2").number("mine"), Ok(Some(2)));
+        assert!(keys("mine = -1").number("mine").is_err() && keys("mine = true").number("mine").is_err());
         let picture = |path: &str, options| Ok(Some(Picture { path: path.into(), options }));
         assert_eq!(parse("wallpaper = \"~/a.jpg\""), picture("/home/a/a.jpg", Options::default()));
         let sharp = Options { blur: 0.0, dim: 30 };

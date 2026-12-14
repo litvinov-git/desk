@@ -8,7 +8,6 @@ EGL. Source in `hub/src/`:
 | `main.rs` | flags, `hub wallpaper`, the per-display single-instance lock (`$XDG_RUNTIME_DIR/hub-<display>.lock`) | no |
 | `apps.rs` | XDG desktop entries (all `applications` dirs, `Exec` field codes, `OnlyShowIn`, `NoDisplay`; entries whose `TryExec` or `Exec` program is not installed are left out), search with `deskkit::search` (name x4 and abbreviatable; keywords x2, description, id as written), launching, typed commands | no |
 | `icons.rs` | freedesktop icon theme lookup (`index.theme` directories and `Inherits`, then `hicolor`, then `pixmaps`), PNG (`png`) and SVG (`resvg`) decoding | no |
-| `clock.rs` | local time via `localtime_r`, as text | no |
 | `paper.rs` | `hub.toml`: a thread that follows it (the wallpaper, `processes`; `background_stats` for the card) and has the pictures prepared (`hub wallpaper`, the `wallpaper` crate), and the texture for each screen size | no |
 | `usage.rs` | how often each application was launched from the hub | no |
 | `mini.rs`, `wl/mini.rs` | the mini hub, the card over the windows (`mini.md`): the socket that `hub mini` and the compositor write to, the focused monitor, the connection, following the lock; its surfaces | `wl/mini.rs` |

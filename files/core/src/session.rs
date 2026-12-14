@@ -197,7 +197,7 @@ impl Session {
         let mut session = Self {
             config,
             outcmd,
-            home: std::env::var_os("HOME").map(PathBuf::from),
+            home: base::home(),
             dir: PathBuf::new(),
             showing_marks: false,
             entries: Vec::new(),

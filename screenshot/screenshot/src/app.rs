@@ -14,19 +14,17 @@ use deskkit::{
 };
 
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState},
-    delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
-    delegate_seat, delegate_shm,
-    output::{OutputHandler, OutputState},
+    compositor::CompositorState,
+    delegate_layer,
+    output::OutputState,
     reexports::{
         calloop::{EventLoop, LoopHandle},
         calloop_wayland_source::WaylandSource,
     },
-    registry::{ProvidesRegistryState, RegistryState},
-    registry_handlers,
+    registry::RegistryState,
     seat::{
-        Capability, SeatHandler, SeatState,
-        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
+        SeatState,
+        keyboard::{KeyEvent, Modifiers},
         pointer::{PointerEvent, PointerEventKind, PointerHandler},
     },
     shell::{
@@ -36,7 +34,7 @@ use smithay_client_toolkit::{
         },
     },
     shm::{
-        Shm, ShmHandler,
+        Shm,
         raw::RawPool,
         slot::{Buffer, SlotPool},
     },
@@ -44,7 +42,7 @@ use smithay_client_toolkit::{
 use wayland_client::{
     Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop,
     globals::GlobalList,
-    protocol::{wl_buffer, wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
+    protocol::{wl_buffer, wl_output, wl_pointer, wl_shm},
 };
 use wayland_protocols::ext::{
     image_capture_source::v1::client::{
@@ -58,6 +56,7 @@ use wayland_protocols::ext::{
     },
 };
 use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1;
+use wlkit::{Devices, Keyboard};
 
 use crate::{
     image::{Image, Rect},
@@ -175,8 +174,7 @@ pub struct App {
     overlay: Option<Overlay>,
     /// For the keyboard's repeat, and the overlay's event loop.
     loop_handle: LoopHandle<'static, App>,
-    keyboard: Option<wl_keyboard::WlKeyboard>,
-    pointer: Option<wl_pointer::WlPointer>,
+    input: Devices,
 }
 
 impl App {
@@ -202,8 +200,7 @@ impl App {
             caps: Vec::new(),
             overlay: None,
             loop_handle,
-            keyboard: None,
-            pointer: None,
+            input: Devices::default(),
         })
     }
 
@@ -491,7 +488,7 @@ impl App {
         }
     }
 
-    fn key(&mut self, event: &KeyEvent, repeat: bool) {
+    fn press(&mut self, event: &KeyEvent, repeat: bool) {
         let Some(overlay) = &mut self.overlay else { return };
         let key = (event.keysym.raw(), event.keysym.key_char(), event.raw_code);
         let Some(event) = deskkit::input::key_event(key, true, repeat, overlay.modifiers) else { return };
@@ -639,55 +636,22 @@ impl LayerShellHandler for App {
     }
 }
 
-impl KeyboardHandler for App {
-    fn enter(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: &wl_surface::WlSurface,
-        _: u32,
-        _: &[u32],
-        _: &[Keysym],
-    ) {
+impl Keyboard for App {
+    const NAME: &'static str = "desk-screenshot";
+
+    fn devices(&mut self) -> &mut Devices {
+        &mut self.input
     }
 
-    fn leave(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: &wl_surface::WlSurface,
-        _: u32,
-    ) {
+    fn loop_handle(&self) -> LoopHandle<'static, Self> {
+        self.loop_handle.clone()
     }
 
-    fn press_key(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: u32,
-        event: KeyEvent,
-    ) {
-        self.key(&event, false);
+    fn key(&mut self, event: KeyEvent, repeat: bool) {
+        self.press(&event, repeat);
     }
 
-    fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
-
-    fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {
-    }
-
-    fn update_modifiers(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: u32,
-        m: Modifiers,
-        _: RawModifiers,
-        _: u32,
-    ) {
+    fn modifiers(&mut self, m: Modifiers, _layout: u32) {
         if let Some(overlay) = &mut self.overlay {
             overlay.modifiers =
                 egui::Modifiers { alt: m.alt, ctrl: m.ctrl, shift: m.shift, mac_cmd: false, command: m.ctrl };
@@ -709,105 +673,12 @@ impl PointerHandler for App {
     }
 }
 
-impl SeatHandler for App {
-    fn seat_state(&mut self) -> &mut SeatState {
-        &mut self.seat_state
-    }
-
-    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
-
-    fn new_capability(
-        &mut self,
-        _: &Connection,
-        qh: &QueueHandle<Self>,
-        seat: wl_seat::WlSeat,
-        capability: Capability,
-    ) {
-        match capability {
-            Capability::Keyboard if self.keyboard.is_none() => {
-                let repeat =
-                    Box::new(|app: &mut App, _: &wl_keyboard::WlKeyboard, event: KeyEvent| app.key(&event, true));
-                let handle = self.loop_handle.clone();
-                match self.seat_state.get_keyboard_with_repeat(qh, &seat, None, handle, repeat) {
-                    Ok(keyboard) => self.keyboard = Some(keyboard),
-                    Err(err) => eprintln!("desk-screenshot: no keyboard: {err}"),
-                }
-            }
-            Capability::Pointer if self.pointer.is_none() => self.pointer = self.seat_state.get_pointer(qh, &seat).ok(),
-            _ => {}
-        }
-    }
-
-    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, capability: Capability) {
-        match capability {
-            Capability::Keyboard => self.keyboard = None,
-            Capability::Pointer => self.pointer = None,
-            _ => {}
-        }
-    }
-
-    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
-}
-
-impl OutputHandler for App {
-    fn output_state(&mut self) -> &mut OutputState {
-        &mut self.output_state
-    }
-    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-}
-
-impl CompositorHandler for App {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
-    fn transform_changed(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: wl_output::Transform,
-    ) {
-    }
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
-    fn surface_enter(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: &wl_output::WlOutput,
-    ) {
-    }
-    fn surface_leave(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: &wl_output::WlOutput,
-    ) {
-    }
-}
-
-impl ShmHandler for App {
-    fn shm_state(&mut self) -> &mut Shm {
-        &mut self.shm
-    }
-}
-
-impl ProvidesRegistryState for App {
-    fn registry(&mut self) -> &mut RegistryState {
-        &mut self.registry_state
-    }
-    registry_handlers![OutputState, SeatState];
-}
-
-delegate_compositor!(App);
-delegate_output!(App);
-delegate_seat!(App);
-delegate_keyboard!(App);
-delegate_pointer!(App);
 delegate_layer!(App);
-delegate_shm!(App);
-delegate_registry!(App);
+wlkit::compositor!(App);
+wlkit::outputs!(App);
+wlkit::shm!(App);
+wlkit::registry!(App: OutputState, SeatState);
+wlkit::keyboard!(App, pointer);
 delegate_noop!(App: ExtImageCopyCaptureManagerV1);
 delegate_noop!(App: ExtOutputImageCaptureSourceManagerV1);
 delegate_noop!(App: ExtImageCaptureSourceV1);

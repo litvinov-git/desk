@@ -12,14 +12,7 @@ const POLL: Duration = Duration::from_millis(300);
 
 /// The default place of the shared theme: `~/.config/desk/theme.toml`.
 pub fn default_path() -> Option<PathBuf> {
-    dirs_config().map(|dir| dir.join("desk").join("theme.toml"))
-}
-
-/// `$XDG_CONFIG_HOME` or `~/.config`.
-fn dirs_config() -> Option<PathBuf> {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+    base::config_home().map(|dir| dir.join("desk").join("theme.toml"))
 }
 
 /// Reads a theme file. A missing file is the desk theme; a file that does not parse is an error with the reason.

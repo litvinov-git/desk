@@ -1,14 +1,12 @@
 //! The UI scale of Ctrl +/- and 0 (egui's zoom factor): kept between runs, as the player's, and applied to the input.
 
-use std::{env, fs, path::PathBuf};
+use std::{fs, path::PathBuf};
 
 use egui::Event;
 
 /// Where it is kept: `$XDG_STATE_HOME/hub/zoom`.
 fn file() -> Option<PathBuf> {
-    let state = env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
-    let state = state.or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
-    Some(state.join("hub/zoom"))
+    Some(base::state_home()?.join("hub/zoom"))
 }
 
 /// The saved zoom, or 1.

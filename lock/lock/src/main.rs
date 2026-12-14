@@ -8,7 +8,7 @@
 //! The wallpaper is set in a config. `desk-lock wallpaper` prepares it once, in a process of its own; locking only reads
 //! the result (the `wallpaper` crate).
 
-use std::{ffi::CStr, panic::AssertUnwindSafe, time::Duration};
+use std::{panic::AssertUnwindSafe, time::Duration};
 
 use authkit::Entry;
 use deskkit::{
@@ -19,9 +19,8 @@ use deskkit::{
     theme::oled,
 };
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState},
-    delegate_compositor, delegate_keyboard, delegate_output, delegate_registry, delegate_seat, delegate_session_lock,
-    delegate_shm,
+    compositor::CompositorState,
+    delegate_output, delegate_session_lock,
     output::{OutputHandler, OutputState},
     reexports::{
         calloop::{
@@ -31,26 +30,22 @@ use smithay_client_toolkit::{
         },
         calloop_wayland_source::WaylandSource,
     },
-    registry::{ProvidesRegistryState, RegistryState},
-    registry_handlers,
+    registry::RegistryState,
     seat::{
-        Capability, SeatHandler, SeatState,
-        keyboard::{KeyEvent, KeyboardHandler, Keymap, Keysym, Modifiers, RawModifiers},
+        SeatState,
+        keyboard::{KeyEvent, Modifiers},
     },
     session_lock::{
         SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface, SessionLockSurfaceConfigure,
     },
     shm::{
-        Shm, ShmHandler,
+        Shm,
         slot::{Buffer, SlotPool},
     },
 };
 use wallpaper::Wallpaper;
-use wayland_client::{
-    Connection, QueueHandle,
-    globals::registry_queue_init,
-    protocol::{wl_keyboard, wl_output, wl_seat, wl_surface},
-};
+use wayland_client::{Connection, QueueHandle, globals::registry_queue_init, protocol::wl_output};
+use wlkit::{Devices, Keyboard};
 
 /// What the other threads tell the event loop.
 enum Message {
@@ -84,7 +79,7 @@ struct App {
     session_lock_state: SessionLockState,
     lock: Option<SessionLock>,
     screens: Vec<Screen>,
-    keyboard: Option<wl_keyboard::WlKeyboard>,
+    input: Devices,
 
     entry: Entry,
     battery: Option<Battery>,
@@ -171,7 +166,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         session_lock_state: SessionLockState::new(&globals, &qh),
         lock: None,
         screens: Vec::new(),
-        keyboard: None,
+        input: Devices::default(),
         entry: Entry::default(),
         battery: system::battery(),
         modifiers: Modifiers::default(),
@@ -274,8 +269,8 @@ impl App {
 
     fn content(&self) -> Content {
         Content {
-            time: local_time(c"%H:%M"),
-            date: local_time(c"%A, %-d %B"),
+            time: base::local_time(c"%H:%M"),
+            date: base::local_time(c"%A, %-d %B"),
             battery: self.battery,
             layout: self.layouts.get(self.layout).cloned().unwrap_or_default(),
             caps_lock: self.modifiers.caps_lock,
@@ -308,32 +303,20 @@ impl App {
         let Ok((buffer, canvas)) = self.pool.create_buffer(width as i32, height as i32, stride, wl_shm_format()) else {
             return false;
         };
-        let scale = (height as f32 / 1080.0).max(1.0);
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width as f32, height as f32) / scale);
-        let viewport = egui::ViewportInfo { native_pixels_per_point: Some(scale), ..Default::default() };
-        let input = egui::RawInput {
-            screen_rect: Some(screen),
-            viewports: [(egui::ViewportId::ROOT, viewport)].into_iter().collect(),
-            ..Default::default()
+        let bytes = width as usize * height as usize * 4;
+        let ground = match (&mut self.wallpaper, canvas.get_mut(..bytes)) {
+            (Some(wallpaper), Some(under)) => {
+                under.copy_from_slice(wallpaper.at((width, height)));
+                None
+            }
+            _ => Some(oled::GROUND),
         };
-        let (context, words) = (self.egui.clone(), self.words);
-        let mut output = context.run_ui(input, |_| {
+        let words = self.words;
+        self.raster.frame(&self.egui, canvas, (width, height), ground, |painter, screen| {
             if words {
-                let painter = context.layer_painter(egui::LayerId::background());
-                lock::draw(&painter, screen, content);
+                lock::draw(painter, screen, content);
             }
         });
-        self.raster.update(&mut output.textures_delta);
-        let primitives = context.tessellate(output.shapes, output.pixels_per_point);
-        let pixels = (width as usize, height as usize);
-        let bytes = pixels.0 * pixels.1 * 4;
-        match (&mut self.wallpaper, canvas.get_mut(..bytes)) {
-            (Some(wallpaper), Some(ground)) => {
-                ground.copy_from_slice(wallpaper.at((width, height)));
-                self.raster.draw(canvas, pixels, output.pixels_per_point, &primitives);
-            }
-            _ => self.raster.paint(canvas, pixels, output.pixels_per_point, oled::GROUND, &primitives),
-        }
 
         let target = &mut self.screens[index];
         let wl_surface = target.surface.wl_surface();
@@ -356,18 +339,17 @@ impl App {
         self.screens.push(Screen { surface, output, size: None, drawn: None, buffer: None });
     }
 
-    fn key(&mut self, event: KeyEvent) {
+    fn press(&mut self, event: KeyEvent) {
         if self.lock.is_none() {
             return;
         }
         let shortcut = self.modifiers.logo || self.modifiers.alt;
         if let Some(password) = self.entry.key(event.keysym, self.modifiers.ctrl, shortcut) {
             let results = self.results.clone();
-            // Off the event loop, as PAM stalls on a wrong password.
-            let spawned = std::thread::Builder::new().name("pam".into()).spawn(move || {
-                let _ = results.send(Message::Checked(authkit::check(&password)));
-            });
-            if let Err(err) = spawned {
+            let done = move |verdict| {
+                let _ = results.send(Message::Checked(verdict));
+            };
+            if let Err(err) = authkit::check_aside(password, done) {
                 self.entry.checked(Err(format!("cannot check: {err}")));
             }
         }
@@ -377,6 +359,33 @@ impl App {
 
 fn wl_shm_format() -> wayland_client::protocol::wl_shm::Format {
     wayland_client::protocol::wl_shm::Format::Xrgb8888
+}
+
+impl Keyboard for App {
+    const NAME: &'static str = "desk-lock";
+
+    fn devices(&mut self) -> &mut Devices {
+        &mut self.input
+    }
+
+    fn loop_handle(&self) -> LoopHandle<'static, Self> {
+        self.handle.clone()
+    }
+
+    fn key(&mut self, event: KeyEvent, _repeat: bool) {
+        self.press(event);
+    }
+
+    fn modifiers(&mut self, modifiers: Modifiers, layout: u32) {
+        self.modifiers = modifiers;
+        self.layout = layout as usize;
+        self.redraw();
+    }
+
+    fn keymap(&mut self, keymap: &str) {
+        self.layouts = layout_names(keymap);
+        self.redraw();
+    }
 }
 
 impl SessionLockHandler for App {
@@ -415,121 +424,6 @@ impl SessionLockHandler for App {
     }
 }
 
-impl KeyboardHandler for App {
-    fn enter(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: &wl_surface::WlSurface,
-        _: u32,
-        _: &[u32],
-        _: &[Keysym],
-    ) {
-    }
-
-    fn leave(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: &wl_surface::WlSurface,
-        _: u32,
-    ) {
-    }
-
-    fn press_key(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: u32,
-        event: KeyEvent,
-    ) {
-        self.key(event);
-    }
-
-    fn repeat_key(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: u32,
-        event: KeyEvent,
-    ) {
-        self.key(event);
-    }
-
-    fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {
-    }
-
-    fn update_modifiers(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        _: u32,
-        modifiers: Modifiers,
-        _: RawModifiers,
-        layout: u32,
-    ) {
-        self.modifiers = modifiers;
-        self.layout = layout as usize;
-        self.redraw();
-    }
-
-    fn update_keymap(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_keyboard::WlKeyboard,
-        keymap: Keymap<'_>,
-    ) {
-        self.layouts = layout_names(&keymap.as_string());
-        self.redraw();
-    }
-}
-
-impl SeatHandler for App {
-    fn seat_state(&mut self) -> &mut SeatState {
-        &mut self.seat_state
-    }
-
-    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
-
-    fn new_capability(
-        &mut self,
-        _: &Connection,
-        qh: &QueueHandle<Self>,
-        seat: wl_seat::WlSeat,
-        capability: Capability,
-    ) {
-        if capability == Capability::Keyboard && self.keyboard.is_none() {
-            let keyboard = self.seat_state.get_keyboard_with_repeat(
-                qh,
-                &seat,
-                None,
-                self.handle.clone(),
-                Box::new(|app, _, event| app.key(event)),
-            );
-            match keyboard {
-                Ok(keyboard) => self.keyboard = Some(keyboard),
-                Err(err) => eprintln!("desk-lock: no keyboard: {err}"),
-            }
-        }
-    }
-
-    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, capability: Capability) {
-        if capability == Capability::Keyboard
-            && let Some(keyboard) = self.keyboard.take()
-        {
-            keyboard.release();
-        }
-    }
-
-    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
-}
-
 impl OutputHandler for App {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.output_state
@@ -546,69 +440,9 @@ impl OutputHandler for App {
     }
 }
 
-impl CompositorHandler for App {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
-
-    fn transform_changed(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: wl_output::Transform,
-    ) {
-    }
-
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
-
-    fn surface_enter(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: &wl_output::WlOutput,
-    ) {
-    }
-
-    fn surface_leave(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: &wl_output::WlOutput,
-    ) {
-    }
-}
-
-impl ShmHandler for App {
-    fn shm_state(&mut self) -> &mut Shm {
-        &mut self.shm
-    }
-}
-
-impl ProvidesRegistryState for App {
-    fn registry(&mut self) -> &mut RegistryState {
-        &mut self.registry_state
-    }
-    registry_handlers![OutputState, SeatState];
-}
-
-delegate_compositor!(App);
 delegate_output!(App);
-delegate_seat!(App);
-delegate_keyboard!(App);
 delegate_session_lock!(App);
-delegate_shm!(App);
-delegate_registry!(App);
-
-/// The local time in `strftime` notation.
-fn local_time(format: &CStr) -> String {
-    let mut buffer = [0u8; 64];
-    // Safety: the buffer's length is passed along with it.
-    let length = unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut local = std::mem::zeroed();
-        libc::localtime_r(&now, &mut local);
-        libc::strftime(buffer.as_mut_ptr().cast(), buffer.len(), format.as_ptr(), &local)
-    };
-    String::from_utf8_lossy(&buffer[..length]).into_owned()
-}
+wlkit::compositor!(App);
+wlkit::shm!(App);
+wlkit::registry!(App: OutputState, SeatState);
+wlkit::keyboard!(App);

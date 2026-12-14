@@ -1,0 +1,8 @@
+[package]
+name = "wlkit"
+version.workspace = true
+edition.workspace = true
+description = "What the desktop's Wayland clients spell out alike: the handlers that do nothing and the keyboard's plumbing"
+
+[dependencies]
+smithay-client-toolkit = "0.20"

@@ -7,7 +7,6 @@ mod ipc;
 mod select;
 
 use std::{
-    ffi::CStr,
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -217,13 +216,13 @@ fn stitch(shots: &[Shot]) -> Image {
 }
 
 fn default_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = base::home().unwrap_or_default();
     home.join("Pictures").join("Screenshots")
 }
 
 /// `dir/2025-01-31_14-05-09.png`, or with `-2`, `-3` ... if that is taken.
 fn free_name(dir: &Path) -> Result<PathBuf, Error> {
-    let stamp = local_time(c"%Y-%m-%d_%H-%M-%S");
+    let stamp = base::local_time(c"%Y-%m-%d_%H-%M-%S");
     let first = dir.join(format!("{stamp}.png"));
     if !first.exists() {
         return Ok(first);
@@ -232,18 +231,6 @@ fn free_name(dir: &Path) -> Result<PathBuf, Error> {
         .map(|n| dir.join(format!("{stamp}-{n}.png")))
         .find(|p| !p.exists())
         .ok_or_else(|| "too many screenshots in a second".into())
-}
-
-fn local_time(format: &CStr) -> String {
-    let mut buffer = [0u8; 64];
-    // Safety: the buffer's length is passed along with it.
-    let length = unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut local = std::mem::zeroed();
-        libc::localtime_r(&now, &mut local);
-        libc::strftime(buffer.as_mut_ptr().cast(), buffer.len(), format.as_ptr(), &local)
-    };
-    String::from_utf8_lossy(&buffer[..length]).into_owned()
 }
 
 /// Hands the PNG to `wl-copy`, which keeps serving it from the background until something else is copied.

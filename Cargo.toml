@@ -9,6 +9,8 @@ members = [
     "deskkit/ui",
     "deskkit/gallery",
     "authkit",
+    "base",
+    "wlkit",
     "compositor/prompt",
     "lock/lock",
     "screenshot/screenshot",
@@ -30,4 +32,6 @@ mpdgrid-core = { path = "player/core" }
 mpdgrid = { path = "player/egui", default-features = false }
 deskkit = { path = "deskkit/ui" }
 authkit = { path = "authkit" }
+base = { path = "base" }
+wlkit = { path = "wlkit" }
 wallpaper = { path = "wallpaper" }

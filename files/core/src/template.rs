@@ -159,8 +159,7 @@ fn directory(entry: &Path) -> &Path {
 
 /// A path typed by the user: `~` is home, a relative one starts at `base`.
 pub fn typed_path(typed: &str, base: &Path) -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    match (typed.strip_prefix('~'), home) {
+    match (typed.strip_prefix('~'), base::home()) {
         (Some(""), Some(home)) => home,
         (Some(rest), Some(home)) if rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
         _ => base.join(typed),

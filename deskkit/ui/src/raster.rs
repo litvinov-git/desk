@@ -50,6 +50,35 @@ impl Raster {
         delta.clear();
     }
 
+    /// One frame of a screen that is drawn only when it changes: `draw` paints it with `egui`, in the points of a screen
+    /// 1080 high (larger ones on a higher screen), and it is rasterised into `canvas`, `size` pixels, over `ground`, or
+    /// without one over what the canvas holds.
+    pub fn frame(
+        &mut self,
+        egui: &egui::Context,
+        canvas: &mut [u8],
+        (width, height): (u32, u32),
+        ground: Option<Color32>,
+        mut draw: impl FnMut(&egui::Painter, egui::Rect),
+    ) {
+        let scale = (height as f32 / 1080.0).max(1.0);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width as f32, height as f32) / scale);
+        let viewport = egui::ViewportInfo { native_pixels_per_point: Some(scale), ..Default::default() };
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            viewports: [(egui::ViewportId::ROOT, viewport)].into_iter().collect(),
+            ..Default::default()
+        };
+        let mut output = egui.run_ui(input, |_| draw(&egui.layer_painter(egui::LayerId::background()), screen));
+        self.update(&mut output.textures_delta);
+        let primitives = egui.tessellate(output.shapes, output.pixels_per_point);
+        let size = (width as usize, height as usize);
+        match ground {
+            Some(ground) => self.paint(canvas, size, output.pixels_per_point, ground, &primitives),
+            None => self.draw(canvas, size, output.pixels_per_point, &primitives),
+        }
+    }
+
     /// Clears `canvas` (`width` by `height` pixels, 4 bytes each, blue first) to `background` and draws the
     /// primitives, whose coordinates are in points.
     pub fn paint(

@@ -1,0 +1,8 @@
+[package]
+name = "base"
+version.workspace = true
+edition.workspace = true
+description = "What several of the desktop's programs need of the system: the user's directories and the local time"
+
+[dependencies]
+libc = "0.2"

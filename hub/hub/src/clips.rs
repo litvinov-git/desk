@@ -164,9 +164,7 @@ impl Listener {
 
 /// Where the history is kept when it is.
 fn file() -> Option<PathBuf> {
-    let set = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
-    let base = set.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state")))?;
-    Some(base.join("desk/clipboard"))
+    Some(base::state_home()?.join("desk/clipboard"))
 }
 
 /// An entry's content, as it is pasted.
@@ -588,7 +586,11 @@ impl State {
 
     /// Reads the config's word on the history's size and on keeping it.
     fn configure(&mut self) {
-        match crate::paper::WALLPAPER.number(SIZE) {
+        let keys = match crate::paper::WALLPAPER.keys() {
+            Ok(keys) => keys,
+            Err(err) => return eprintln!("hub: {err}"),
+        };
+        match keys.number(SIZE) {
             Ok(size) => {
                 self.history.total = size.map_or(TOTAL_MAX, |mib| (mib as usize).saturating_mul(1 << 20));
                 if self.history.trim() {
@@ -597,7 +599,7 @@ impl State {
             }
             Err(err) => eprintln!("hub: {err}"),
         }
-        match crate::paper::WALLPAPER.switch(SAVE) {
+        match keys.switch(SAVE) {
             Ok(keep) => {
                 let keep = keep.unwrap_or(false);
                 if self.keep != Some(keep) {

@@ -5,6 +5,8 @@ edition.workspace = true
 description = "A desktop app's wallpaper: prepared once from its config, then only read"
 
 [dependencies]
+wlkit.workspace = true
+base.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 serde = { version = "1", features = ["derive"] }
 smithay-client-toolkit = "0.20"

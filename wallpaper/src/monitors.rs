@@ -1,12 +1,7 @@
 //! Asking the compositor how large the monitors are.
 
-use smithay_client_toolkit::{
-    delegate_output, delegate_registry,
-    output::{OutputHandler, OutputState},
-    registry::{ProvidesRegistryState, RegistryState},
-    registry_handlers,
-};
-use wayland_client::{Connection, QueueHandle, globals::registry_queue_init, protocol::wl_output};
+use smithay_client_toolkit::{output::OutputState, registry::RegistryState};
+use wayland_client::{Connection, globals::registry_queue_init};
 
 /// The sizes of the monitors, once each: logical ones, or with `scaled` those of buffers at the monitor's scale.
 pub(crate) fn sizes(scaled: bool) -> Option<Vec<(u32, u32)>> {
@@ -40,21 +35,5 @@ struct Outputs {
     output_state: OutputState,
 }
 
-impl OutputHandler for Outputs {
-    fn output_state(&mut self) -> &mut OutputState {
-        &mut self.output_state
-    }
-    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-}
-
-impl ProvidesRegistryState for Outputs {
-    fn registry(&mut self) -> &mut RegistryState {
-        &mut self.registry_state
-    }
-    registry_handlers![OutputState];
-}
-
-delegate_output!(Outputs);
-delegate_registry!(Outputs);
+wlkit::outputs!(Outputs);
+wlkit::registry!(Outputs: OutputState);

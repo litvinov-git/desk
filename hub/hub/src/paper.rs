@@ -60,15 +60,16 @@ fn version() -> Option<Version> {
 /// The settings as the config has them; what it says nothing of is the default.
 pub fn settings() -> Result<Settings, String> {
     let default = Opening::default();
+    let keys = WALLPAPER.keys()?;
     let opening = Opening {
-        at_once: WALLPAPER.switch(AT_ONCE)?.unwrap_or(default.at_once),
-        letters: WALLPAPER.number(LETTERS)?.map_or(default.letters, |n| n as usize),
-        typos: WALLPAPER.switch(TYPOS)?.unwrap_or(default.typos),
+        at_once: keys.switch(AT_ONCE)?.unwrap_or(default.at_once),
+        letters: keys.number(LETTERS)?.map_or(default.letters, |n| n as usize),
+        typos: keys.switch(TYPOS)?.unwrap_or(default.typos),
     };
     Ok(Settings {
-        processes: WALLPAPER.switch(PROCESSES)?.unwrap_or(false),
+        processes: keys.switch(PROCESSES)?.unwrap_or(false),
         opening,
-        background: WALLPAPER.switch(BACKGROUND)?.unwrap_or(true),
+        background: keys.switch(BACKGROUND)?.unwrap_or(true),
     })
 }
 

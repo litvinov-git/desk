@@ -95,9 +95,7 @@ fn parse_theme(text: &str) -> Theme {
 
 /// The icon theme named in GTK's settings, if any.
 fn configured_theme() -> Option<String> {
-    let config = env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    let config = base::config_home()?;
     ["gtk-3.0", "gtk-4.0"].iter().find_map(|dir| {
         let text = fs::read_to_string(config.join(dir).join("settings.ini")).ok()?;
         text.lines().find_map(|l| Some(l.strip_prefix("gtk-icon-theme-name")?.split_once('=')?.1.trim().to_string()))
@@ -105,16 +103,8 @@ fn configured_theme() -> Option<String> {
 }
 
 fn base_dirs() -> Vec<PathBuf> {
-    let home = env::var_os("HOME").map(PathBuf::from);
-    let data_home =
-        env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home.clone().map(|h| h.join(".local/share")));
-    let data_dirs = env::var("XDG_DATA_DIRS").unwrap_or_default();
-    let data_dirs = if data_dirs.is_empty() { "/usr/local/share:/usr/share".to_string() } else { data_dirs };
-    home.map(|h| h.join(".icons"))
-        .into_iter()
-        .chain(data_home.map(|d| d.join("icons")))
-        .chain(data_dirs.split(':').filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join("icons")))
-        .collect()
+    let data = base::data_home().into_iter().chain(base::data_dirs());
+    base::home().map(|h| h.join(".icons")).into_iter().chain(data.map(|d| d.join("icons"))).collect()
 }
 
 /// Finds icon files by name.

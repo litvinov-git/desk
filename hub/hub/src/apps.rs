@@ -30,18 +30,7 @@ pub struct App {
 
 /// The directories applications are listed in, the user's first.
 pub fn directories() -> Vec<PathBuf> {
-    let home = env::var_os("HOME").map(PathBuf::from);
-    let data_home = env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| home.map(|h| h.join(".local/share")));
-    let data_dirs = env::var("XDG_DATA_DIRS").unwrap_or_default();
-    let data_dirs = if data_dirs.is_empty() { "/usr/local/share:/usr/share".to_string() } else { data_dirs };
-    data_home
-        .into_iter()
-        .chain(data_dirs.split(':').filter(|d| !d.is_empty()).map(PathBuf::from))
-        .map(|d| d.join("applications"))
-        .collect()
+    base::data_home().into_iter().chain(base::data_dirs()).map(|d| d.join("applications")).collect()
 }
 
 /// Every shown application, sorted by name. The first directory defining an id wins.

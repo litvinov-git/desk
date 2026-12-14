@@ -5,6 +5,7 @@ edition.workspace = true
 description = "The compositor's password prompt for grants: asks for the user's password and answers yes or no"
 
 [dependencies]
+wlkit.workspace = true
 authkit.workspace = true
 deskkit.workspace = true
 protocol.workspace = true

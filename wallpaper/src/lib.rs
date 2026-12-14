@@ -10,7 +10,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-pub use config::Picture;
+pub use config::{Keys, Picture};
 pub use pictures::{Options, Wallpaper, clear, prepare, prepared, read, stale};
 
 /// Without a compositor to ask.
@@ -33,25 +33,14 @@ impl App {
         config::load(self.name, self.others)
     }
 
-    /// The config's yes-or-no `key`, one of `others`; `None` without a config or without the key.
-    pub fn switch(self, key: &str) -> Result<Option<bool>, String> {
-        config::switch(self.name, key)
-    }
-
-    /// The config's whole-number `key`, one of `others`; `None` without a config or without the key.
-    pub fn number(self, key: &str) -> Result<Option<u32>, String> {
-        config::count(self.name, key)
-    }
-
-    /// The config's text `key`, one of `others` or `wallpaper` itself (so: whether the app has one of its own); `None`
-    /// without a config or without the key.
-    pub fn text(self, key: &str) -> Result<Option<String>, String> {
-        config::word(self.name, key)
+    /// The app's own config, for its keys (`others`, and `wallpaper` itself: whether it has one of its own).
+    pub fn keys(self) -> Result<Keys, String> {
+        Keys::load(self.name)
     }
 
     /// Where the prepared pictures are, under `$XDG_DATA_HOME` or `~/.local/share`.
     pub fn directory(self) -> Option<PathBuf> {
-        Some(base("XDG_DATA_HOME", ".local/share")?.join(format!("desk/{}-wallpaper", self.name)))
+        Some(base::data_home()?.join(format!("desk/{}-wallpaper", self.name)))
     }
 
     /// Makes what is prepared match the config, for the monitors there are now. What `NAME wallpaper` does: it decodes
@@ -86,10 +75,4 @@ impl App {
             .map_err(|err| format!("cannot prepare the wallpaper: {err}"))?;
         Ok(true)
     }
-}
-
-/// An XDG base directory: `variable`, or `fallback` under the home.
-fn base(variable: &str, fallback: &str) -> Option<PathBuf> {
-    let set = std::env::var_os(variable).map(PathBuf::from).filter(|p| p.is_absolute());
-    set.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(fallback)))
 }

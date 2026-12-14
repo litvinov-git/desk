@@ -58,13 +58,9 @@ struct Places {
 
 impl Places {
     fn mine() -> Option<Self> {
-        let home = PathBuf::from(std::env::var_os("HOME")?);
-        let base = |variable: &str, fallback: &str| {
-            let set = std::env::var_os(variable).map(PathBuf::from).filter(|p| p.is_absolute());
-            set.unwrap_or_else(|| home.join(fallback))
-        };
-        let config = base("XDG_CONFIG_HOME", ".config").join("desk");
-        let cache = base("XDG_CACHE_HOME", ".cache").join("desk/hub-thumbnails");
+        let home = base::home()?;
+        let config = base::config_home()?.join("desk");
+        let cache = base::cache_home()?.join("desk/hub-thumbnails");
         Some(Self { config, cache, home })
     }
 
@@ -164,7 +160,7 @@ impl Picker {
 /// Lists the directory's pictures, says so, and has the small copies made.
 fn list(places: &Places, emit: &impl Fn(Got) -> bool) {
     let said = |event| emit(Got::Pictures(event));
-    let asked = WALLPAPER.text(WALLPAPERS);
+    let asked = WALLPAPER.keys().and_then(|keys| keys.text(WALLPAPERS));
     let written = asked.clone().ok().flatten().unwrap_or_else(|| FOLDER.into());
     let folder = places.path(&written);
     let pictures = scan(&folder);
@@ -235,7 +231,7 @@ fn overrides() -> Option<String> {
     let app = |name| wallpaper::App { name, scaled: false, others: &[] };
     let files: Vec<_> = [("hub.toml", WALLPAPER), ("lock.toml", app("lock")), ("compositor.toml", app("compositor"))]
         .into_iter()
-        .filter(|(_, app)| matches!(app.text("wallpaper"), Ok(Some(_))))
+        .filter(|(_, app)| matches!(app.keys().and_then(|k| k.text("wallpaper")), Ok(Some(_))))
         .map(|(file, _)| file)
         .collect();
     overridden(&files)

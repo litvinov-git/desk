@@ -9,6 +9,8 @@ name = "desk-lock"
 path = "src/main.rs"
 
 [dependencies]
+wlkit.workspace = true
+base.workspace = true
 authkit.workspace = true
 deskkit.workspace = true
 wallpaper.workspace = true

@@ -449,6 +449,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "base"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1091,12 +1098,14 @@ name = "desk-lock"
 version = "0.1.0"
 dependencies = [
  "authkit",
+ "base",
  "deskkit",
  "egui",
  "libc",
  "smithay-client-toolkit 0.20.0",
  "wallpaper",
  "wayland-client",
+ "wlkit",
  "xkeysym",
  "zeroize",
 ]
@@ -1113,6 +1122,7 @@ dependencies = [
  "serde_json",
  "smithay-client-toolkit 0.20.0",
  "wayland-client",
+ "wlkit",
  "xkeysym",
 ]
 
@@ -1120,6 +1130,7 @@ dependencies = [
 name = "desk-screenshot"
 version = "0.1.0"
 dependencies = [
+ "base",
  "deskkit",
  "egui",
  "libc",
@@ -1130,12 +1141,14 @@ dependencies = [
  "smithay-client-toolkit 0.20.0",
  "wayland-client",
  "wayland-protocols",
+ "wlkit",
 ]
 
 [[package]]
 name = "deskkit"
 version = "0.1.0"
 dependencies = [
+ "base",
  "egui",
  "fastframe-fonts",
  "fastframe-text",
@@ -1713,6 +1726,7 @@ dependencies = [
 name = "files-core"
 version = "0.1.0"
 dependencies = [
+ "base",
  "nucleo-matcher",
  "rustix 1.1.6",
  "serde",
@@ -2189,6 +2203,7 @@ name = "hub"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "base",
  "deskkit",
  "egui",
  "egui_glow",
@@ -2211,6 +2226,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
+ "wlkit",
  "zbus 5.19.0",
 ]
 
@@ -5518,11 +5534,13 @@ dependencies = [
 name = "wallpaper"
 version = "0.1.0"
 dependencies = [
+ "base",
  "image",
  "serde",
  "smithay-client-toolkit 0.20.0",
  "toml",
  "wayland-client",
+ "wlkit",
 ]
 
 [[package]]
@@ -6676,6 +6694,13 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
+]
+
+[[package]]
+name = "wlkit"
+version = "0.1.0"
+dependencies = [
+ "smithay-client-toolkit 0.20.0",
 ]
 
 [[package]]

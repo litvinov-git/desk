@@ -8,3 +8,12 @@ mod pam;
 
 pub use entry::Entry;
 pub use pam::check;
+
+/// `check` on a thread of its own, off the caller's event loop as PAM stalls on a wrong password; `done` gets its
+/// verdict. An error means no thread was started and nothing will come.
+pub fn check_aside(
+    password: zeroize::Zeroizing<String>,
+    done: impl FnOnce(Result<(), String>) + Send + 'static,
+) -> std::io::Result<()> {
+    std::thread::Builder::new().name("pam".into()).spawn(move || done(check(&password))).map(drop)
+}

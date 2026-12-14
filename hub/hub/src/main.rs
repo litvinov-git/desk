@@ -6,7 +6,6 @@ mod apps;
 mod audio;
 mod blu;
 mod clips;
-mod clock;
 mod icons;
 mod input;
 mod memory;

@@ -33,7 +33,6 @@ use egui::{Context, Event, Key, TextureHandle, TextureOptions, Ui};
 
 use crate::{
     apps::{self, App},
-    clock::Local,
     icons::{self, Lookup},
     memory::Shares,
     menu::{self, Pane, Panes},
@@ -129,7 +128,8 @@ pub struct Hub {
     launch: Option<Start>,
     /// The wallpaper, on the hub that runs.
     paper: Option<Paper>,
-    time: Local,
+    /// The time and the date, as shown.
+    time: (String, String),
     reading: Reading,
     history: History,
     sampler: Sampler,
@@ -187,7 +187,7 @@ impl Hub {
             help: false,
             launch: None,
             paper: None,
-            time: Local::now(),
+            time: clock(),
             reading: Reading::default(),
             history: History::default(),
             sampler,
@@ -233,7 +233,7 @@ impl Hub {
         self.rest = None;
         self.restart();
         self.switch(pane);
-        self.time = Local::now();
+        self.time = clock();
         self.due_listing = true;
         // Kept read, the figures are current; the processes never are.
         // Not kept while the screen was locked, say.
@@ -362,7 +362,7 @@ impl Hub {
     /// `visible`.
     pub fn tick(&mut self, visible: bool) -> bool {
         let mut changed = self.paper.as_mut().is_some_and(Paper::changed);
-        let time = Local::now();
+        let time = clock();
         if time != self.time {
             self.time = time;
             changed = true;
@@ -453,7 +453,7 @@ impl Hub {
             let processes = self.processes || self.panes.shown == Pane::Top;
             hub::keys(ui, rect, columns.scale, &self.keys, &sorts, processes);
         } else if let Some(rect) = columns.machine {
-            let (time, date) = (self.time.time(), self.time.date());
+            let (time, date) = self.time.clone();
             let shown = monitor::Shown { reading: &self.reading, history: &self.history, status: &self.status };
             let time = monitor::Time { time: &time, date: &date };
             if let Some(set) = monitor::show(ui, rect, columns.scale, time, shown) {
@@ -525,7 +525,7 @@ impl Hub {
         };
         // A tool without a header has the whole card.
         let body = if matches!(header, Header::Bare) { areas.card } else { areas.body };
-        let (time, date) = (self.time.time(), self.time.date());
+        let (time, date) = self.time.clone();
         match header {
             Header::Bare => {}
             _ if self.panes.shown == Pane::Top => mini::cores(ui, &areas, &time, &date, &self.reading),
@@ -950,6 +950,11 @@ fn end(act: &Act) -> std::io::Result<()> {
     };
     // Safety: kill takes two numbers and touches no memory of ours.
     if unsafe { libc::kill(pid, signal) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+}
+
+/// The time and the date now: "14:07", "Sat, 12 December".
+fn clock() -> (String, String) {
+    (base::local_time(c"%H:%M"), base::local_time(c"%a, %-d %B"))
 }
 
 /// The prompt of a shown hub: the search is open and being typed (a launcher is typed into first; the one difference from

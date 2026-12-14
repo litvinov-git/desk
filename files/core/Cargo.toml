@@ -5,6 +5,7 @@ edition.workspace = true
 description = "The file manager without a UI: listing, labels, selection, verbs and file operations"
 
 [dependencies]
+base.workspace = true
 nucleo-matcher = "0.3"
 rustix = { version = "1", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }

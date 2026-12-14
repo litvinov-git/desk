@@ -5,6 +5,8 @@ edition.workspace = true
 description = "The desktop's hub: an app launcher, clock and quiet system stats on a background layer surface"
 
 [dependencies]
+wlkit.workspace = true
+base.workspace = true
 mpdgrid.workspace = true
 deskkit.workspace = true
 wallpaper.workspace = true
