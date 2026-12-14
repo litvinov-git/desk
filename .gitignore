@@ -19,3 +19,6 @@
 /files/pkg/src/
 /files/pkg/pkg/
 /files/pkg/*.pkg.tar.*
+
+# agent worktrees
+/.claude/worktrees/
