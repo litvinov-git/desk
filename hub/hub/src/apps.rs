@@ -19,6 +19,8 @@ pub struct App {
     pub keywords: String,
     /// An icon name or an absolute path.
     pub icon: String,
+    /// The icon of its kind of application, by its categories: for one whose own cannot be shown. May be empty.
+    pub kind: &'static str,
     pub exec: String,
     pub terminal: bool,
     /// When the desktop file was put here, in seconds: its status change time, which a package manager does not
@@ -146,6 +148,31 @@ fn program(exec: &str) -> Option<String> {
     (!program.contains(['$', '`', '~'])).then_some(program)
 }
 
+/// The categories that have an icon in the themes, as (category, icon), the more telling first.
+const KINDS: [(&str, &str); 16] = [
+    ("TerminalEmulator", "utilities-terminal"),
+    ("TextEditor", "accessories-text-editor"),
+    ("WebBrowser", "web-browser"),
+    ("FileManager", "system-file-manager"),
+    ("Calculator", "accessories-calculator"),
+    ("Game", "applications-games"),
+    ("Graphics", "applications-graphics"),
+    ("AudioVideo", "applications-multimedia"),
+    ("Audio", "applications-multimedia"),
+    ("Video", "applications-multimedia"),
+    ("Development", "applications-development"),
+    ("Office", "applications-office"),
+    ("Network", "applications-internet"),
+    ("Settings", "preferences-system"),
+    ("System", "applications-system"),
+    ("Utility", "applications-utilities"),
+];
+
+/// The icon of the kind of application `categories` say, empty if they say none of `KINDS`.
+fn kind(categories: &[String]) -> &'static str {
+    KINDS.iter().find(|(category, _)| categories.iter().any(|c| c == category)).map_or("", |(_, icon)| icon)
+}
+
 /// The application a desktop entry describes, unless it is hidden, not an application, not for this desktop, or not
 /// installed: its `TryExec` or the program of its `Exec` is not one `installed` finds (entries outlive removed
 /// programs).
@@ -191,6 +218,7 @@ pub fn parse(id: &str, text: &str, desktop: &str, installed: impl Fn(&str) -> bo
         description: description.to_string(),
         keywords: list("Keywords").join(" "),
         icon: field("Icon").to_string(),
+        kind: kind(&list("Categories")),
         exec: field("Exec").to_string(),
         terminal: yes("Terminal"),
         added: 0,
@@ -274,6 +302,7 @@ mod tests {
             description: description.into(),
             keywords: String::new(),
             icon: String::new(),
+            kind: "",
             exec: "true".into(),
             terminal: false,
             added: 0,

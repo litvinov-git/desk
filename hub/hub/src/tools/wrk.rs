@@ -44,7 +44,9 @@ impl Icons {
         let apps = &self.apps;
         let load = || {
             let px = (hub::ICON * 2.0) as u32;
-            let picture = icons::load(&lookup.find(name_of(apps, app)?, px)?, px)?;
+            let kind = app_of(apps, app).map_or("", |a| a.kind);
+            let names = [name_of(apps, app).unwrap_or_default(), kind, icons::GENERIC];
+            let picture = icons::first(lookup, &names, px)?;
             let image = egui::ColorImage::from_rgba_premultiplied(picture.size, &picture.rgba);
             Some(ctx.load_texture(format!("window-{app}"), image, TextureOptions::LINEAR))
         };
@@ -56,13 +58,17 @@ impl Icons {
 /// (`telegram` and `org.telegram.desktop` do not match, `org.kde.dolphin` and `dolphin` do); else the id itself. The id
 /// is whatever the window's program says, so one that is a path is not looked up: it would name a file to read.
 fn name_of<'a>(apps: &'a [App], app: &'a str) -> Option<&'a str> {
-    let is = |id: &str| id.eq_ignore_ascii_case(app);
-    let ends = |id: &str| id.rsplit('.').next().is_some_and(is);
-    let found = apps.iter().find(|a| is(&a.id)).or_else(|| apps.iter().find(|a| ends(&a.id) || is(&a.name)));
-    match found {
+    match app_of(apps, app) {
         Some(a) => Some(&a.icon),
         None => (!app.contains('/')).then_some(app),
     }
+}
+
+/// The application whose windows are those of `app`.
+fn app_of<'a>(apps: &'a [App], app: &str) -> Option<&'a App> {
+    let is = |id: &str| id.eq_ignore_ascii_case(app);
+    let ends = |id: &str| id.rsplit('.').next().is_some_and(is);
+    apps.iter().find(|a| is(&a.id)).or_else(|| apps.iter().find(|a| ends(&a.id) || is(&a.name)))
 }
 
 impl Wrk {
@@ -167,6 +173,7 @@ mod tests {
             description: String::new(),
             keywords: String::new(),
             icon: icon.into(),
+            kind: "",
             exec: String::new(),
             terminal: false,
             added: 0,

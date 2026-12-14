@@ -869,7 +869,8 @@ fn fresh() -> Prompt {
     prompt
 }
 
-/// The texture of the app's icon, loaded once.
+/// The texture of the app's icon, else of its kind's, else the generic one, loaded once. Without any, the row has the
+/// name's first letter.
 fn icon<'a>(
     ctx: &Context,
     lookup: &Lookup,
@@ -878,9 +879,9 @@ fn icon<'a>(
     app: &App,
 ) -> Option<&'a TextureHandle> {
     textures
-        .entry(app.icon.clone())
+        .entry(format!("{}\n{}", app.icon, app.kind))
         .or_insert_with(|| {
-            let picture = icons::load(&lookup.find(&app.icon, px)?, px)?;
+            let picture = icons::first(lookup, &[&app.icon, app.kind, icons::GENERIC], px)?;
             let image = egui::ColorImage::from_rgba_premultiplied(picture.size, &picture.rgba);
             Some(ctx.load_texture(format!("icon-{}", app.icon), image, TextureOptions::LINEAR))
         })
@@ -986,6 +987,7 @@ mod tests {
             description: String::new(),
             keywords: String::new(),
             icon: String::new(),
+            kind: "",
             exec: "true".into(),
             terminal: false,
             added: 0,

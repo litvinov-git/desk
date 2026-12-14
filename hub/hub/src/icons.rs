@@ -193,6 +193,15 @@ pub struct Picture {
     pub rgba: Vec<u8>,
 }
 
+/// Any application's icon.
+pub const GENERIC: &str = "application-x-executable";
+
+/// The picture of the first of `names` whose icon is there and shows something.
+pub fn first(lookup: &Lookup, names: &[&str], px: u32) -> Option<Picture> {
+    let shows = |picture: &Picture| picture.rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0);
+    names.iter().find_map(|name| load(&lookup.find(name, px)?, px).filter(shows))
+}
+
 /// Reads a PNG or an SVG (rendered to fit `px` pixels).
 pub fn load(path: &Path, px: u32) -> Option<Picture> {
     let data = fs::read(path).ok()?;
@@ -279,6 +288,22 @@ mod tests {
         assert_eq!(lookup.find("a", 16), Some(root.join("t/16x16/apps/a.png")));
         assert_eq!(lookup.find("b", 32), Some(root.join("base/48x48/apps/b.svg")));
         assert_eq!(lookup.find("missing", 32), None);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_icon_that_shows_nothing_gives_way_to_the_next() {
+        let root = std::env::temp_dir().join(format!("hub-icons-blank-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let svg = |body| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">{body}</svg>"#);
+        fs::write(root.join("blank.svg"), svg("")).unwrap();
+        fs::write(root.join("broken.svg"), "not a picture").unwrap();
+        fs::write(root.join("red.svg"), svg(r#"<rect width="4" height="4" fill="red"/>"#)).unwrap();
+        let lookup = Lookup::with(Vec::new(), "none", root.clone());
+        let picture = first(&lookup, &["", "blank", "broken", "red"], 4).unwrap();
+        assert_eq!(&picture.rgba[..4], &[255, 0, 0, 255]);
+        assert!(first(&lookup, &["blank", "missing"], 4).is_none());
         let _ = fs::remove_dir_all(&root);
     }
 

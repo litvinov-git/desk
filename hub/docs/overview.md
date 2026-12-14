@@ -65,6 +65,8 @@ EGL. Source in `hub/src/`:
   the machine lacks, or what does not answer, is left out.
 - The pointer highlights the row it moves over, scrolls a list with the wheel or a touchpad and shows the hand over a
   row. Where it rests when it arrives (the windows were hidden under it) does not take the highlight.
+- An application whose icon is missing or draws nothing gets that of its kind (its `Categories`), else
+  `application-x-executable`, else its name's first letter.
 - Icons are loaded when a row is first drawn and cached as textures per icon name, rendered for the largest size they
   have been drawn at.
 
@@ -73,8 +75,7 @@ EGL. Source in `hub/src/`:
 - Run in a nested compositor inside a headless sway at 1920x1080 (keys only: a pointer was tried in tests only). Not tried
   at 2560x1440 outside the tests.
 - Fractional scaling is not handled (integer buffer scale only).
-- No recents or favourites, no localized names. SVG icons with an embedded raster picture come out empty (`resvg` is
-  built without `raster-images`).
+- No recents or favourites, no localized names.
 - The layer surface gets its output from `wl_output`; a hot-plugged output gets a surface when it appears.
 
 ## Tools: opening, leaving, panels
