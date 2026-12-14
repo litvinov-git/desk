@@ -342,7 +342,7 @@ pub(crate) fn key_list(keys: &Keymap, sorts: &[(char, &str)], processes: bool) -
     };
     let (keyed, does) = of(networks::VERBS.map(|v| v.1).into(), networks::VERBS.map(|v| v.2).into());
     pairs.push((keyed, format!("Network: {does}")));
-    pairs.push(("S, O".into(), "Bluetooth: scan, on or off".into()));
+    pairs.push(("S, O, V".into(), "Bluetooth: scan, on or off, visible".into()));
     let [_, down, _, up] = keys.motion.each_ref().map(crate::keys::Bind::label);
     pairs.push((format!("{down}, {up}, arrows"), "Sound: volume".into()));
     pairs.push((crate::outputs::MUTE.to_uppercase(), "Sound: mute".into()));

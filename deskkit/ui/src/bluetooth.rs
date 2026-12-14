@@ -32,6 +32,8 @@ const PASSKEY: usize = 6;
 /// The keys of the list itself, both only while its search is not being typed.
 const SCAN: char = 's';
 const POWER: char = 'o';
+/// The key that lets others find this machine, and stops it.
+const VISIBLE: char = 'v';
 /// Answering a yes or no.
 const YES: char = 'y';
 const NO: char = 'n';
@@ -46,6 +48,8 @@ pub struct Device {
     pub paired: bool,
     pub trusted: bool,
     pub connected: bool,
+    /// Connected again whenever it is not, while the hub runs.
+    pub auto: bool,
     /// In percent, where the device says.
     pub battery: Option<u8>,
     /// In dBm, while a scan hears it.
@@ -142,6 +146,8 @@ pub enum Event {
     Done,
     /// What was asked failed: one line to show.
     Failed(String),
+    /// Whether others can find this machine and ask to pair with it.
+    Visible(bool),
     /// Pairing asks something; the same `id` again replaces what it asked.
     Ask(Question),
     /// The question of this id is no longer asked.
@@ -161,6 +167,10 @@ pub enum Act {
     Connect(String),
     Disconnect(String),
     Trust(String, bool),
+    /// Connect it by itself, or no longer.
+    Auto(String, bool),
+    /// Let others find this machine for a while, and answer their pairing; or stop.
+    Visible(bool),
     /// Remove it: unpaired, no longer trusted, gone from the list.
     Forget(String),
     Answer {
@@ -176,26 +186,28 @@ pub enum Verb {
     Connect,
     Disconnect,
     Trust,
+    Auto,
     Forget,
 }
 
 /// The letters of the verbs, and their names. None of them moves.
-pub(crate) const VERBS: [(Verb, char, &str); 5] = [
+pub(crate) const VERBS: [(Verb, char, &str); 6] = [
     (Verb::Pair, 'p', "Pair"),
     (Verb::Connect, 'c', "Connect"),
     (Verb::Disconnect, 'd', "Disconnect"),
     (Verb::Trust, 't', "Trust"),
+    (Verb::Auto, 'a', "Auto"),
     (Verb::Forget, 'x', "Forget"),
 ];
 
 /// What can be done to `device`; nothing that needs the radio while it is off.
 fn verbs(device: &Device, on: bool) -> Vec<Verb> {
     let mut verbs = match device.group() {
-        0 => vec![Verb::Disconnect, Verb::Trust, Verb::Forget],
-        1 => vec![Verb::Connect, Verb::Trust, Verb::Forget],
+        0 => vec![Verb::Disconnect, Verb::Trust, Verb::Auto, Verb::Forget],
+        1 => vec![Verb::Connect, Verb::Trust, Verb::Auto, Verb::Forget],
         _ => vec![Verb::Pair, Verb::Connect],
     };
-    verbs.retain(|v| on || matches!(v, Verb::Trust | Verb::Forget));
+    verbs.retain(|v| on || matches!(v, Verb::Trust | Verb::Auto | Verb::Forget));
     verbs
 }
 
@@ -211,6 +223,7 @@ struct Busy {
 enum Head {
     Scan,
     Power,
+    Visible,
     Cancel,
 }
 
@@ -228,6 +241,7 @@ pub struct Devices {
     adapter: Adapter,
     devices: Vec<Device>,
     scanning: bool,
+    visible: bool,
     /// Nothing has been reported yet.
     listing: bool,
     busy: Option<Busy>,
@@ -251,6 +265,7 @@ impl Default for Devices {
             adapter: Adapter::Missing,
             devices: Vec::new(),
             scanning: false,
+            visible: false,
             listing: true,
             busy: None,
             open: None,
@@ -293,6 +308,7 @@ impl Devices {
                 }
             }
             Event::Done => (self.busy, self.question) = (None, None),
+            Event::Visible(visible) => self.visible = visible,
             Event::Failed(error) => {
                 (self.busy, self.question, self.listing) = (None, None, false);
                 self.error = Some(error);
@@ -373,6 +389,7 @@ impl Devices {
             match letter {
                 Some(SCAN) => return (self.scan(), false),
                 Some(POWER) => return (self.power(), false),
+                Some(VISIBLE) => return (self.visible(), false),
                 _ => {}
             }
         }
@@ -440,6 +457,13 @@ impl Devices {
         })
     }
 
+    fn visible(&mut self) -> Option<Act> {
+        (self.adapter == Adapter::On).then(|| {
+            self.visible = !self.visible;
+            Act::Visible(self.visible)
+        })
+    }
+
     fn power(&mut self) -> Option<Act> {
         if self.busy.is_some() {
             return None;
@@ -468,6 +492,10 @@ impl Devices {
                 let trusted = self.device(&id)?.trusted;
                 return Some(Act::Trust(id, !trusted));
             }
+            Verb::Auto => {
+                let auto = self.device(&id)?.auto;
+                return Some(Act::Auto(id, !auto));
+            }
             _ => {}
         }
         self.open = None;
@@ -479,7 +507,7 @@ impl Devices {
             Verb::Pair => (format!("Pairing with {name}…"), Act::Pair(id.clone())),
             Verb::Connect => (format!("Connecting to {name}…"), Act::Connect(id.clone())),
             Verb::Disconnect => (format!("Disconnecting {name}…"), Act::Disconnect(id.clone())),
-            Verb::Trust | Verb::Forget => return None,
+            Verb::Trust | Verb::Auto | Verb::Forget => return None,
         };
         self.busy = Some(Busy { says, pairing: (verb == Verb::Pair).then_some(id) });
         Some(act)
@@ -575,11 +603,14 @@ impl Devices {
             Some(Open::Verbs(id)) => {
                 let id = id.clone();
                 let offered = self.offered(&id);
-                let trusted = self.device(&id).is_some_and(|d| d.trusted);
+                let (trusted, auto) = self.device(&id).map_or((false, false), |d| (d.trusted, d.auto));
                 let chips: Vec<_> = VERBS
                     .iter()
                     .filter(|v| offered.contains(&v.0))
-                    .map(|&(verb, key, name)| Chip::new(verb, name).key(key).on(verb == Verb::Trust && trusted))
+                    .map(|&(verb, key, name)| {
+                        let on = verb == Verb::Trust && trusted || verb == Verb::Auto && auto;
+                        Chip::new(verb, name).key(key).on(on)
+                    })
                     .collect();
                 let picked = card::verbs(ui, &self.name(&id), "", &chips);
                 return picked.and_then(|verb| self.carry(verb, id));
@@ -607,6 +638,7 @@ impl Devices {
             chips.push(Chip::new(Head::Cancel, "Cancel"));
         } else {
             if self.adapter == Adapter::On {
+                chips.push(Chip::new(Head::Visible, "Visible").key(keyed.then_some(VISIBLE)).on(self.visible));
                 chips.push(Chip::new(Head::Scan, "Scan").key(keyed.then_some(SCAN)).on(self.scanning));
             }
             let power = match self.adapter {
@@ -626,6 +658,7 @@ impl Devices {
                 Adapter::Off => Say::Plain("Bluetooth is off"),
                 Adapter::Blocked { hard: false } => Say::Plain("Blocked (rfkill)"),
                 Adapter::Blocked { hard: true } => Say::Plain("Blocked by a hardware switch"),
+                _ if self.visible => Say::Plain("Others can find this computer"),
                 _ if self.scanning => Say::Quiet("Scanning…"),
                 _ => Say::Quiet("Device"),
             },
@@ -633,6 +666,7 @@ impl Devices {
         match card::ends(ui, &chips, |ui| say.show(ui))? {
             Head::Cancel => pairing.map(Act::CancelPairing),
             Head::Power => self.power(),
+            Head::Visible => self.visible(),
             Head::Scan => self.scan(),
         }
     }

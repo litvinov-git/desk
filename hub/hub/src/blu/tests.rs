@@ -75,11 +75,16 @@ impl Manager {
     fn request_default_agent(&self, _agent: ObjectPath<'_>) {
         note(&self.0, "RequestDefaultAgent");
     }
+
+    fn unregister_agent(&self, _agent: ObjectPath<'_>) {
+        note(&self.0, "UnregisterAgent");
+    }
 }
 
 struct MockAdapter {
     log: Shown,
     powered: bool,
+    discoverable: bool,
 }
 
 #[zbus::interface(name = "org.bluez.Adapter1")]
@@ -94,6 +99,25 @@ impl MockAdapter {
         note(&self.log, format!("Powered {powered}"));
         self.powered = powered;
     }
+
+    #[zbus(property)]
+    fn discoverable(&self) -> bool {
+        self.discoverable
+    }
+
+    #[zbus(property)]
+    fn set_discoverable(&mut self, discoverable: bool) {
+        note(&self.log, format!("Discoverable {discoverable}"));
+        self.discoverable = discoverable;
+    }
+
+    #[zbus(property)]
+    fn pairable(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn set_pairable(&mut self, _pairable: bool) {}
 
     fn start_discovery(&self) {
         note(&self.log, "StartDiscovery");
@@ -259,7 +283,7 @@ fn path(name: &str) -> String {
 /// The mock on `bus`: an adapter that is on, a saved speaker with a battery that is not connected, a new mouse, keyboard
 /// and pad that pair each their way, and one nameless stranger.
 fn mock(bus: &Bus, log: &Shown) -> Connection {
-    let adapter = MockAdapter { log: log.clone(), powered: true };
+    let adapter = MockAdapter { log: log.clone(), powered: true, discoverable: false };
     let server = Builder::address(bus.address.as_str())
         .unwrap()
         .name(BLUEZ)
@@ -304,6 +328,8 @@ fn machine(bus: &Bus, dir: &Path) -> Machine {
         unblock: dir.join("unblock").to_string_lossy().into_owned(),
         glance: Duration::from_secs(30),
         scan: Duration::from_millis(300),
+        visible: Duration::from_secs(30),
+        auto: Some(dir.join("auto")),
     }
 }
 
@@ -534,4 +560,82 @@ fn closing_ends_the_thread_that_listens() {
             Err(err) => break assert_eq!(err, RecvTimeoutError::Disconnected),
         }
     }
+}
+
+/// Calls the registered agent about a device, as BlueZ does when the device is the one that begins; on a thread, as it
+/// waits for the user.
+fn unbidden(mock: &Connection, log: &Shown, id: &str) -> std::thread::JoinHandle<zbus::Result<()>> {
+    let (agent, client) = log.lock().unwrap().agent.clone().unwrap();
+    let (mock, device) = (mock.clone(), path(id));
+    std::thread::spawn(move || {
+        let body = (ObjectPath::try_from(device).unwrap(), 7u32);
+        let ask = Some("org.bluez.Agent1");
+        mock.call_method(Some(client.as_str()), agent.as_str(), ask, "RequestConfirmation", &body).map(drop)
+    })
+}
+
+#[test]
+fn a_device_that_begins_is_asked_about_only_while_this_machine_can_be_found() {
+    let Some(bus) = Bus::start() else { return eprintln!("skipped: no dbus-daemon") };
+    let (log, dir) = (Shown::default(), scratch("visible"));
+    let mock = mock(&bus, &log);
+    let backend = Backend::new(machine(&bus, &dir), || {});
+    listed(&backend, |a, _, _| a == Adapter::On);
+
+    let shown = |on| move |e| matches!(e, Event::Visible(v) if v == on).then_some(());
+    backend.ask(Act::Visible(true));
+    wait(&backend, shown(true));
+    for line in ["RegisterAgent KeyboardDisplay", "RequestDefaultAgent", "Discoverable true"] {
+        until(&log, line);
+    }
+
+    let call = unbidden(&mock, &log, "mouse");
+    let question = asked(&backend);
+    assert_eq!((question.name.as_str(), &question.asked), ("Mouse", &Asked::Confirm(7)));
+    // One question at a time.
+    let other = unbidden(&mock, &log, "phone").join().unwrap().unwrap_err();
+    assert!(named(&other, "Rejected"), "{other}");
+    backend.ask(Act::Answer { id: question.id, reply: Reply::Yes });
+    call.join().unwrap().unwrap();
+    assert_eq!(count(&log, "Trusted true"), 0, "not before it is paired");
+
+    backend.ask(Act::Visible(false));
+    wait(&backend, shown(false));
+    for line in ["Discoverable false", "UnregisterAgent"] {
+        until(&log, line);
+    }
+    let late = unbidden(&mock, &log, "phone").join().unwrap().unwrap_err();
+    assert!(named(&late, "Rejected"), "{late}");
+}
+
+#[test]
+fn a_chosen_device_is_connected_by_itself_unless_it_was_disconnected_here() {
+    let Some(bus) = Bus::start() else { return eprintln!("skipped: no dbus-daemon") };
+    let (log, dir) = (Shown::default(), scratch("auto"));
+    let _mock = mock(&bus, &log);
+    let machine_ = || machine(&bus, &dir);
+    let backend = Backend::new(machine_(), || {});
+    listed(&backend, |a, _, _| a == Adapter::On);
+
+    auto::round(&machine_()).unwrap();
+    assert_eq!(count(&log, "Connect"), 0, "none is chosen");
+
+    backend.ask(Act::Auto(path("speaker"), true));
+    let devices = listed(&backend, |_, _, d| find(d, "speaker").is_some_and(|d| d.auto));
+    assert!(!find(&devices, "mouse").unwrap().auto);
+    // Chosen but not paired: left alone.
+    backend.ask(Act::Auto(path("mouse"), true));
+    listed(&backend, |_, _, d| find(d, "mouse").is_some_and(|d| d.auto));
+    auto::round(&machine_()).unwrap();
+    until(&log, "Connect");
+    assert_eq!(count(&log, "Connect"), 1);
+
+    backend.ask(Act::Disconnect(path("speaker")));
+    ended(&backend);
+    auto::round(&machine_()).unwrap();
+    assert_eq!(count(&log, "Connect"), 1, "disconnected here");
+
+    backend.ask(Act::Forget(path("speaker")));
+    ended(&backend);
+    assert_eq!(auto::chosen(machine_().auto.as_deref()).into_iter().collect::<Vec<_>>(), ["mouse"]);
 }

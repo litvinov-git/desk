@@ -307,6 +307,7 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "hub bluetooth", show: hub_bluetooth, keys: None },
     Specimen { name: "hub bluetooth listing", show: hub_bluetooth_listing, keys: None },
     Specimen { name: "hub bluetooth scanning", show: hub_bluetooth_scanning, keys: None },
+    Specimen { name: "hub bluetooth visible", show: hub_bluetooth_visible, keys: None },
     Specimen { name: "hub bluetooth empty", show: hub_bluetooth_empty, keys: None },
     Specimen { name: "hub bluetooth off", show: hub_bluetooth_off, keys: None },
     Specimen { name: "hub bluetooth blocked", show: hub_bluetooth_blocked, keys: None },

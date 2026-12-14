@@ -201,6 +201,7 @@ pub fn run(socket: Option<UnixDatagram>) -> Result<(), Box<dyn Error>> {
     let mut hub = Hub::new(&ctx);
     hub.watch_wallpaper(&ctx);
     hub.go_live(&ctx);
+    crate::blu::keep_connected(crate::blu::Machine::default());
     let mini = Mini::new(mini_ctx);
     let mut app = App {
         mini,

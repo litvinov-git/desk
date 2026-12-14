@@ -11,6 +11,7 @@ pub(super) fn fake_bluetooth() -> Vec<bluetooth::Device> {
         paired,
         trusted: paired,
         connected,
+        auto: name == "WH-1000XM4",
         battery,
         rssi,
     };
@@ -80,6 +81,10 @@ pub(super) fn hub_bluetooth_listing(ui: &mut Ui, _: &mut State, cx: &Ctx) {
 
 pub(super) fn hub_bluetooth_scanning(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     lone_bluetooth(ui, cx, vec![bluetooth_listed(Adapter::On, true, fake_bluetooth())], |_| {});
+}
+
+pub(super) fn hub_bluetooth_visible(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_on(), bluetooth::Event::Visible(true)], |_| {});
 }
 
 pub(super) fn hub_bluetooth_empty(ui: &mut Ui, _: &mut State, cx: &Ctx) {
