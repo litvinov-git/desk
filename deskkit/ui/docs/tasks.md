@@ -12,7 +12,7 @@ the focus (Esc leaves it, for `s` and the motion letters).
 - **Memory** is each process's share (PSS): a page that several have is divided among them. The app reads it while the
   list is shown (`system::split`) and hands it over with `got`; until then, and for processes it may not read, the
   resident memory is shown.
-- **Libraries apart** (off by default): `b` in the sort guide (`LIBRARIES`), or the "Libs" pill there, beside "Invert". Each shared
+- **Libraries apart** (off by default): `l` in the sort guide (`LIBRARIES`), or the "Libs" pill there, beside "Invert". Each shared
   library is a row with how many processes have it, the small ones one row together, and no process's memory has them.
   While `split` is set the app reads with the libraries apart; until that arrives the head says it is being read. Nothing
   can be done to a library's row. It stays through `reset`.

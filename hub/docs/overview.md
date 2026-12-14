@@ -56,7 +56,7 @@ EGL. Source in `hub/src/`:
   apps run with `$TERMINAL -e` (xterm if unset).
 - Processes: listed by memory (the default) or CPU (`s` then `c` or `m`, or a click on the column's glyph; kept while the hub runs).
   Memory is PSS (shared pages divided among those that have them), except for other users' processes, which show their
-  resident memory. `s` then `b` lists the shared libraries apart (`deskkit/ui/docs/tasks.md`).
+  resident memory. `s` then `l` lists the shared libraries apart (`deskkit/ui/docs/tasks.md`).
   Enter or a click, then `t` (SIGTERM) or `x` (SIGKILL). The signal is sent only if the pid still has the start time it
   had when asked, never to pid 1 or a group; a refusal is shown in the column's head.
 - Ctrl `+`, `-` and `0` zoom (egui's zoom factor on top of the output's scale); it is remembered. The zoom changes the

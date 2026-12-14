@@ -24,8 +24,9 @@ use fastframe_fonts::Weight;
 /// The sort letters of the processes' orders, and their names.
 pub const SORTS: [(ProcessOrder, char, &str); 2] =
     [(ProcessOrder::Cpu, 'c', "cpu"), (ProcessOrder::Memory, 'm', "memory")];
-/// The sort letter that lists the shared libraries apart from the processes, and back. Not `l`, which moves.
-pub const LIBRARIES: char = 'b';
+/// The sort letter that lists the shared libraries apart from the processes, and back. While the order is asked for the
+/// letters do not move, so `l` is free for it.
+pub const LIBRARIES: char = 'l';
 /// The letters of what can be done to a process. Neither is a key that moves or searches.
 pub const ACTIONS: [(Signal, char, &str); 2] = [(Signal::Terminate, 't', "terminate"), (Signal::Kill, 'x', "kill")];
 
@@ -514,7 +515,7 @@ mod tests {
         tasks.got(whole.clone());
         assert_eq!(rows(&tasks), [3, 1, 2]);
         tasks.prompt.mode = Mode::Sort;
-        press(&mut tasks, Key::B);
+        press(&mut tasks, Key::L);
         assert!(tasks.split && !tasks.has_shares());
         tasks.got(whole);
         assert!(!tasks.has_shares(), "asked for before");
