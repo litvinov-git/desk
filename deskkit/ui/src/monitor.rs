@@ -11,9 +11,12 @@ use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Ui, pos2, vec2};
 use fastframe_fonts::Weight;
 
 use crate::{
+    card::{self, Level},
     glyph::Glyph,
     hub::{At, Pen},
-    system::{self, DeviceKind, History, Reading, Status, Volume},
+    outputs::Change,
+    system::{self, History, Reading, Status, Volume},
+    text,
     theme::oled,
 };
 
@@ -63,8 +66,8 @@ struct Slider {
 }
 
 fn sliders(status: &Status) -> Vec<Slider> {
-    let sound = |v: Volume, on: Glyph, off: Glyph, set: fn(f32) -> Set, mute| Slider {
-        glyph: if v.muted { off } else { on },
+    let sound = |v: Volume, input, set: fn(f32) -> Set, mute| Slider {
+        glyph: card::sound_glyph(input, v.muted),
         level: v.level,
         muted: v.muted,
         set,
@@ -78,8 +81,8 @@ fn sliders(status: &Status) -> Vec<Slider> {
             set: Set::Brightness,
             mute: None,
         }),
-        status.output.map(|v| sound(v, Glyph::Volume, Glyph::Muted, Set::Output, Set::MuteOutput)),
-        status.input.map(|v| sound(v, Glyph::Mic, Glyph::MicOff, Set::Input, Set::MuteInput)),
+        status.output.map(|v| sound(v, false, Set::Output, Set::MuteOutput)),
+        status.input.map(|v| sound(v, true, Set::Input, Set::MuteInput)),
     ]
     .into_iter()
     .flatten()
@@ -168,14 +171,10 @@ fn clock(pen: &Pen, card: Rect, time: &Time<'_>, r: &Reading) {
     pen.text(at(pen, card, 20.0, 44.0), At::Left, time.time, 68.0, Weight::SemiBold, oled::INK, room);
     pen.text(at(pen, card, 21.0, 96.0), At::Left, time.date, 16.0, Weight::Regular, oled::DIM, room);
     let Some(battery) = r.battery else { return };
-    let reads = match r.seconds_left {
-        Some(secs) => format!("{}% · {} left", battery.percent, duration(secs)),
-        None if battery.plugged => format!("{}% · plugged in", battery.percent),
-        None => format!("{}%", battery.percent),
-    };
+    let color = card::battery_color(battery.low(), oled::INK);
     let right = from_right(pen, card, 21.0, 44.0);
-    let width = pen.text(right, At::Right, &reads, 13.0, Weight::Regular, oled::INK, room);
-    pen.glyph(Glyph::Battery(battery.percent), right - vec2(width + 17.0 * u, 0.0), 18.0, oled::INK);
+    let width = pen.text(right, At::Right, &battery.says(r.seconds_left), 13.0, Weight::Regular, color, room);
+    pen.glyph(Glyph::Battery(battery.percent), right - vec2(width + 17.0 * u, 0.0), 18.0, color);
 }
 
 fn processors(pen: &Pen, card: Rect, r: &Reading) {
@@ -184,16 +183,16 @@ fn processors(pen: &Pen, card: Rect, r: &Reading) {
         beside.push(format!("{degrees:.0} °C"));
     }
     if let Some(mhz) = r.frequency {
-        beside.push(format!("{:.2} GHz", mhz as f32 / 1000.0));
+        beside.push(text::ghz(mhz));
     }
     if r.uptime > 0 {
-        beside.push(format!("up {}", duration(r.uptime)));
+        beside.push(format!("up {}", text::duration(r.uptime)));
     }
     pen.title(card, "System", &beside.join(" · "), false);
     // The draft's figure is 338 wide for the 346 of its own units.
     cradle(&pen.painter, at(pen, card, 25.0, 30.0), 0.977 * pen.unit, &r.cores);
     let values =
-        [(Glyph::Cpu, format!("{:.0}%", r.cpu * 100.0), 129.0), (Glyph::Memory, system::human(r.ram_used), 173.0)];
+        [(Glyph::Cpu, format!("{:.0}%", r.cpu * 100.0), 129.0), (Glyph::Memory, text::size(r.ram_used * 1024), 173.0)];
     for (glyph, value, y) in values {
         pen.glyph(glyph, from_right(pen, card, 125.0, y), 18.0, oled::DIM);
         let right = from_right(pen, card, 21.0, y);
@@ -241,7 +240,7 @@ fn network(pen: &Pen, card: Rect, shown: Shown<'_>) {
             beside.push(format!("−{} dBm", signal.unsigned_abs()));
         }
         if let Some(mhz) = wifi.frequency {
-            beside.push(format!("{:.1} GHz", mhz as f32 / 1000.0));
+            beside.push(text::ghz(mhz));
         }
     }
     pen.title(card, "Network", &beside.join(" · "), false);
@@ -249,8 +248,7 @@ fn network(pen: &Pen, card: Rect, shown: Shown<'_>) {
     if let Some(wifi) = &shown.status.wifi {
         let joined = wifi.on && wifi.network.is_some();
         let centre = at(pen, card, 38.0, 61.0);
-        pen.painter.circle_filled(centre, 17.0 * u, if joined { oled::INK } else { oled::RAISE });
-        pen.glyph(Glyph::Wifi, centre, 18.0, if joined { oled::GROUND } else { oled::DIM });
+        pen.round(centre, 17.0, Glyph::Wifi, joined);
         let name = wifi.network.as_deref().filter(|_| wifi.on).unwrap_or("Wi-Fi");
         let state = match &wifi.network {
             _ if !wifi.on => "Off",
@@ -271,10 +269,10 @@ fn network(pen: &Pen, card: Rect, shown: Shown<'_>) {
         let inner = |x: f32, y: f32| min + vec2(x, y) * u;
         pen.glyph(glyph, inner(8.0, 21.0), 16.0, oled::DIM);
         pen.text(inner(24.0, 20.0), At::Left, name, 14.0, Weight::Regular, oled::DIM, wide);
-        let (value, scale) = rate(now);
+        let (value, scale) = text::rate_parts(now);
         let width = pen.text(inner(0.0, 49.0), At::Left, &value, 22.0, Weight::SemiBold, oled::INK, wide);
         let after = inner(6.0, 52.0) + vec2(width, 0.0);
-        pen.text(after, At::Left, scale, 13.0, Weight::Medium, oled::DIM, wide);
+        pen.text(after, At::Left, &scale, 13.0, Weight::Medium, oled::DIM, wide);
         let graph_room = Rect::from_min_size(inner(0.0, 70.0), vec2(wide, 26.0 * u));
         graph(&pen.painter, graph_room, past, u);
     }
@@ -291,21 +289,16 @@ fn network(pen: &Pen, card: Rect, shown: Shown<'_>) {
     let more = bluetooth.devices.len().saturating_sub(DEVICES);
     for (i, device) in bluetooth.devices.iter().take(DEVICES).enumerate() {
         let y = row(i);
-        let glyph = match device.kind {
-            DeviceKind::Headphones => Glyph::Headphones,
-            DeviceKind::Mouse => Glyph::Mouse,
-            DeviceKind::Keyboard => Glyph::Keyboard,
-            DeviceKind::Other => Glyph::Bluetooth,
-        };
-        pen.glyph(glyph, at(pen, card, 30.0, y), 17.0, oled::DIM);
+        pen.glyph(device.kind.glyph(), at(pen, card, 30.0, y), 17.0, oled::DIM);
         let right = from_right(pen, card, 21.0, y);
         let taken = match device.battery {
             Some(charge) => {
                 let reads = format!("{charge}%");
-                pen.text(right, At::Right, &reads, 14.0, Weight::Regular, oled::INK, room);
+                let color = card::battery_color(charge <= system::LOW, oled::INK);
+                pen.text(right, At::Right, &reads, 14.0, Weight::Regular, color, room);
                 let end = from_right(pen, card, 71.0, y);
                 let bar = Rect::from_min_max(end - vec2(64.0, 3.0) * u, end + vec2(0.0, 3.0 * u));
-                pen.bar(bar, f32::from(charge) / 100.0);
+                pen.bar_in(bar, f32::from(charge) / 100.0, color);
                 150.0 * u
             }
             None => pen.text(right, At::Right, "Connected", 14.0, Weight::Regular, oled::DIM, room) + 16.0 * u,
@@ -324,20 +317,15 @@ fn levels(ui: &mut Ui, pen: &Pen, card: Rect, status: &Status) -> Option<Set> {
     for (i, slider) in sliders(status).into_iter().enumerate() {
         let y = 33.0 + i as f32 * 43.0;
         let id = ui.scope_id().with(("level", i));
-        let centre = at(pen, card, 38.0, y);
-        let on = !slider.muted;
-        match slider.mute {
-            Some(mute) if pen.toggle(ui, id.with("mute"), centre, 17.0, slider.glyph, on) => set = Some(mute),
-            Some(_) => {}
-            None => pen.round(centre, 17.0, slider.glyph, on),
+        let button = at(pen, card, 38.0, y);
+        let track = Rect::from_min_max(at(pen, card, 62.0, y - 3.0), from_right(pen, card, 77.0, y + 3.0));
+        let control =
+            Level { glyph: slider.glyph, level: Some(slider.level), muted: slider.muted, mutes: slider.mute.is_some() };
+        match control.show(ui, pen, id, button, Some(track), from_right(pen, card, 21.0, y)) {
+            Some(Change::Mute) => set = slider.mute,
+            Some(Change::Level(level)) => set = Some((slider.set)(level)),
+            None => {}
         }
-        let track = Rect::from_min_max(at(pen, card, 71.0, y - 4.0), from_right(pen, card, 83.0, y + 4.0));
-        if let Some(level) = pen.slider(ui, id, track, slider.level, on, 8.0) {
-            set = Some((slider.set)(level));
-        }
-        let reads = if slider.muted { "Muted".into() } else { format!("{:.0}%", slider.level * 100.0) };
-        let color = if on { oled::INK } else { oled::DIM };
-        pen.text(from_right(pen, card, 21.0, y), At::Right, &reads, 14.0, Weight::Regular, color, card.width());
     }
     set
 }
@@ -345,13 +333,9 @@ fn levels(ui: &mut Ui, pen: &Pen, card: Rect, status: &Status) -> Option<Set> {
 /// How full the disks are, and what they read and write.
 fn disks(pen: &Pen, card: Rect, r: &Reading) {
     let u = pen.unit;
-    let moved = |bytes| {
-        let (value, scale) = rate(bytes);
-        format!("{value} {scale}")
-    };
     pen.title(card, "Storage", "", false);
     let beside = from_right(pen, card, 21.0, 23.0);
-    pen.traffic(beside, &moved(r.disk_read), &moved(r.disk_write), 12.0, oled::DIM);
+    pen.traffic(beside, &text::rate(r.disk_read), &text::rate(r.disk_write), 12.0, oled::DIM);
     for (i, disk) in r.disks.iter().enumerate() {
         let y = 50.0 + i as f32 * 28.0;
         let fraction = if disk.total == 0 { 0.0 } else { disk.used as f32 / disk.total as f32 };
@@ -379,26 +363,10 @@ fn graph(painter: &Painter, rect: Rect, past: &VecDeque<u64>, unit: f32) {
     painter.add(Shape::line(points.collect(), Stroke::new(1.6 * unit, oled::INK)));
 }
 
-/// Bytes a second, as ("1.2", "MB/s") or ("38", "KB/s").
-fn rate(bytes: u64) -> (String, &'static str) {
-    let mb = bytes as f64 / (1024.0 * 1024.0);
-    if mb >= 1.0 { (format!("{mb:.1}"), "MB/s") } else { (format!("{}", bytes / 1024), "KB/s") }
-}
-
 /// A size in kibibytes as gigabytes, without the unit.
 fn gigabytes(kib: u64) -> String {
     let gb = kib as f64 / (1024.0 * 1024.0);
     if gb >= 10.0 { format!("{gb:.0}") } else { format!("{gb:.1}") }
-}
-
-/// "3 d 4 h", "4 h 10 m" or "12 m".
-pub(crate) fn duration(secs: u64) -> String {
-    let (d, h, m) = (secs / 86400, secs / 3600 % 24, secs / 60 % 60);
-    match (d, h) {
-        (0, 0) => format!("{m} m"),
-        (0, _) => format!("{h} h {m} m"),
-        _ => format!("{d} d {h} h"),
-    }
 }
 
 #[cfg(test)]
@@ -465,18 +433,11 @@ mod tests {
         let column = Rect::from_min_size(Pos2::ZERO, vec2(556.0, 1032.0));
         let card = cards(column, 1.0, shown).into_iter().find(|c| c.0 == Card::Levels).unwrap().1;
         // The middle of each track, then the sound's button.
-        let middle = (card.left() + 71.0 + card.right() - 83.0) / 2.0;
+        let middle = (card.left() + 62.0 + card.right() - 77.0) / 2.0;
         let line = |i: f32| card.top() + 33.0 + i * 43.0;
         assert_eq!(click(&status, pos2(middle, line(0.0))), Some(Set::Brightness(0.5)));
         assert_eq!(click(&status, pos2(middle, line(1.0))), Some(Set::Output(0.5)));
         assert_eq!(click(&status, pos2(card.left() + 38.0, line(1.0))), Some(Set::MuteOutput));
         assert_eq!(click(&status, pos2(card.left() + 38.0, line(0.0))), None);
-    }
-
-    #[test]
-    fn durations_and_rates_read_naturally() {
-        assert_eq!([duration(90), duration(15_000), duration(273_600)], ["1 m", "4 h 10 m", "3 d 4 h"]);
-        assert_eq!(rate(2_500_000), ("2.4".into(), "MB/s"));
-        assert_eq!(rate(39_000), ("38".into(), "KB/s"));
     }
 }

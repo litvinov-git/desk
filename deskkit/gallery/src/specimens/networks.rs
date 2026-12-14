@@ -56,6 +56,12 @@ pub(super) fn hub_networks_actions(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     lone_networks(ui, cx, vec![networks_listed()], |n| n.ask("Homelab 5G"));
 }
 
+pub(super) fn hub_networks_forget(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_networks(ui, cx, vec![networks_listed()], |n| {
+        let _ = n.carry(Verb::Forget, NetworkItem::Network("Homelab 5G".into()));
+    });
+}
+
 pub(super) fn hub_networks_busy(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     // Nothing is carried out: only what the list shows of it.
     lone_networks(ui, cx, vec![networks_listed()], |n| {

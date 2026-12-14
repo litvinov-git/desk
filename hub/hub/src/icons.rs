@@ -7,6 +7,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use egui::{ColorImage, Context, TextureHandle, TextureOptions};
+
 /// The kinds of directory in `index.theme`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -190,6 +192,13 @@ pub const GENERIC: &str = "application-x-executable";
 pub fn first(lookup: &Lookup, names: &[&str], px: u32) -> Option<Picture> {
     let shows = |picture: &Picture| picture.rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0);
     names.iter().find_map(|name| load(&lookup.find(name, px)?, px).filter(shows))
+}
+
+/// [`first`] of `names` as a texture called `label`.
+pub fn texture(ctx: &Context, lookup: &Lookup, names: &[&str], px: u32, label: &str) -> Option<TextureHandle> {
+    let picture = first(lookup, names, px)?;
+    let image = ColorImage::from_rgba_premultiplied(picture.size, &picture.rgba);
+    Some(ctx.load_texture(label, image, TextureOptions::LINEAR))
 }
 
 /// Reads a PNG or an SVG (rendered to fit `px` pixels).

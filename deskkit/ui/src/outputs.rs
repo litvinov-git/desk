@@ -4,19 +4,18 @@
 //! ([`Outputs::got`]).
 
 use crate::{
-    glyph::Glyph,
+    card::{self, Card, Chip, Level, Say},
     hub::Place,
-    hub::{self, At, Doing, Pen},
+    hub::{self, At, Pen},
     input::{self, Pressed},
-    items,
     keys::{Bind, Keymap},
     nav::Direction,
     prompt::Prompt,
     routing::Listed,
     search::fuzzy,
-    theme::{self, oled},
+    theme::oled,
 };
-use egui::{Key, Rect, Sense, Ui, pos2, vec2};
+use egui::{Key, Rect, Ui, pos2};
 use fastframe_fonts::Weight;
 
 const ROW: f32 = 36.0;
@@ -212,40 +211,31 @@ impl Outputs {
 
     /// Draws the card in `rect`. Returns what Enter or a click asks for.
     pub fn show(&mut self, ui: &mut Ui, place: Place) -> Option<Act> {
-        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
-        let doing = Doing::of(&self.prompt, focused, help);
-        let typed = focused && self.prompt.takes_text();
         let count = self.outputs.iter().filter(|o| o.input == self.inputs).count();
         let (one, many) = if self.inputs { ("input", "inputs") } else { ("output", "outputs") };
         let hint = hub::search_hint(count, one, many);
-        let prompt = &mut self.prompt;
         let more: Vec<hub::Hint> = mute_bind().map(|bind| (bind, "Mute")).into_iter().collect();
-        let mut room = hub::card(ui, rect, scale, doing, typed, false, keys, &more, |ui, room, font| {
-            prompt.search_box(ui, "outputs", room, font, &hint, focused);
-        });
+        let card = Card { head: false, more: &more, ..Card::new("outputs", &hint) };
+        let (mut room, _) = card.show(ui, &place, &mut self.prompt);
+        let Place { rect, scale, unit, focused, pointed, .. } = place;
         // Under the chips, as the applications' rows are: no line.
         room.min.y = (rect.top() + 113.0 * scale).min(room.max.y);
         let pen = Pen::new(ui, scale);
-        let y = hub::head_line(rect, scale);
         let said = match &self.error {
-            Some(error) => Some((error.as_str(), ui.visuals().error_fg_color)),
-            None if self.busy => Some(("Switching…", oled::INK)),
-            None if self.listing => Some(("Listing…", oled::DIM)),
+            Some(error) => Some(Say::Error(error)),
+            None if self.busy => Some(Say::Plain("Switching…")),
+            None if self.listing => Some(Say::Quiet("Listing…")),
             None => None,
         };
-        if let Some((says, color)) = said {
-            let at = pos2(rect.left() + 29.0 * scale, y);
-            pen.text(at, At::Left, says, 12.0, Weight::Regular, color, rect.width() - 46.0 * scale);
+        if let Some(say) = said {
+            say.show(ui, &pen, rect, card::width(&pen, rect));
         } else {
-            let mut x = rect.left() + 17.0 * scale;
-            for (name, inputs) in [("Outputs", false), ("Inputs", true)] {
-                let at = pos2(x, y - 2.0 * scale);
-                let (clicked, width) = hub::chip(ui, &pen, at, name, name, None, inputs == self.inputs);
-                x += width + 8.0 * scale;
-                if clicked {
-                    self.side(inputs);
-                    ui.ctx().request_repaint();
-                }
+            let sides = [(false, "Outputs"), (true, "Inputs")]
+                .map(|(inputs, name)| Chip::new(inputs, name).on(inputs == self.inputs));
+            let at = pos2(rect.left() + 17.0 * scale, hub::head_line(rect, scale));
+            if let Some(inputs) = card::chips(ui, &pen, at, &sides) {
+                self.side(inputs);
+                ui.ctx().request_repaint();
             }
         }
 
@@ -258,15 +248,15 @@ impl Outputs {
             };
             hub::nothing(&pen, room, none);
         }
-        let size = ROW * unit / theme::metrics(ui.ctx()).row;
-        let mut list = hub::list_ui(ui, room, "outputs");
-        let lit = focused && self.prompt.item;
         let outputs = &self.outputs;
         let mut turned = None;
-        let picked = items::list(&mut list, &mut self.prompt, lit, pointed, listed.len(), size, |ui, i, lit| {
-            let (response, change) = row(ui, unit, lit, &outputs[listed[i]]);
-            turned = change.map(|change| (listed[i], change)).or(turned);
-            response
+        let len = listed.len();
+        let picked = card::list(ui, room, "outputs", &mut self.prompt, focused, pointed, len, ROW * unit, {
+            |ui, i, lit| {
+                let (response, change) = row(ui, unit, lit, &outputs[listed[i]]);
+                turned = change.map(|change| (listed[i], change)).or(turned);
+                response
+            }
         });
         if let Some((at, change)) = turned {
             ui.ctx().request_repaint();
@@ -283,12 +273,7 @@ fn mute_bind() -> Option<Bind> {
 /// One device: what it is, that it is the default, its volume's slider and the button that mutes it. Returns the row's
 /// response, for making it the default, and what the slider or the button asks for.
 fn row(ui: &mut Ui, unit: f32, lit: bool, o: &Output) -> (egui::Response, Option<Change>) {
-    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW * unit), Sense::click());
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let pen = Pen::new(ui, unit);
-    if lit {
-        pen.plate(row, 8.0, oled::RAISE);
-    }
+    let (row, response, pen) = card::row(ui, unit, ROW, lit);
     let y = row.center().y;
     let left = row.left() + 12.0 * unit;
     let right = |inset: f32| row.right() - inset * unit;
@@ -296,30 +281,18 @@ fn row(ui: &mut Ui, unit: f32, lit: bool, o: &Output) -> (egui::Response, Option
     let mut end = right(12.0);
     if let Some(level) = o.level {
         let id = ui.scope_id().with(("volume", &o.name, o.input));
-        let glyph = match (o.input, o.muted) {
-            (false, false) => Glyph::Volume,
-            (false, true) => Glyph::Muted,
-            (true, false) => Glyph::Mic,
-            (true, true) => Glyph::MicOff,
-        };
-        if pen.toggle(ui, id.with("mute"), pos2(right(18.0), y), 12.0, glyph, !o.muted) {
-            change = Some(Change::Mute);
+        let wide = row.width() >= SLIDER_FROM * unit;
+        let track =
+            wide.then(|| Rect::from_min_max(pos2(right(240.0), y - 3.0 * unit), pos2(right(68.0), y + 3.0 * unit)));
+        // The row under it is lit the colour of an empty track.
+        if let Some(track) = track.filter(|_| lit) {
+            pen.plate(track, 3.0, oled::GROUND);
         }
-        let reads = if o.muted { "Muted".into() } else { format!("{:.0}%", level * 100.0) };
-        let color = if o.muted { oled::DIM } else { oled::INK };
-        pen.text(pos2(right(38.0), y), At::Right, &reads, 12.5, Weight::Regular, color, 48.0 * unit);
-        end = right(90.0);
-        if row.width() >= SLIDER_FROM * unit {
-            let track = Rect::from_min_max(pos2(right(270.0), y - 3.0 * unit), pos2(right(98.0), y + 3.0 * unit));
-            // The row under it is lit the colour of an empty track.
-            if lit {
-                pen.plate(track, 3.0, oled::GROUND);
-            }
-            if let Some(level) = pen.slider(ui, id, track, level, !o.muted, 6.0) {
-                change = Some(Change::Level(level));
-            }
-            end = right(286.0);
-        }
+        let button = pos2(right(if wide { 264.0 } else { 74.0 }), y);
+        let control =
+            Level { glyph: card::sound_glyph(o.input, o.muted), level: Some(level), muted: o.muted, mutes: true };
+        change = control.show(ui, &pen, id, button, track, pos2(right(12.0), y));
+        end = button.x - 22.0 * unit;
     }
     if o.default {
         let at = pos2(end, y);

@@ -7,6 +7,7 @@
 //! - Components: `widgets` (key guide, list rows, inline field), `items` (a list or a grid with the highlight built in),
 //!   `fields` (name and value rows edited in place), `grid` (its tiles), `image` (a picture), `page` (a picture with details), `playbar`, `hub` (the launcher's look, app rows and three columns), `monitor` (the machine's panel), `tasks` (the processes, to search, sort and kill), `actions`, `networks`, `outputs`, `clips`, `windows`, `pictures` (what the hub's Space menu puts in the apps' place), `glyph` (its line drawings), `layout` (margins and the side panel).
 //! - The machine: `system` (processor, memory, disk, network, battery and process readings).
+//! - `card`: what the cards of the hub's tools share (search, head line, chips, verbs, rows, levels).
 //! - `pen`: what the hub's and the lock's look is drawn with.
 //! - Screens drawn without a GPU: `password` (the field), `lock` (the lock screen), `grant` (the grant prompt), `capture` (the screenshot
 //!   overlay), `raster` (egui painted on the CPU).
@@ -14,6 +15,7 @@
 pub mod actions;
 pub mod bluetooth;
 pub mod capture;
+pub mod card;
 pub mod clips;
 pub mod fields;
 pub mod file;

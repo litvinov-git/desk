@@ -5,9 +5,10 @@
 use std::path::{Path, PathBuf};
 
 use crate::{
+    card::{self, Card, Chip, Say},
     grid,
     hub::Place,
-    hub::{self, At, Doing, Pen},
+    hub::{self, Pen},
     image::Picture,
     input, items,
     keys::Keymap,
@@ -18,7 +19,6 @@ use crate::{
     theme::oled,
 };
 use egui::{Event as Input, Key, Rect, TextureHandle, Ui, pos2, vec2};
-use fastframe_fonts::Weight;
 
 /// The smallest a tile's picture is wide, and its height to its width.
 const TILE: f32 = 150.0;
@@ -194,31 +194,25 @@ impl Pictures {
         place: Place,
         mut thumbnail: impl FnMut(&Path) -> Option<TextureHandle>,
     ) -> Option<Act> {
-        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
-        let doing = Doing::of(&self.prompt, focused, help);
-        let typed = focused && self.prompt.takes_text();
         let hint = match self.pictures.len() {
             n if n > 0 && !self.listing => format!("Search {n} pictures in {}…", self.folder),
             _ => "Search pictures…".to_string(),
         };
-        let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, doing, typed, true, keys, &[], |ui, room, font| {
-            prompt.search_box(ui, "pictures", room, font, &hint, focused);
-        });
+        let (room, _) = Card::new("pictures", &hint).show(ui, &place, &mut self.prompt);
+        let Place { rect, scale, unit, focused, pointed, .. } = place;
         let pen = Pen::new(ui, scale);
-        let (says, color) = match (&self.error, &self.note) {
-            (Some(error), _) => (error.as_str(), ui.visuals().error_fg_color),
-            _ if self.busy => ("Setting…", oled::INK),
-            (None, Some(note)) => (note.as_str(), oled::INK),
-            _ if self.listing => ("Listing…", oled::DIM),
-            _ => ("Picture", oled::DIM),
+        let say = match (&self.error, &self.note) {
+            (Some(error), _) => Say::Error(error),
+            _ if self.busy => Say::Plain("Setting…"),
+            (None, Some(note)) => Say::Plain(note),
+            _ if self.listing => Say::Quiet("Listing…"),
+            _ => Say::Quiet("Picture"),
         };
         let folders: Vec<String> = self.folders().iter().map(|f| f.to_string()).collect();
         // The directories take the head's line while there is nothing to say.
         if folders.is_empty() || self.error.is_some() || self.note.is_some() || self.busy {
-            let at = pos2(rect.left() + 29.0 * scale, hub::head_line(rect, scale));
-            pen.text(at, At::Left, says, 12.0, Weight::Regular, color, rect.width() - 46.0 * scale);
-        } else if let Some(at) = chips(ui, &pen, rect, scale, &folders, self.shown) {
+            say.show(ui, &pen, rect, card::width(&pen, rect));
+        } else if let Some(at) = chips(ui, &pen, rect, &folders, self.shown) {
             self.show_folder(at);
             ui.ctx().request_repaint();
         }
@@ -268,34 +262,21 @@ fn folder_of(name: &str) -> Option<&str> {
 
 /// "All" and the directories as chips on the head's line, the one shown filled. Where they do not fit, the first ones
 /// give way to it. Returns the place of one that was clicked.
-fn chips(ui: &mut Ui, pen: &Pen, card: Rect, unit: f32, folders: &[String], shown: usize) -> Option<usize> {
-    let names: Vec<&str> = std::iter::once("All").chain(folders.iter().map(String::as_str)).collect();
-    let wide: Vec<f32> = names
-        .iter()
-        .map(|name| {
-            let font = pen.font(13.0, Weight::SemiBold);
-            pen.painter.layout_no_wrap((*name).into(), font, oled::INK).size().x + 36.0 * unit
-        })
-        .collect();
-    let room = card.width() - 34.0 * unit;
+fn chips(ui: &mut Ui, pen: &Pen, card: Rect, folders: &[String], shown: usize) -> Option<usize> {
+    let names = std::iter::once("All").chain(folders.iter().map(String::as_str));
+    let all: Vec<_> = names.enumerate().map(|(at, name)| Chip::new(at, name).on(at == shown)).collect();
+    let room = card.width() - 34.0 * pen.unit;
+    let fit = |part: &[Chip<usize>]| card::chips_width(pen, part) <= room;
     let mut first = 0;
-    while first < shown && wide[first..=shown].iter().sum::<f32>() > room {
+    while first < shown && !fit(&all[first..=shown]) {
         first += 1;
     }
-    let mut x = card.left() + 17.0 * unit;
-    let mut picked = None;
-    for (at, name) in names.iter().enumerate().skip(first) {
-        if x + wide[at] - 8.0 * unit > card.right() - 17.0 * unit {
-            break;
-        }
-        let y = hub::head_line(card, unit) - 2.0 * unit;
-        let (clicked, width) = hub::chip(ui, pen, pos2(x, y), name, name, None, at == shown);
-        x += width + 8.0 * unit;
-        if clicked {
-            picked = Some(at);
-        }
+    let mut end = all.len();
+    while end > shown + 1 && !fit(&all[first..end]) {
+        end -= 1;
     }
-    picked
+    let at = pos2(card.left() + 17.0 * pen.unit, hub::head_line(card, pen.unit));
+    card::chips(ui, pen, at, &all[first..end])
 }
 
 /// The head's line for apps whose own config keeps another wallpaper than the desktop's, `files` being those configs.

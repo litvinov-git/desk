@@ -157,6 +157,17 @@ pub fn plain(event: &Event, key: Key) -> bool {
     press(event).is_some_and(|(got, _, held)| got == key && held.is_none())
 }
 
+/// Backspace in a line that is typed at its end: a character goes, all of them with Ctrl. Says whether `event` was it.
+pub fn erase(event: &Event, text: &mut String) -> bool {
+    let Event::Key { key: Key::Backspace, pressed: true, modifiers, .. } = event else { return false };
+    if modifiers.ctrl || modifiers.command {
+        text.clear();
+    } else {
+        text.pop();
+    }
+    true
+}
+
 /// The Latin letter or digit pressed, in lower case: the letters of the sort list and the options. Shift is allowed
 /// with a digit only (some layouts need it), Ctrl and Alt never.
 pub fn typed(event: &Event) -> Option<char> {

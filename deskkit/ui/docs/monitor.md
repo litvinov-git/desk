@@ -15,7 +15,7 @@ Top to bottom:
 - **Network**: signal and band; Wi-Fi (name; "Connected", "Not connected" or "Off"); each way the rate and a
   graph of the last readings; up to four Bluetooth devices with a glyph by kind (`system::DeviceKind`) and a battery bar
   or "Connected" ("and n more"), or a line saying there is none;
-- brightness, volume and microphone, each a slider; muted is a dim button and "Muted";
+- brightness, volume and microphone, each a `card::Level`; muted is a dim button and "Muted";
 - **Storage**: what the disks read and write, and a row for each.
 
 A slider is dragged or clicked, and the button of the volume and the microphone mutes: `Set` asks for it, and the app

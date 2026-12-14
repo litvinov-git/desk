@@ -17,8 +17,6 @@ use crate::{
 const FIELD: egui::Vec2 = vec2(524.0, 52.0);
 /// As many dots as are shown.
 const MAX_DOTS: usize = 18;
-/// At or below this percentage an unplugged battery is shown as an error.
-const LOW: u8 = 15;
 
 /// Everything the lock screen shows; it is only drawn again when this changes.
 #[derive(Clone, Default, PartialEq)]
@@ -134,11 +132,8 @@ fn pills(pen: &Pen, field: Rect, content: &Content) {
     };
     let mut right = field.right();
     if let Some(battery) = content.battery {
-        let low = !battery.plugged && battery.percent <= LOW;
-        let reads = match battery.plugged {
-            true => format!("{}% · plugged in", battery.percent),
-            false => format!("{}%", battery.percent),
-        };
+        let low = battery.low();
+        let reads = battery.says(None);
         let width = measure(&reads, Weight::Regular) + 52.0;
         let (color, border) = if low { (password::ERROR, password::ERROR) } else { (oled::INK, oled::LINE) };
         marked(pill(right - width, width), Glyph::Battery(battery.percent), &reads, color, border);

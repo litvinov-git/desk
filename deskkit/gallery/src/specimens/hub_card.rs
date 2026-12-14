@@ -1,5 +1,7 @@
 //! The hub's page, its actions and keys.
 
+use deskkit::card::Chip;
+
 use super::*;
 
 /// The hub with `?`: the keybinds in the machine's place.
@@ -61,7 +63,7 @@ pub(super) fn hub_command(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     let columns = hub::columns(ui.available_rect_before_wrap(), true);
     let unit = columns.scale * ui.ctx().zoom_factor();
     let keys = Default::default();
-    let chips = [('a', "A–Z", false), ('n', "New", false), ('o', "Often", true)];
+    let chips = [('a', "A–Z"), ('n', "New"), ('o', "Often")].map(|(key, name)| Chip::new(key, name).on(key == 'o'));
     let doing = hub::Doing::of(&st.apps, true, false);
     let mut typed: Prompt = Prompt::lit();
     typed.open_search();
@@ -153,8 +155,9 @@ pub(super) fn hub_of(ui: &mut Ui, st: &mut State, cx: &Ctx, machine: impl FnOnce
 }
 
 pub(super) fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx, rect: egui::Rect, scale: f32, unit: f32) {
-    let mut chips = vec![('a', "A–Z", false), ('n', "New", false), ('o', "Often", true)];
-    chips.push((INVERT, "Invert", st.apps_reverse));
+    let mut chips: Vec<_> =
+        [('a', "A–Z"), ('n', "New"), ('o', "Often")].map(|(key, name)| Chip::new(key, name).on(key == 'o')).into();
+    chips.push(Chip::new(INVERT, "Invert").on(st.apps_reverse));
     // The hub as it opens: the apps have the keys.
     let typed = st.apps.takes_text();
     let doing = hub::Doing::of(&st.apps, true, false);

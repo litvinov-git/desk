@@ -62,6 +62,11 @@ fn the_one_in_use_is_asked_about_and_another_joined_at_once() {
     assert_eq!(pick(&mut n, 1), Some(Act::Connect { ssid: "cafe".into(), password: None }));
     n.got(Event::Done("cafe".into()));
     n.ask("work");
+    // Forgetting takes a second press; Esc takes it back.
+    assert_eq!(press(&mut n, Key::X), None);
+    press(&mut n, Key::Escape);
+    n.ask("work");
+    assert_eq!(press(&mut n, Key::X), None);
     assert_eq!(press(&mut n, Key::X), Some(Act::Forget("work".into())));
     n.got(Event::Done("work".into()));
     // A network that is not saved can be set up before it is joined.
@@ -109,6 +114,9 @@ fn a_network_that_fails_can_be_tried_again_waited_for_or_forgotten() {
         let mut n = listed();
         n.got(Event::Refused { ssid: "cafe".into(), error: "no address".into() });
         assert!(!n.at_rest());
+        if key == Key::X {
+            assert_eq!(press(&mut n, key), None);
+        }
         assert_eq!(press(&mut n, key), Some(act));
     }
 }

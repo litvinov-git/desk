@@ -71,7 +71,11 @@ keys for list behaviour. If it does, that belongs in deskkit.
 | Line drawings (the hub's only) | `glyph::paint` |
 | Machine panel (time, CPU, memory, links, levels, disks) | `monitor::show` |
 | Processes: list, search, sort, end one | `tasks::Tasks` |
-| What takes the hub's apps' place (actions, networks, outputs) | `actions::Menu`, `networks::Networks`, `outputs::Outputs`, on `hub::card` |
+| A tool in the hub's apps' place | `card::Card`, then `card::list` and `card::row`; see `actions`, `windows` |
+| Its head line: words, a choice, buttons | `card::Say`, `card::chips`, `card::chips_end` |
+| Verbs of an item; asking before something is lost | `card::verbs`, `card::confirm`, `card::letter` |
+| A volume or brightness control | `card::Level` |
+| A size, a rate, a clock rate, a duration | `text::size`, `text::rate`, `text::ghz`, `text::duration` |
 | Machine readings, battery | `system::Sampler`, `system::History`, `system::Status`, `system::battery` |
 | Password field, grant screen, no-GPU drawing | `password::draw`, `grant::draw`, `raster::Raster` |
 | Overlay over a frozen screen (dim, frame, key guide bar) | `capture::draw`, `capture::entries`, `raster::shade` |
@@ -83,7 +87,7 @@ keys for list behaviour. If it does, that belongs in deskkit.
 - An action or an object is named in **one word**, a verb or a noun ("Add", "Search", "Help"), not a phrase.
 - **No key guide for Esc, Enter, Space, the arrows or the motion keys** (`i j k l`, also with Shift): not on hint bars,
   caps, rows or prompts. Guides are for the keys one cannot guess. The `?` list is the reference and has all of them.
-- **A key hint is a pill** with the action's name and its key underlined in it (`widgets::guide`, `pen::Pen::pill`); a
+- **A key hint is a pill** with the action's name and its key underlined in it (`widgets::guide`, `card::chip`); a
   key that is not the first letter is written before the name. No separate cap beside a label.
 
 ## Keyboard model

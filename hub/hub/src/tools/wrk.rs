@@ -9,7 +9,7 @@ use deskkit::{
     prompt::Prompt,
     windows::{Act, Windows},
 };
-use egui::{Context, Event, TextureHandle, TextureOptions, Ui};
+use egui::{Context, Event, TextureHandle, Ui};
 
 use super::{Header, Link, Tool, wake};
 use crate::{
@@ -43,9 +43,7 @@ impl Icons {
             let px = (hub::ICON * 2.0) as u32;
             let kind = app_of(apps, app).map_or("", |a| a.kind);
             let names = [name_of(apps, app).unwrap_or_default(), kind, icons::GENERIC];
-            let picture = icons::first(lookup, &names, px)?;
-            let image = egui::ColorImage::from_rgba_premultiplied(picture.size, &picture.rgba);
-            Some(ctx.load_texture(format!("window-{app}"), image, TextureOptions::LINEAR))
+            icons::texture(ctx, lookup, &names, px, &format!("window-{app}"))
         };
         self.textures.entry(app.to_string()).or_insert_with(load).clone()
     }

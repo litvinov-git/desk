@@ -1,32 +1,21 @@
 //! How the lists and the form are drawn: the hub's card, the head line over it and the rows.
 
-use egui::{Color32, Rect, Sense, Ui, pos2, vec2};
+use egui::{Color32, Rect, Ui, pos2, vec2};
 use fastframe_fonts::Weight;
 
 use super::{ADD, Act, CANCEL, Connectivity, Item, Kind, Networks, ON, RESCAN, VERBS, View};
 use crate::{
+    card::{self, Card, Chip, Say},
     fields,
     glyph::Glyph,
     hub::Place,
     hub::{self, At, Doing, Pen},
-    items,
     keys::Keymap,
     password,
-    theme::{self, Palette, oled},
+    theme::{Palette, oled},
 };
 
 const ROW: f32 = 36.0;
-
-/// A chip of the head line: what it is, its name and its key.
-struct Chip<T> {
-    what: T,
-    name: &'static str,
-    key: char,
-}
-
-fn chip<T>(what: T, name: &'static str, key: char) -> Chip<T> {
-    Chip { what, name, key }
-}
 
 /// What a row of a list shows at its right.
 enum Tail {
@@ -45,32 +34,6 @@ struct Entry {
     tail: Tail,
 }
 
-/// Chips from `x` on the line at `y`, their keys shown only while `keyed`. Returns the one clicked.
-fn chips<T: Copy>(ui: &mut Ui, pen: &Pen, x: f32, y: f32, keyed: bool, chips: &[Chip<T>]) -> Option<T> {
-    let mut x = x;
-    let mut picked = None;
-    for c in chips {
-        let (clicked, width) = hub::chip(ui, pen, pos2(x, y), c.name, c.name, keyed.then_some(c.key), false);
-        x += width + 8.0 * pen.unit;
-        if clicked {
-            picked = Some(c.what);
-        }
-    }
-    picked
-}
-
-/// How wide `chips` will be.
-fn chips_width<T>(pen: &Pen, all: &[Chip<T>]) -> f32 {
-    let width = |c: &Chip<T>| {
-        let font = pen.font(13.0, Weight::Regular);
-        // A key that is not the first letter is written before the name.
-        let name =
-            if c.name.to_lowercase().starts_with(c.key) { c.name.into() } else { format!("{} {}", c.key, c.name) };
-        pen.painter.layout_no_wrap(name, font, oled::DIM).size().x + 28.0 * pen.unit
-    };
-    all.iter().map(width).sum::<f32>() + 8.0 * pen.unit * all.len().saturating_sub(1) as f32
-}
-
 impl Networks {
     /// Draws the card in `rect`. Returns what a click asks for.
     pub fn show(&mut self, ui: &mut Ui, place: Place) -> Option<Act> {
@@ -79,17 +42,11 @@ impl Networks {
             return self.show_form(ui, rect, scale, unit, keys, focused, pointed, help);
         }
         let secret = self.password.is_some();
+        let hint = self.hint();
         // With a password or an item's verbs open, the list's keys do nothing: none are shown.
         let taken = secret || self.asking.is_some();
-        let doing = if taken && focused && !help { Doing::Typing } else { Doing::of(&self.prompt, focused, help) };
-        let typed = focused && self.prompt.takes_text();
-        let hint = self.hint();
-        let prompt = &mut self.prompt;
-        let mut room = hub::card(ui, rect, scale, doing, typed, true, keys, &[], |ui, room, font| {
-            if !secret {
-                prompt.search_box(ui, "networks", room, font, &hint, focused);
-            }
-        });
+        let card = Card { taken, covered: secret, ..Card::new("networks", &hint) };
+        let (mut room, doing) = card.show(ui, &place, &mut self.prompt);
         if let Some(asking) = &self.password {
             let field =
                 password::Field { typed: asking.typed.chars().count(), checking: false, failed: asking.rejected };
@@ -127,40 +84,39 @@ impl Networks {
     /// The line over the list: the password's network, the verbs of an item, what is being done, or the lists and what
     /// can be done to them. `keyed` while the letters would work.
     fn head(&mut self, ui: &mut Ui, pen: &Pen, rect: Rect, keyed: bool, keys: &Keymap) -> Option<Act> {
-        let u = pen.unit;
-        let y = hub::head_line(rect, u);
-        let (left, right) = (rect.left() + 29.0 * u, rect.right() - 17.0 * u);
-        let room = right - left;
-        let small = pen.small();
+        let room = card::width(pen, rect);
         if let Some(asking) = &self.password {
             let says = if asking.rejected { "Wrong password for" } else { "Password for" };
-            let says = format!("{says} {}", asking.ssid);
-            pen.text(pos2(left, y), At::Left, &says, 12.0, Weight::Regular, oled::INK, room);
+            Say::Plain(&format!("{says} {}", asking.ssid)).show(ui, pen, rect, room);
             return None;
         }
-        if let Some(item) = self.asking.clone() {
-            let offered = self.verbs(&item);
-            let all: Vec<_> =
-                VERBS.iter().filter(|v| offered.contains(&v.0)).map(|&(v, key, name)| chip(v, name, key)).collect();
-            let used = chips_width(&small, &all);
+        if let Some((item, forgetting)) = self.asking.clone() {
             let name = self.name_of(&item);
-            let used = pen.text(
-                pos2(left, y),
-                At::Left,
-                &name,
-                14.0,
-                Weight::Medium,
-                oled::INK,
-                (room - used - 16.0 * u).max(room * 0.2),
-            );
-            let picked = chips(ui, &small, left + used + 16.0 * u, y, true, &all);
+            if forgetting {
+                let says = format!("Forget {name}?");
+                return match card::confirm(ui, pen, rect, &says, ("Forget", Some('x')), ("Cancel", None)) {
+                    Some(true) => self.forget(item),
+                    Some(false) => {
+                        self.asking = None;
+                        None
+                    }
+                    None => None,
+                };
+            }
+            let offered = self.verbs(&item);
+            let chips: Vec<_> = VERBS
+                .iter()
+                .filter(|v| offered.contains(&v.0))
+                .map(|&(verb, key, name)| Chip::new(verb, name).key(key))
+                .collect();
+            let picked = card::verbs(ui, pen, rect, &name, "", &chips);
             return picked.and_then(|verb| self.carry(verb, item));
         }
         if let Some(busy) = &self.busy {
-            let used = pen.text(pos2(left, y), At::Left, &busy.says, 12.0, Weight::Regular, oled::INK, room * 0.7);
+            let used = Say::Plain(&busy.says).show(ui, pen, rect, room * 0.7);
             if busy.cancel {
-                let all = [chip((), "Cancel", CANCEL)];
-                if chips(ui, &small, left + used + 16.0 * u, y, keyed, &all).is_some() {
+                let at = card::at(pen, rect) + vec2(used + 16.0 * pen.unit, 0.0);
+                if card::chips(ui, pen, at, &[Chip::new((), "Cancel").key(keyed.then_some(CANCEL))]).is_some() {
                     return self.give_up();
                 }
             }
@@ -169,30 +125,23 @@ impl Networks {
         // One key steps through the lists: it is shown on the next one.
         let step = keys.view.key.chars().next().filter(|_| keyed);
         let next = self.view.next();
-        let mut x = rect.left() + 17.0 * u;
-        let mut picked = None;
-        for (view, name) in View::ALL {
-            let key = step.filter(|_| view == next);
-            let (clicked, width) = hub::chip(ui, &small, pos2(x, y), name, name, key, view == self.view);
-            x += width + 6.0 * u;
-            if clicked {
-                picked = Some(view);
-            }
-        }
-        if let Some(view) = picked {
+        let lists = View::ALL
+            .map(|(view, name)| Chip::new(view, name).key(step.filter(|_| view == next)).on(view == self.view));
+        let at = pos2(rect.left() + 17.0 * pen.unit, hub::head_line(rect, pen.unit));
+        if let Some(view) = card::chips(ui, pen, at, &lists) {
             self.switch(view);
             ui.ctx().request_repaint();
             return None;
         }
-        let mut all = Vec::new();
+        let mut chips = Vec::new();
         if self.view == View::Wifi && !self.overview.wifi {
-            all.push(chip(ON, "On", ON));
+            chips.push(Chip::new(ON, "On").key(keyed.then_some(ON)));
         }
-        all.push(chip(ADD, "Add", ADD));
+        chips.push(Chip::new(ADD, "Add").key(keyed.then_some(ADD)));
         if self.view == View::Wifi && self.overview.wifi {
-            all.push(chip(RESCAN, "Rescan", RESCAN));
+            chips.push(Chip::new(RESCAN, "Rescan").key(keyed.then_some(RESCAN)));
         }
-        match chips(ui, &small, right - chips_width(&small, &all), y, keyed, &all)? {
+        match card::chips_end(ui, pen, rect, &chips)? {
             ADD => self.add(),
             ON => return Some(Act::Radio(true)),
             _ => return self.rescan(),
@@ -264,16 +213,16 @@ impl Networks {
             };
             hub::nothing(&pen, room, none);
         }
-        let size = ROW * unit / theme::metrics(ui.ctx()).row;
-        let mut list = hub::list_ui(ui, room, "networks");
-        let lit = focused && self.prompt.item;
         let mut other = None;
-        let picked = items::list(&mut list, &mut self.prompt, lit, pointed, entries.len(), size, |ui, i, lit| {
-            let response = row(ui, unit, lit, &entries[i]);
-            if response.secondary_clicked() {
-                other = Some(i);
+        let len = entries.len();
+        let picked = card::list(ui, room, "networks", &mut self.prompt, focused, pointed, len, ROW * unit, {
+            |ui, i, lit| {
+                let response = row(ui, unit, lit, &entries[i]);
+                if response.secondary_clicked() {
+                    other = Some(i);
+                }
+                response
             }
-            response
         });
         if self.prompt.selected != before {
             self.chosen = entries.get(self.prompt.selected).map(|e| e.item.clone());
@@ -317,28 +266,29 @@ impl Networks {
 
         // What can be done with the whole of it, where the list's search is.
         let y = rect.top() + 69.0 * u;
-        let small = pen.small();
+        let chip = |what: char, name| Chip::new(what, name).key(keyed.then_some(what));
         let mut all = Vec::new();
         if let Some(busy) = &self.busy {
             if busy.cancel {
-                all.push(chip(CANCEL, "Cancel", CANCEL));
+                all.push(chip(CANCEL, "Cancel"));
             }
+        } else if form.forgetting {
+            all.extend([chip('x', "Forget"), Chip::new('-', "Cancel")]);
         } else if !form.importing() {
             if new {
-                all.push(chip('c', "Connect", 'c'));
-                all.push(chip('s', "Save", 's'));
+                all.extend([chip('c', "Connect"), chip('s', "Save")]);
             } else {
                 if form.profile.dirty() {
-                    all.push(chip('s', "Save", 's'));
+                    all.push(chip('s', "Save"));
                 }
-                all.push(chip('c', "Connect", 'c'));
-                all.push(chip('x', "Forget", 'x'));
+                all.extend([chip('c', "Connect"), chip('x', "Forget")]);
             }
         }
-        let width = chips_width(&small, &all);
-        let picked = chips(ui, &small, rect.left() + 17.0 * u, y, keyed, &all);
+        let width = card::chips_width(&pen, &all);
+        let picked = card::chips(ui, &pen, pos2(rect.left() + 17.0 * u, y), &all);
         let says = match (&self.busy, form.discard, form.profile.dirty()) {
             (Some(busy), ..) => Some((busy.says.clone(), oled::INK)),
+            (None, ..) if form.forgetting => Some((format!("Forget {}?", form.profile.title()), oled::INK)),
             (None, true, _) => Some(("Not saved".into(), ui.visuals().error_fg_color)),
             (None, false, true) if !new => Some(("Changed".into(), oled::DIM)),
             _ => None,
@@ -349,7 +299,7 @@ impl Networks {
             pen.text(pos2(rect.right() - 21.0 * u, y), At::Right, &says, 12.0, Weight::Regular, color, room);
         }
         let line = y + 22.0 * u;
-        pen.line(pos2(rect.left() + 17.0 * u, line), pos2(rect.right() - 17.0 * u, line));
+        pen.rule(rect, line);
 
         let hints = if keyed { vec![(keys.help.clone(), "Help")] } else { Vec::new() };
         let bottom = hub::hints(ui, &pen, rect, &hints);
@@ -375,6 +325,11 @@ impl Networks {
             return self.asked(ask);
         }
         match picked? {
+            '-' => {
+                form.forgetting = false;
+                ui.ctx().request_repaint();
+                None
+            }
             's' => self.save(false),
             'x' => self.delete(),
             _ if self.busy.is_some() => self.give_up(),
@@ -393,11 +348,7 @@ fn note(pen: &Pen, room: &mut Rect, text: &str, color: Color32) {
 
 /// One row of a list: its name, its state, and what is at its right.
 fn row(ui: &mut Ui, unit: f32, lit: bool, e: &Entry) -> egui::Response {
-    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW * unit), Sense::click());
-    let pen = Pen::new(ui, unit);
-    if lit {
-        pen.plate(row, 8.0, oled::RAISE);
-    }
+    let (row, response, pen) = card::row(ui, unit, ROW, lit);
     let y = row.center().y;
     let right = |inset: f32| pos2(row.right() - inset * unit, y);
     let left = row.left() + 12.0 * unit;
@@ -435,5 +386,5 @@ fn row(ui: &mut Ui, unit: f32, lit: bool, e: &Entry) -> egui::Response {
             pen.text(right(12.0), At::Right, note, 12.0, Weight::Regular, oled::SOFT, 152.0 * unit);
         }
     }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    response
 }

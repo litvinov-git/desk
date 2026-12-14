@@ -6,26 +6,27 @@
 //! This module asks ([`Act`]); the app does it and tells what came of it ([`Devices::got`]).
 
 use crate::{
+    card::{self, Card, Chip, Letter, Say},
     glyph::Glyph,
     hub::Place,
     hub::{self, At, Doing, Pen},
-    input, items,
+    input,
     keys::Keymap,
     prompt::Prompt,
-    routing::Over,
-    routing::{self, Listed},
+    routing::Listed,
     search::fuzzy,
-    theme::{self, oled},
+    system,
+    theme::oled,
 };
-use egui::{Event as Input, Key, Rect, Sense, Ui, pos2, vec2};
+use egui::{Event as Input, Key, Rect, Ui, pos2};
+
+pub use crate::system::DeviceKind as Kind;
 use fastframe_fonts::Weight;
 
 const ROW: f32 = 36.0;
 /// The most characters of a PIN (BlueZ's limit) and of a passkey.
 const PIN: usize = 16;
 const PASSKEY: usize = 6;
-/// A battery at or under this is shown as low.
-const LOW: u8 = 15;
 
 /// The keys of the list itself, both only while its search is not being typed.
 const SCAN: char = 's';
@@ -33,54 +34,6 @@ const POWER: char = 'o';
 /// Answering a yes or no.
 const YES: char = 'y';
 const NO: char = 'n';
-
-/// What a device is, for its glyph.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Kind {
-    Headphones,
-    Speaker,
-    Mouse,
-    Keyboard,
-    Gamepad,
-    Phone,
-    Computer,
-    #[default]
-    Other,
-}
-
-impl Kind {
-    /// From the icon name BlueZ gives a device.
-    pub fn from_icon(name: &str) -> Self {
-        match name {
-            "audio-headset" | "audio-headphones" => Self::Headphones,
-            n if n.starts_with("audio-") => Self::Speaker,
-            "input-mouse" | "input-tablet" => Self::Mouse,
-            "input-keyboard" => Self::Keyboard,
-            "input-gaming" => Self::Gamepad,
-            "phone" => Self::Phone,
-            "computer" => Self::Computer,
-            _ => Self::Other,
-        }
-    }
-
-    fn glyph(self) -> Glyph {
-        match self {
-            Self::Headphones => Glyph::Headphones,
-            Self::Speaker => Glyph::Volume,
-            Self::Mouse => Glyph::Mouse,
-            Self::Keyboard => Glyph::Keyboard,
-            Self::Gamepad => Glyph::Gamepad,
-            Self::Phone => Glyph::Phone,
-            Self::Computer => Glyph::Screen,
-            Self::Other => Glyph::Bluetooth,
-        }
-    }
-
-    /// Plays or records sound.
-    pub fn is_sound(self) -> bool {
-        matches!(self, Self::Headphones | Self::Speaker)
-    }
-}
 
 /// A device the adapter knows: saved, or seen by a scan.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -226,7 +179,7 @@ pub enum Verb {
 }
 
 /// The letters of the verbs, and their names. None of them moves.
-const VERBS: [(Verb, char, &str); 5] = [
+pub(crate) const VERBS: [(Verb, char, &str); 5] = [
     (Verb::Pair, 'p', "Pair"),
     (Verb::Connect, 'c', "Connect"),
     (Verb::Disconnect, 'd', "Disconnect"),
@@ -250,6 +203,14 @@ struct Busy {
     says: String,
     /// The device being paired: that can be called off.
     pairing: Option<String>,
+}
+
+/// What a chip at the end of the head does.
+#[derive(Clone, Copy)]
+enum Head {
+    Scan,
+    Power,
+    Cancel,
 }
 
 /// What is open over the list.
@@ -388,23 +349,21 @@ impl Devices {
         let letter = input::typed(event).filter(|_| !matches!(event, Input::Key { repeat: true, .. }));
         if let Some(Open::Verbs(id) | Open::Forget(id)) = &self.open {
             let id = id.clone();
-            let confirming = matches!(self.open, Some(Open::Forget(_)));
-            if confirming {
-                if letter == Some('x') {
-                    return (self.forget(id), false);
-                }
-            } else if let Some(&(verb, ..)) = VERBS.iter().find(|v| Some(v.1) == letter)
-                && self.offered(&id).contains(&verb)
-            {
-                return (self.carry(verb, id), false);
-            }
-            match routing::over(keys, event, &self.prompt) {
-                Over::Dismiss => {
+            let offered = self.offered(&id);
+            // `None` is the second press that forgets.
+            let picks = match self.open {
+                Some(Open::Forget(_)) => |c, _: &[Verb]| (c == 'x').then_some(None),
+                _ => |c, offered: &[Verb]| VERBS.iter().find(|v| v.1 == c && offered.contains(&v.0)).map(|v| Some(v.0)),
+            };
+            match card::letter(keys, event, &self.prompt, |c| picks(c, &offered)) {
+                Letter::Pick(None) => return (self.forget(id), false),
+                Letter::Pick(Some(verb)) => return (self.carry(verb, id), false),
+                Letter::Close => {
                     self.open = None;
                     return (None, false);
                 }
-                Over::Move => self.open = None,
-                Over::Stay => return (None, false),
+                Letter::Move => self.open = None,
+                Letter::Stay => return (None, false),
             }
         }
         if input::plain(event, Key::Escape)
@@ -456,13 +415,7 @@ impl Devices {
                 let fits = |c: &char| if digits { c.is_ascii_digit() } else { !c.is_control() };
                 self.typed.extend(text.chars().filter(fits).take(room));
             }
-            Input::Key { key: Key::Backspace, pressed: true, modifiers, .. } => {
-                if modifiers.ctrl || modifiers.command {
-                    self.typed.clear();
-                } else {
-                    self.typed.pop();
-                }
-            }
+            _ if input::erase(event, &mut self.typed) => {}
             _ if input::plain(event, Key::Escape) => return self.answer(Reply::No),
             _ if input::plain(event, Key::Enter) && !self.typed.is_empty() => {
                 let reply =
@@ -576,20 +529,14 @@ impl Devices {
 
     /// Draws the card in `rect`. Returns what a click asks for.
     pub fn show(&mut self, ui: &mut Ui, place: Place) -> Option<Act> {
-        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
-        // With a question or a device's verbs open, the list's keys do nothing: none are shown.
-        let taken = self.question.is_some() || self.open.is_some();
-        let doing = if taken && focused && !help { Doing::Typing } else { Doing::of(&self.prompt, focused, help) };
         let code = self.question.as_ref().is_some_and(|q| matches!(q.asked, Asked::Pin | Asked::Passkey));
-        let typed = focused && (self.prompt.takes_text() || code);
         let count = if self.adapter == Adapter::On { self.devices.len() } else { 0 };
         let hint = hub::search_hint(count, "device", "devices");
-        let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, doing, typed, true, keys, &[], |ui, room, font| {
-            if !code {
-                prompt.search_box(ui, "bluetooth", room, font, &hint, focused);
-            }
-        });
+        // With a question or a device's verbs open, the list's keys do nothing: none are shown.
+        let taken = self.question.is_some() || self.open.is_some();
+        let card = Card { taken, covered: code, ..Card::new("bluetooth", &hint) };
+        let (room, doing) = card.show(ui, &place, &mut self.prompt);
+        let Place { rect, scale, unit, focused, pointed, .. } = place;
         let pen = Pen::new(ui, scale);
         if let Some(question) = self.question.clone() {
             if code {
@@ -613,17 +560,17 @@ impl Devices {
             };
             hub::nothing(&pen, room, none);
         }
-        let size = ROW * unit / theme::metrics(ui.ctx()).row;
-        let mut list = hub::list_ui(ui, room, "bluetooth");
-        let lit = focused && self.prompt.item;
         let devices = &self.devices;
         let mut other = None;
-        let picked = items::list(&mut list, &mut self.prompt, lit, pointed, listed.len(), size, |ui, i, lit| {
-            let response = row(ui, unit, lit, &devices[listed[i]]);
-            if response.secondary_clicked() {
-                other = Some(i);
+        let len = listed.len();
+        let picked = card::list(ui, room, "bluetooth", &mut self.prompt, focused, pointed, len, ROW * unit, {
+            |ui, i, lit| {
+                let response = row(ui, unit, lit, &devices[listed[i]]);
+                if response.secondary_clicked() {
+                    other = Some(i);
+                }
+                response
             }
-            response
         });
         self.chosen = listed.get(self.prompt.selected).map(|&i| self.devices[i].id.clone());
         let wanted = std::mem::take(&mut self.wanted).then_some(self.prompt.selected).or(other);
@@ -641,111 +588,76 @@ impl Devices {
     /// The line over the list: the verbs of a device, the question whether to forget one, what went wrong or is being
     /// done, else the column's name; with what turns the scan and the adapter on and off at its end.
     fn head(&mut self, ui: &mut Ui, pen: &Pen, rect: Rect, keyed: bool) -> Option<Act> {
-        let u = pen.unit;
-        let y = hub::head_line(rect, u);
-        let (left, right) = (rect.left() + 29.0 * u, rect.right() - 17.0 * u);
-        let small = pen.small();
-        let say = |text: &str, color, room: f32| {
-            pen.text(pos2(left, y), At::Left, text, 12.0, Weight::Regular, color, room);
-        };
         if let Some(question) = &self.question {
-            say(&format!("Pairing with {}", question.name), oled::INK, right - left);
+            let says = format!("Pairing with {}", question.name);
+            Say::Plain(&says).show(ui, pen, rect, card::width(pen, rect));
             return None;
         }
         match &self.open {
             Some(Open::Verbs(id)) => {
                 let id = id.clone();
-                let used = pen.text(
-                    pos2(left, y),
-                    At::Left,
-                    &self.name(&id),
-                    14.0,
-                    Weight::Medium,
-                    oled::INK,
-                    (right - left) * 0.4,
-                );
-                let mut x = left + used + 16.0 * u;
                 let offered = self.offered(&id);
                 let trusted = self.device(&id).is_some_and(|d| d.trusted);
-                let mut picked = None;
-                for &(verb, letter, name) in VERBS.iter().filter(|v| offered.contains(&v.0)) {
-                    let on = verb == Verb::Trust && trusted;
-                    let (clicked, width) = hub::chip(ui, &small, pos2(x, y), name, name, Some(letter), on);
-                    x += width + 8.0 * u;
-                    if clicked {
-                        picked = Some(verb);
-                    }
-                }
+                let chips: Vec<_> = VERBS
+                    .iter()
+                    .filter(|v| offered.contains(&v.0))
+                    .map(|&(verb, key, name)| Chip::new(verb, name).key(key).on(verb == Verb::Trust && trusted))
+                    .collect();
+                let picked = card::verbs(ui, pen, rect, &self.name(&id), "", &chips);
                 return picked.and_then(|verb| self.carry(verb, id));
             }
             Some(Open::Forget(id)) => {
                 let id = id.clone();
-                // At the other end from the chip that asked, so that a second click in place forgets nothing.
-                let cancel = hub::chip_width(&small, "Cancel", None);
-                let forget = hub::chip_width(&small, "Forget", Some('x'));
-                let x = right - cancel - 8.0 * u - forget;
-                say(&format!("Forget {}?", self.name(&id)), oled::INK, x - left - 12.0 * u);
-                let (yes, _) = hub::chip(ui, &small, pos2(x, y), "confirm", "Forget", Some('x'), false);
-                let (no, _) = hub::chip(ui, &small, pos2(right - cancel, y), "cancel", "Cancel", None, false);
-                if no {
-                    self.open = None;
-                }
-                return yes.then(|| self.forget(id)).flatten();
+                let says = format!("Forget {}?", self.name(&id));
+                return match card::confirm(ui, pen, rect, &says, ("Forget", Some('x')), ("Cancel", None)) {
+                    Some(true) => self.forget(id),
+                    Some(false) => {
+                        self.open = None;
+                        None
+                    }
+                    None => None,
+                };
             }
             None => {}
         }
 
-        // The chips, from the right.
-        // The chip says whether the adapter is on, filled while it is; a click or its key turns it over.
-        let power = match self.adapter {
-            Adapter::On => Some(("On", true)),
-            Adapter::Off | Adapter::Blocked { hard: false } => Some(("Off", false)),
-            _ => None,
-        };
+        // The chips at the end. The power's says whether the adapter is on, filled while it is; a click or its key turns
+        // it over.
         let pairing = self.busy.as_ref().and_then(|b| b.pairing.clone());
-        let mut x = right;
-        let (mut act_power, mut act_scan, mut act_cancel) = (false, false, false);
+        let mut chips = Vec::new();
         if pairing.is_some() {
-            x -= hub::chip_width(&small, "Cancel", None);
-            act_cancel = hub::chip(ui, &small, pos2(x, y), "cancel", "Cancel", None, false).0;
-            x -= 8.0 * u;
+            chips.push(Chip::new(Head::Cancel, "Cancel"));
         } else {
-            if let Some((name, on)) = power {
-                x -= hub::chip_width(&small, name, None);
-                let key = keyed.then_some(POWER);
-                act_power = hub::chip(ui, &small, pos2(x, y), "power", name, key, on).0;
-                x -= 8.0 * u;
-            }
             if self.adapter == Adapter::On {
-                x -= hub::chip_width(&small, "Scan", None);
-                let key = keyed.then_some(SCAN);
-                act_scan = hub::chip(ui, &small, pos2(x, y), "scan", "Scan", key, self.scanning).0;
-                x -= 8.0 * u;
+                chips.push(Chip::new(Head::Scan, "Scan").key(keyed.then_some(SCAN)).on(self.scanning));
+            }
+            let power = match self.adapter {
+                Adapter::On => Some(("On", true)),
+                Adapter::Off | Adapter::Blocked { hard: false } => Some(("Off", false)),
+                _ => None,
+            };
+            if let Some((name, on)) = power {
+                chips.push(Chip::new(Head::Power, name).key(keyed.then_some(POWER)).on(on));
             }
         }
-        let room = x - left - 4.0 * u;
-        if let Some(error) = &self.error {
-            say(error, ui.visuals().error_fg_color, room);
-        } else if let Some(busy) = &self.busy {
-            say(&busy.says, oled::INK, room);
-        } else {
-            let (says, color) = match self.adapter {
-                _ if self.listing => ("Listing…", oled::DIM),
-                Adapter::Off => ("Bluetooth is off", oled::INK),
-                Adapter::Blocked { hard: false } => ("Blocked (rfkill)", oled::INK),
-                Adapter::Blocked { hard: true } => ("Blocked by a hardware switch", oled::INK),
-                _ if self.scanning => ("Scanning…", oled::DIM),
-                _ => ("Device", oled::DIM),
-            };
-            say(says, color, room);
+        let say = match (&self.error, &self.busy) {
+            (Some(error), _) => Say::Error(error),
+            (None, Some(busy)) => Say::Plain(&busy.says),
+            _ if self.listing => Say::Quiet("Listing…"),
+            _ => match self.adapter {
+                Adapter::Off => Say::Plain("Bluetooth is off"),
+                Adapter::Blocked { hard: false } => Say::Plain("Blocked (rfkill)"),
+                Adapter::Blocked { hard: true } => Say::Plain("Blocked by a hardware switch"),
+                _ if self.scanning => Say::Quiet("Scanning…"),
+                _ => Say::Quiet("Device"),
+            },
+        };
+        say.show(ui, pen, rect, card::width(pen, rect) - card::chips_width(pen, &chips) - 12.0 * pen.unit);
+        match card::chips_end(ui, pen, rect, &chips)? {
+            Head::Cancel => pairing.map(Act::CancelPairing),
+            Head::Power => self.power(),
+            Head::Scan => self.scan(),
         }
-        if act_cancel {
-            return pairing.map(Act::CancelPairing);
-        }
-        if act_power {
-            return self.power();
-        }
-        act_scan.then(|| self.scan()).flatten()
     }
 
     /// The PIN or number being typed, in the search's place.
@@ -795,24 +707,18 @@ impl Devices {
             line(64.0, code, 34.0, Weight::SemiBold, oled::INK);
         }
         line(if code.is_some() { 100.0 } else { 52.0 }, &note, 12.5, Weight::Regular, oled::DIM);
-        let chips: &[(&str, Option<char>)] = match question.asked {
-            Asked::Confirm(_) | Asked::Allow | Asked::Service(_) => &[("Yes", Some(YES)), ("No", Some(NO))],
-            _ => &[("Cancel", None)],
-        };
-        let total: f32 = chips.iter().map(|c| hub::chip_width(pen, c.0, None) + 8.0 * u).sum::<f32>() - 8.0 * u;
-        let (mut left, y) = (x - total / 2.0, room.top() + if code.is_some() { 132.0 } else { 88.0 } * u);
-        let mut picked = None;
-        for &(chip, key) in chips {
-            let (clicked, width) = hub::chip(ui, pen, pos2(left, y), chip, chip, key, false);
-            left += width + 8.0 * u;
-            if clicked {
-                picked = Some(chip);
+        let chips = match question.asked {
+            Asked::Confirm(_) | Asked::Allow | Asked::Service(_) => {
+                vec![Chip::new(true, "Yes").key(YES), Chip::new(false, "No").key(NO)]
             }
-        }
-        match (picked?, &question.asked) {
-            ("Yes", _) => self.answer(Reply::Yes),
-            (_, Asked::Show { .. }) => Some(self.call_off(question.device.clone())),
-            _ => self.answer(Reply::No),
+            _ => vec![Chip::new(false, "Cancel")],
+        };
+        let left = x - card::chips_width(pen, &chips) / 2.0;
+        let y = room.top() + if code.is_some() { 132.0 } else { 88.0 } * u;
+        match (card::chips(ui, pen, pos2(left, y), &chips)?, &question.asked) {
+            (true, _) => self.answer(Reply::Yes),
+            (false, Asked::Show { .. }) => Some(self.call_off(question.device.clone())),
+            (false, _) => self.answer(Reply::No),
         }
     }
 }
@@ -827,11 +733,7 @@ fn spaced(code: &str) -> String {
 
 /// One device: what it is, its name, whether it is connected, saved or new, and its battery or how well a scan hears it.
 fn row(ui: &mut Ui, unit: f32, lit: bool, d: &Device) -> egui::Response {
-    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW * unit), Sense::click());
-    let pen = Pen::new(ui, unit);
-    if lit {
-        pen.plate(row, 8.0, oled::RAISE);
-    }
+    let (row, response, pen) = card::row(ui, unit, ROW, lit);
     let y = row.center().y;
     let right = |inset: f32| pos2(row.right() - inset * unit, y);
     pen.glyph(d.kind.glyph(), pos2(row.left() + 22.0 * unit, y), 16.0, if d.connected { oled::INK } else { oled::DIM });
@@ -846,8 +748,7 @@ fn row(ui: &mut Ui, unit: f32, lit: bool, d: &Device) -> egui::Response {
     let color = if d.connected { oled::INK } else { oled::DIM };
     pen.text(right(112.0), At::Right, state, 12.0, Weight::Regular, color, row.width());
     if let Some(battery) = d.battery {
-        let low = battery <= LOW;
-        let color = if low { ui.visuals().error_fg_color } else { oled::SOFT };
+        let color = card::battery_color(battery <= system::LOW, oled::SOFT);
         pen.glyph(Glyph::Battery(battery), right(70.0), 17.0, color);
         pen.text(right(12.0), At::Right, &format!("{battery}%"), 14.0, Weight::Regular, color, row.width());
     } else if let Some(rssi) = d.rssi.filter(|_| !d.connected) {
@@ -858,7 +759,7 @@ fn row(ui: &mut Ui, unit: f32, lit: bool, d: &Device) -> egui::Response {
         // -90 dBm is barely heard, -40 is next to the adapter.
         pen.bar(bar, (f32::from(rssi) + 90.0) / 50.0);
     }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    response
 }
 
 #[cfg(test)]

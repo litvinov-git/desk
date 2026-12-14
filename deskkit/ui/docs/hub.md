@@ -13,7 +13,7 @@ search box. The colours are `theme::oled`, the font the desktop's.
   `processes` (the hub's default; its config turns it on) there is no third column and the apps stay where they are; where only the apps and the
   processes fitted, the apps take the middle.
 - `Pen`: what the cards are drawn with: text at a weight, plates and borders with round corners, a card and its title,
-  bars, glyphs, key pills. Sizes are the draft's, grown by its `unit`.
+  bars, glyphs. Sizes are the draft's, grown by its `unit`.
 - `foot(keymap, Doing) -> Vec<Hint>`: the hints at a list's foot: find, sort and help while browsing, none while its
   search is typed, another column has the keys or an order is being picked. `Doing::of(prompt, focused, help)` says which.
   A key is hinted in one place, and only while pressing it does something: the foot is the place for find, sort and
@@ -22,22 +22,15 @@ search box. The colours are `theme::oled`, the font the desktop's.
 - `hints(ui, pen, card, hints)`: the bar of key pills at a card's foot, in as many lines as they take; with none, no
   line. A click on a pill does what its key does: `clicked(ctx)` gives the app that press once, to handle with the
   frame's keys.
-- `chip(...)`: a choice with a name, filled while in use; its key is underlined in it when the caller gives one, which is
-  only while that key would do something (not on the order in use, unless that undoes its inversion).
+- The pills of the hints and of a choice are `card::chip` (`card.md`).
 - `search_frame(pen, card, typed)`: the box around a search; the field in it is `Prompt::search_box`.
 - `search_hint(count, one, many)`: what an empty search box says, "Search 45 applications…". How many there are is told
   there and nowhere else; a state that matters more goes there too (a network card with Wi-Fi off).
 - `apps_card(...)`: the apps' card around its list: the search, in whose place the sort chips are while an order is being
   picked (a click sorts), and the hints. Returns the list's room and the chip clicked.
 - `list_ui(ui, room, salt)`: a list's `Ui`, with an id of its own so that two lists do not share a scroll position.
-- `card(...)`: a card in the apps' place for a list with no orders (actions, networks, outputs): search, an optional
-  head line (`head_line`), the foot without "Sort" and with the list's own hints. `unsorted_event` is its keys: `routing::list_event` without the sort.
-- `action_row(ui, unit, lit, name, about, glyph)`: one of the hub's actions as an app's row, a line drawing for its icon.
-- `app_row(ui, unit, lit, name, about, icon)`: the icon (`ICON`, 36 units) or the name's first letter, the name and what
-  it is. The highlighted row has a plate. The whole row is clicked.
-- `command_row(ui, unit, lit, command)`: a typed command as a row among the apps.
-- `keys(ui, rect, scale, keymap, sorts, processes)`: the keybinds list in the machine's place, those between the columns
-  and on a process included where there is a processes' column.
+- `card(...)`: the frame `card::Card` puts up for a list with no orders: search, an optional head line (`head_line`),
+  the foot without "Sort". `unsorted_event` is its keys: `routing::list_event` without the sort.
 
 `unit` is the scale with the UI zoom: the cards stay, what is listed follows Ctrl +/-. The hub binary (`hub/`) uses all of
 it; the gallery's `hub`, `hub processes`, `hub command`, `hub wallpaper`, `hub keys` and `hub tasks …`, `hub actions …`, `hub networks …`, `hub outputs …` specimens are the same on fake data.

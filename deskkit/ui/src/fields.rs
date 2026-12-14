@@ -359,8 +359,7 @@ fn draw(ui: &mut Ui, unit: f32, lit: bool, row: &Row, editing: Option<&Editing>)
     let right = rect.right() - 12.0 * unit;
     if heading {
         let low = rect.bottom() - 10.0 * unit;
-        let name = row.name.to_uppercase();
-        let width = pen.text(pos2(left, low), At::Left, &name, 11.0, Weight::SemiBold, oled::DIM, right - left);
+        let width = pen.caps(pos2(left, low), &row.name, right - left);
         let from = left + width + 10.0 * unit;
         if from < right {
             pen.line(pos2(from, low), pos2(right, low));

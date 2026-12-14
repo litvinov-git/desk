@@ -1,0 +1,136 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>One thing, several looks: core load and secret fields</title>
+<!-- The same information drawn differently, side by side. Option 1 of each switch is as built (sizes from monitor.rs,
+     mini.rs, lock.rs, password.rs and renders of their specimens); the others give every place one of the looks.
+     Keys: switcher.js. Fake data. -->
+<style>
+  @font-face { font-family:Inter; src:url(../fonts/InterVariable.ttf); font-weight:100 900; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { background:#000; overflow:auto; }
+  body { font:13px Inter,sans-serif; color:#d6d5da; font-variant-numeric:tabular-nums; padding:28px 48px; }
+  h1 { font-size:15px; font-weight:600; margin-bottom:14px; }
+  .row { display:flex; gap:80px; align-items:flex-start; margin-bottom:26px; }
+  .where { font-size:11px; font-weight:600; color:#949297; text-transform:uppercase; margin-bottom:10px; }
+  .rule { height:1px; background:#312f33; margin:0 0 22px; }
+  svg { display:block; }
+  .note { color:#949297; font-size:12px; margin-top:8px; }
+</style>
+
+<h1>Load per core</h1>
+<div class="row">
+  <div><div class="where">Hub, machine column</div><svg id="big" width="499" height="246"></svg></div>
+  <div><div class="where">Mini hub, over the processes</div><svg id="mini" width="718" height="162"></svg></div>
+</div>
+<div class="rule"></div>
+
+<h1>A secret being typed</h1>
+<div class="row">
+  <div><div class="where">Lock</div><svg id="lock" width="524" height="100"></svg></div>
+  <div><div class="where">Grant prompt</div><svg id="grant" width="524" height="100"></svg></div>
+</div>
+<div class="row">
+  <div><div class="where">Wi-Fi password, in the hub</div><svg id="wifi" width="524" height="72"></svg></div>
+  <div><div class="where">Bluetooth PIN, in the hub</div><svg id="pin" width="524" height="72"></svg></div>
+</div>
+
+<script src="switcher.js"></script>
+<script>
+const C = { ground:'#000', ink:'#d6d5da', dim:'#949297', accent:'#817f84', edge:'#3f3e42', line:'#312f33', raise:'#1d1b1f' };
+const CORES = [34, 8, 61, 5, 12, 22, 3, 100];
+const text = (x, y, s, size = 13, fill = C.ink, weight = 400, anchor = 'start') =>
+  `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}" dominant-baseline="central">${s}</text>`;
+const rect = (x, y, w, h, r, fill, stroke = 'none') =>
+  `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}"/>`;
+
+// monitor::cradle: eight slabs' worth of tray, however many processors.
+function slabs(ox, oy, scale) {
+  const cos = Math.cos(Math.PI / 6);
+  const at = (x, y, z) => `${ox + (93 + (x - y) * cos) * scale},${oy + (30 + (x + y) / 2 - z) * scale}`;
+  const face = (p, fill, edge) => `<polygon points="${p.join(' ')}" fill="${fill}" stroke="${edge}" stroke-width="${scale}" stroke-linejoin="round"/>`;
+  const prism = ([x, y, z], [w, d, h], [top, front, side, edge]) => { const t = z + h; return (
+    face([at(x, y+d, z), at(x+w, y+d, z), at(x+w, y+d, t), at(x, y+d, t)], front, edge) +
+    face([at(x+w, y, z), at(x+w, y+d, z), at(x+w, y+d, t), at(x+w, y, t)], side, edge) +
+    face([at(x, y, t), at(x+w, y, t), at(x+w, y+d, t), at(x, y+d, t)], top, edge)); };
+  const empty = [C.ground, C.ground, C.ground, C.edge], full = [C.ink, C.accent, '#57555a', C.ground];
+  let s = prism([-10, -8, -12], [282, 106, 8], empty);
+  CORES.forEach((load, i) => {
+    const x = i * 34, filled = Math.max(load / 100, .03);
+    s += prism([x, 0, 0], [26, 90, 22], empty) + prism([x, 90 * (1 - filled), 0], [26, 90 * filled, 22], full);
+  });
+  return s;
+}
+
+// mini::cores' bars, in any room.
+function bars(left, top, width, height) {
+  const gap = 4, w = Math.min((width - gap * (CORES.length - 1)) / CORES.length, 80);
+  return CORES.map((load, i) => {
+    const x = left + i * (w + gap), lit = height * load / 100;
+    return rect(x, top, w, height, 3, C.raise) + rect(x, top + height - lit, w, lit, Math.min(3, lit / 2), C.ink)
+      + text(x + w / 2, top + height + 15, load, 11, C.dim, 400, 'middle');
+  }).join('');
+}
+
+function cores(style) {
+  const head = text(0, 8, 'SYSTEM', 12, C.dim, 600) + text(499, 8, '54 °C · 3.2 GHz · up 3 d 4 h', 12, C.dim, 400, 'end');
+  const figures = text(499, 112, '12%', 22, C.ink, 600, 'end') + text(499, 155, '5.0 GB', 22, C.ink, 600, 'end')
+    + rect(392, 107, 11, 11, 2, 'none', C.dim) + rect(390, 151, 15, 9, 1, 'none', C.dim);
+  big.innerHTML = head + figures + (style == 'bars' ? bars(0, 40, 340, 150) : slabs(0, 14, 1));
+
+  const room = [210, 46, 490];
+  let s = rect(.5, .5, 717, 190, 14, 'none', C.line)
+    + text(19, 62, '14:32', 46, C.ink, 600) + text(20, 100, 'Mon, 14 December', 13, C.dim)
+    + text(210, 30, 'CPU 12%', 11, C.dim, 600) + text(697, 30, '3.2 GHz · 54 °C · load 0.42 · up 3 d 4 h', 12, C.dim, 400, 'end');
+  // The slabs at the size that the header's height leaves them.
+  s += style == 'slabs' ? slabs(330, 34, .47) : bars(room[0], room[1], room[2] - 2, style ? 66 : 66);
+  mini.innerHTML = s + rect(16, 144, 686, 1, 0, C.line);
+}
+
+const padlock = (x, y) => `<g fill="none" stroke="${C.dim}" stroke-width="1.4"><rect x="${x-6}" y="${y-2}" width="12" height="9" rx="2"/><path d="M${x-3.5} ${y-2}v-2.5a3.5 3.5 0 0 1 7 0v2.5"/></g>`;
+const dots = (x, y, n, step, r, fill) => Array.from({ length:n }, (_, i) => `<circle cx="${x + i * step}" cy="${y}" r="${r}" fill="${fill}"/>`).join('');
+
+// lock.rs password_field
+function locked(x, w, h, typed, plain) {
+  const y = h / 2;
+  let s = rect(x + .5, .5, w - 1, h - 1, 10, C.raise, C.accent) + padlock(x + 25, y);
+  s += plain ? text(x + 46, y, plain, 15) : dots(x + 50.5, y, typed, 18, 4.5, C.ink);
+  const caret = plain ? x + 46 + plain.length * 9.5 + 3 : x + 46 + typed * 18 + 3;
+  return s + rect(caret, y - 10, 1.5, 20, 0, C.ink);
+}
+// password.rs draw
+function centred(x, w, h, typed, plain) {
+  const y = h / 2;
+  const s = rect(x + .5, .5, w - 1, h - 1, 10, C.raise, C.edge);
+  return s + (plain ? text(x + w / 2, y, plain, 18, C.ink, 400, 'middle')
+    : dots(x + w / 2 - (typed - 1) * 10, y, typed, 20, 5, C.ink));
+}
+
+// What is under the field: the lock's pills, or the grant prompt's line.
+const pills = (x, w, top) => rect(x + .5, top + .5, 127, 31, 16, C.raise, C.line)
+  + `<g fill="none" stroke="${C.ink}" stroke-width="1.3"><rect x="${x+14}" y="${top+11}" width="16" height="10" rx="2"/><path d="M${x+18} ${top+18}h8"/></g>`
+  + text(x + 39, top + 16, 'English (US)')
+  + rect(x + w - 70, top + .5, 69, 31, 16, C.ink) + text(x + w - 35, top + 16, 'Caps Lock', 13, C.ground, 600, 'middle').replace('font-size="13"', 'font-size="11"');
+const words = (x, w, top) => text(x, top + 8, 'English (US)', 14, C.dim) + text(x + w, top + 8, 'Caps Lock', 14, C.ink, 400, 'end');
+
+function fields(style) {
+  const draw = style == 'locked' ? locked : style == 'centred' ? centred : null;
+  lock.innerHTML = (draw || locked)(0, 524, 52, 9) + (style == 'centred' ? words : pills)(0, 524, 64);
+  grant.innerHTML = (draw || centred)(62, 400, 56, 6) + (style == 'locked' ? pills : words)(62, 400, 68);
+  // In the hub the field takes the search's place: 499 by 41.
+  wifi.innerHTML = (draw || centred)(0, 499, 41, 8) + text(10, 60, 'Password for eduroam', 12);
+  const box = rect(.5, .5, 498, 40, 8, C.raise, C.accent) + text(13, 20.5, '0000') + rect(44, 13, 1, 16, 0, C.ink);
+  pin.innerHTML = (draw ? draw(0, 499, 41, 0, '0000') : box) + text(10, 60, 'Type the PIN of Keychron K2', 12);
+}
+
+const paint = () => {
+  const on = document.body.classList;
+  cores(on.contains('slabs') ? 'slabs' : on.contains('bars') ? 'bars' : '');
+  fields(on.contains('locked') ? 'locked' : on.contains('centred') ? 'centred' : '');
+};
+switcher({ groups: [
+  { key: 'c', name: 'Cores', options: [['', 'As built'], ['slabs', 'Slabs both'], ['bars', 'Bars both']] },
+  { key: 'f', name: 'Field', options: [['', 'As built'], ['locked', 'Lock’s everywhere'], ['centred', 'Grant’s everywhere']] },
+] });
+new MutationObserver(paint).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+paint();
+</script>

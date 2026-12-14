@@ -7,15 +7,14 @@ use egui::{Color32, Pos2, Rect, Ui, Vec2, pos2, vec2};
 use fastframe_fonts::Weight;
 
 use crate::{
-    glyph::Glyph,
+    card::{self, Level},
     hub,
     keys::Keymap,
-    monitor,
     outputs::Change,
     pen::{At, Pen},
-    system::{self, Reading},
+    system::Reading,
+    text,
     theme::oled,
-    widgets,
 };
 
 /// The card, at a scale of one.
@@ -67,9 +66,7 @@ pub fn frame(ui: &mut Ui, areas: &Areas) {
 
 /// The thin line under the header.
 fn split(pen: &Pen, areas: &Areas) {
-    let y = areas.head.bottom() - 0.5;
-    let inset = 17.0 * areas.scale;
-    pen.line(pos2(areas.card.left() + inset, y), pos2(areas.card.right() - inset, y));
+    pen.rule(areas.card, areas.head.bottom() - 0.5);
 }
 
 /// The network in use: its name, empty without one, and what kind it is ("Wi-Fi · -52 dBm", "Wired").
@@ -94,6 +91,8 @@ struct Stat {
     value: String,
     under: String,
     share: Option<f32>,
+    /// To be looked at: a low battery.
+    low: bool,
 }
 
 /// The battery (where there is one), the processors, the memory and the connection.
@@ -101,26 +100,23 @@ fn stats(brief: &Brief<'_>) -> Vec<Stat> {
     let r = brief.reading;
     let mut stats = Vec::new();
     if let Some(battery) = r.battery {
-        let under = match r.seconds_left {
-            Some(secs) => format!("{} left", monitor::duration(secs)),
-            None if battery.plugged => "Plugged in".into(),
-            None => "On battery".into(),
-        };
+        let under = battery.state(r.seconds_left).map_or_else(|| "On battery".into(), |s| text::capitalized(&s));
         let share = Some(f32::from(battery.percent) / 100.0);
-        stats.push(Stat { name: "BATTERY", value: format!("{}%", battery.percent), under, share });
+        let value = format!("{}%", battery.percent);
+        stats.push(Stat { name: "BATTERY", value, under, share, low: battery.low() });
     }
     let under = match r.temperature {
         Some(degrees) => format!("{degrees:.0} °C"),
         None if r.cores.is_empty() => String::new(),
         None => format!("{} threads", r.cores.len()),
     };
-    stats.push(Stat { name: "CPU", value: format!("{:.0}%", r.cpu * 100.0), under, share: Some(r.cpu) });
+    stats.push(Stat { name: "CPU", value: format!("{:.0}%", r.cpu * 100.0), under, share: Some(r.cpu), low: false });
     let share = (r.ram_total > 0).then(|| r.ram_used as f32 / r.ram_total as f32);
-    let under = format!("of {}", system::human(r.ram_total));
-    stats.push(Stat { name: "MEMORY", value: system::human(r.ram_used), under, share });
+    let under = format!("of {}", text::size(r.ram_total * 1024));
+    stats.push(Stat { name: "MEMORY", value: text::size(r.ram_used * 1024), under, share, low: false });
     let Connection { name, detail } = brief.connection;
     let value = if name.is_empty() { "Offline".into() } else { name.clone() };
-    stats.push(Stat { name: "NETWORK", value, under: detail.clone(), share: None });
+    stats.push(Stat { name: "NETWORK", value, under: detail.clone(), share: None, low: false });
     stats
 }
 
@@ -137,10 +133,11 @@ pub fn brief(ui: &mut Ui, areas: &Areas, brief: Brief<'_>) {
         let x = BESIDE + i as f32 * 125.0;
         // The last one, a name, has all the room that is left.
         let width = if i == last { 739.0 - x } else { 104.0 };
-        figure(&pen, at(x, 0.0), width * u, stat.name, &stat.value, [44.0, 68.0]);
+        let color = card::battery_color(stat.low, oled::INK);
+        figure(&pen, at(x, 0.0), width * u, stat.name, (&stat.value, color), [44.0, 68.0]);
         pen.text(at(x, 95.0), At::Left, &stat.under, 12.5, Weight::Regular, oled::DIM, width * u);
         if let Some(share) = stat.share {
-            pen.bar(Rect::from_min_size(at(x, 112.0), vec2(width, 4.0) * u), share);
+            pen.bar_in(Rect::from_min_size(at(x, 112.0), vec2(width, 4.0) * u), share, color);
         }
     }
 }
@@ -154,11 +151,9 @@ fn clock(pen: &Pen, areas: &Areas, time: &str, date: &str) {
 }
 
 /// A name in small capitals and its figure under it, their middles at `lines` below `left`.
-fn figure(pen: &Pen, left: Pos2, room: f32, name: &str, value: &str, lines: [f32; 2]) {
+fn figure(pen: &Pen, left: Pos2, room: f32, name: &str, (value, color): (&str, Color32), lines: [f32; 2]) {
     let y = |line: f32| pos2(left.x, left.y + line * pen.unit);
-    let name = name.to_uppercase();
-    pen.text(y(lines[0]), At::Left, &name, 11.0, Weight::SemiBold, oled::DIM, room);
-    let color: Color32 = oled::INK;
+    pen.caps(y(lines[0]), name, room);
     pen.text(y(lines[1]), At::Left, value, 19.0, Weight::SemiBold, color, room);
 }
 
@@ -184,7 +179,7 @@ pub fn info(ui: &mut Ui, areas: &Areas, time: &str, date: &str, pairs: &[(String
         let (row, column) = (i / across, i % across);
         let left = areas.head.min + vec2(BESIDE + column as f32 * width, row as f32 * 58.0) * u;
         let lines = if two { [32.0, 55.0] } else { [44.0, 68.0] };
-        figure(&pen, left, (width - 16.0) * u, name, value, lines);
+        figure(&pen, left, (width - 16.0) * u, name, (value, oled::INK), lines);
     }
 }
 
@@ -203,14 +198,14 @@ pub fn cores(ui: &mut Ui, areas: &Areas, time: &str, date: &str, reading: &Readi
     pen.text(at(BESIDE, 30.0), At::Left, &name, 11.0, Weight::SemiBold, oled::DIM, 160.0 * u);
     let mut said = Vec::new();
     if let Some(mhz) = reading.frequency {
-        said.push(format!("{:.1} GHz", mhz as f32 / 1000.0));
+        said.push(text::ghz(mhz));
     }
     if let Some(degrees) = reading.temperature {
         said.push(format!("{degrees:.0} °C"));
     }
     said.push(format!("load {:.2}", reading.load));
     if reading.uptime > 0 {
-        said.push(format!("up {}", monitor::duration(reading.uptime)));
+        said.push(format!("up {}", text::duration(reading.uptime)));
     }
     pen.text(at(right, 30.0), At::Right, &said.join(" · "), 12.0, Weight::Regular, oled::DIM, 420.0 * u);
     let count = reading.cores.len();
@@ -265,30 +260,20 @@ pub fn sound(
     let right = SIZE.x - 21.0;
     let left = BESIDE + 40.0;
     let mut asked = None;
-    let devices = [
-        (false, output, 49.0, [Glyph::Volume, Glyph::Muted], "No output"),
-        (true, input, 86.0, [Glyph::Mic, Glyph::MicOff], "No input"),
-    ];
-    for (is_input, device, top, [glyph, silent], none) in devices {
-        let centre = at(BESIDE + 14.0, top + 9.5);
+    for (is_input, device, top, none) in [(false, output, 49.0, "No output"), (true, input, 86.0, "No input")] {
+        let button = at(BESIDE + 14.0, top + 9.5);
         let id = ui.scope_id().with(("sound", is_input));
         let Some(Sound { name, level, muted }) = device else {
-            pen.round(centre, 14.0, silent, false);
+            pen.round(button, 14.0, card::sound_glyph(is_input, true), false);
             pen.text(at(left, top + 9.5), At::Left, none, 14.0, Weight::Regular, oled::DIM, (right - left) * u);
             continue;
         };
-        if pen.toggle(ui, id.with("mute"), centre, 14.0, if *muted { silent } else { glyph }, !muted) {
-            asked = Some((is_input, Change::Mute));
-        }
         pen.text(at(left, top), At::Left, name, 14.0, Weight::Medium, oled::INK, (right - left) * u);
-        let Some(level) = *level else { continue };
+        let control = Level { glyph: card::sound_glyph(is_input, *muted), level: *level, muted: *muted, mutes: true };
         let track = Rect::from_min_max(at(left, top + 16.0), at(right - 56.0, top + 22.0));
-        if let Some(level) = pen.slider(ui, id, track, level, !muted, 7.0) {
-            asked = Some((is_input, Change::Level(level)));
+        if let Some(change) = control.show(ui, &pen, id, button, Some(track), at(right, top + 19.0)) {
+            asked = Some((is_input, change));
         }
-        let figure = if *muted { "Muted".to_string() } else { format!("{:.0}%", level * 100.0) };
-        let color = if *muted { oled::DIM } else { oled::INK };
-        pen.text(at(right, top + 19.0), At::Right, &figure, 12.5, Weight::Regular, color, 48.0 * u);
     }
     asked
 }
@@ -303,9 +288,7 @@ pub fn keys(ui: &mut Ui, areas: &Areas, keys: &Keymap, sorts: &[(char, &str)], p
     for (i, column) in pairs.chunks(pairs.len().div_ceil(2).max(1)).enumerate() {
         let left = areas.card.left() + 21.0 * u + i as f32 * (width + 24.0 * u);
         let room = Rect::from_min_max(pos2(left, top), pos2(left + width, areas.card.bottom() - 17.0 * u));
-        let mut inner = hub::list_ui(ui, room, if i == 0 { "keys" } else { "more keys" });
-        inner.style_mut().text_styles.values_mut().for_each(|f| f.size = 13.0 * u);
-        widgets::list(&mut inner, column, 13.0 * u, true);
+        hub::key_column(ui, room, if i == 0 { "keys" } else { "more keys" }, column, 13.0 * u);
     }
 }
 
@@ -339,6 +322,6 @@ mod tests {
         assert_eq!((got[0].2.as_str(), got[2].1.as_str()), ("4 threads", "Offline"));
         reading.battery = Some(Battery { percent: 82, plugged: false });
         reading.seconds_left = Some(3700);
-        assert_eq!(brief(&reading)[0].2, format!("{} left", monitor::duration(3700)));
+        assert_eq!(brief(&reading)[0].2, format!("{} left", text::duration(3700)));
     }
 }

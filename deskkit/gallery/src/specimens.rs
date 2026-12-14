@@ -264,6 +264,7 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "hub networks password", show: hub_networks_password, keys: None },
     Specimen { name: "hub networks rejected", show: hub_networks_rejected, keys: None },
     Specimen { name: "hub networks actions", show: hub_networks_actions, keys: None },
+    Specimen { name: "hub networks forget", show: hub_networks_forget, keys: None },
     Specimen { name: "hub networks busy", show: hub_networks_busy, keys: None },
     Specimen { name: "hub networks failed", show: hub_networks_failed, keys: None },
     Specimen { name: "hub networks empty", show: hub_networks_empty, keys: None },

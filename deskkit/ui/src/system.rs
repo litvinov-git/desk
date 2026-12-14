@@ -8,11 +8,39 @@ use std::{
     time::Instant,
 };
 
+use crate::{glyph::Glyph, text};
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Battery {
     pub percent: u8,
     /// On the charger, whether or not it still takes charge.
     pub plugged: bool,
+}
+
+/// At or under this percentage a battery is low, the machine's or a device's.
+pub const LOW: u8 = 15;
+
+impl Battery {
+    /// Low and not on the charger.
+    pub fn low(self) -> bool {
+        !self.plugged && self.percent <= LOW
+    }
+
+    /// What goes with the figure: the time `left`, or that it is on the charger.
+    pub fn state(self, left: Option<u64>) -> Option<String> {
+        match left {
+            Some(secs) => Some(format!("{} left", text::duration(secs))),
+            None => self.plugged.then(|| "plugged in".into()),
+        }
+    }
+
+    /// "82%", "82% · 1 h 5 m left" or "82% · plugged in".
+    pub fn says(self, left: Option<u64>) -> String {
+        match self.state(left) {
+            Some(state) => format!("{}% · {state}", self.percent),
+            None => format!("{}%", self.percent),
+        }
+    }
 }
 
 /// `None` on a machine without a battery.
@@ -79,12 +107,16 @@ pub struct Device {
     pub kind: DeviceKind,
 }
 
-/// What a device is, for its glyph.
+/// What a Bluetooth device is, for its glyph.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DeviceKind {
     Headphones,
+    Speaker,
     Mouse,
     Keyboard,
+    Gamepad,
+    Phone,
+    Computer,
     #[default]
     Other,
 }
@@ -93,11 +125,33 @@ impl DeviceKind {
     /// From the icon name BlueZ gives a device.
     pub fn from_icon(name: &str) -> Self {
         match name {
-            n if n.starts_with("audio-") => Self::Headphones,
+            "audio-headset" | "audio-headphones" => Self::Headphones,
+            n if n.starts_with("audio-") => Self::Speaker,
             "input-mouse" | "input-tablet" => Self::Mouse,
             "input-keyboard" => Self::Keyboard,
+            "input-gaming" => Self::Gamepad,
+            "phone" => Self::Phone,
+            "computer" => Self::Computer,
             _ => Self::Other,
         }
+    }
+
+    pub(crate) fn glyph(self) -> Glyph {
+        match self {
+            Self::Headphones => Glyph::Headphones,
+            Self::Speaker => Glyph::Volume,
+            Self::Mouse => Glyph::Mouse,
+            Self::Keyboard => Glyph::Keyboard,
+            Self::Gamepad => Glyph::Gamepad,
+            Self::Phone => Glyph::Phone,
+            Self::Computer => Glyph::Screen,
+            Self::Other => Glyph::Bluetooth,
+        }
+    }
+
+    /// Plays or records sound.
+    pub fn is_sound(self) -> bool {
+        matches!(self, Self::Headphones | Self::Speaker)
     }
 }
 
@@ -571,18 +625,6 @@ pub fn parse_meminfo(text: &str) -> Option<(u64, u64)> {
     Some((field(text, "MemTotal")?, field(text, "MemAvailable")?))
 }
 
-/// A size in kibibytes as "5.1 GB", "640 MB" or "38 KB".
-pub fn human(kib: u64) -> String {
-    let gb = kib as f64 / (1024.0 * 1024.0);
-    if gb >= 1.0 {
-        format!("{gb:.1} GB")
-    } else if kib >= 1024 {
-        format!("{} MB", kib / 1024)
-    } else {
-        format!("{kib} KB")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -637,13 +679,6 @@ mod tests {
             history.push(&Reading { net_down: i, ..Default::default() });
         }
         assert_eq!((history.down.len(), history.down.front()), (HISTORY, Some(&5)));
-    }
-
-    #[test]
-    fn sizes_read_naturally() {
-        assert_eq!(human(38), "38 KB");
-        assert_eq!(human(5 * 1024 * 1024), "5.0 GB");
-        assert_eq!(human(640 * 1024), "640 MB");
     }
 
     #[test]

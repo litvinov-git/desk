@@ -7,17 +7,19 @@
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
+    card::{self, Card, Chip, Say},
     hub::Place,
-    hub::{self, At, Doing, Pen},
-    input, items,
+    hub::{self, At, Pen},
+    input,
     keys::Keymap,
     prompt::Prompt,
     routing::Over,
     routing::{self, Listed},
-    theme::{self, oled},
+    text,
+    theme::oled,
 };
 use egui::{
-    Align2, Color32, ColorImage, Event as Input, Key, Rect, Sense, TextureHandle, TextureOptions, Ui, pos2,
+    Align2, Color32, ColorImage, Event as Input, Key, Rect, TextureHandle, TextureOptions, Ui, pos2,
     text::{LayoutJob, TextWrapping},
     vec2,
 };
@@ -127,23 +129,17 @@ impl Clip {
             Body::Text { text, lines } => match (*lines > 1, text.len() >= 1024) {
                 _ if whole => {
                     let s = if *lines == 1 { "line" } else { "lines" };
-                    format!("{lines} {s}, {}", size_of(text.len()))
+                    format!("{lines} {s}, {}", text::size(text.len() as u64))
                 }
                 (true, _) => format!("{lines} lines"),
-                (false, true) => size_of(text.len()),
+                (false, true) => text::size(text.len() as u64),
                 (false, false) => String::new(),
             },
-            Body::Image { size, bytes, .. } if whole => format!("{}×{}, {}", size[0], size[1], size_of(*bytes)),
+            Body::Image { size, bytes, .. } if whole => {
+                format!("{}×{}, {}", size[0], size[1], text::size(*bytes as u64))
+            }
             Body::Image { size, .. } => format!("{}×{}", size[0], size[1]),
         }
-    }
-}
-
-fn size_of(bytes: usize) -> String {
-    match bytes {
-        0..1024 => format!("{bytes} B"),
-        1024..1_048_576 => format!("{:.1} kB", bytes as f32 / 1024.0),
-        _ => format!("{:.1} MB", bytes as f32 / 1_048_576.0),
     }
 }
 
@@ -322,15 +318,10 @@ impl Clips {
 
     /// Draws the card in `rect`. Returns what Enter or a click asks for.
     pub fn show(&mut self, ui: &mut Ui, place: Place) -> Option<Act> {
-        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
-        let asking = self.clearing && focused && !help;
-        let doing = if asking { Doing::Typing } else { Doing::of(&self.prompt, focused, help) };
-        let typed = focused && self.prompt.takes_text();
         let hint = hub::search_hint(self.clips.len(), "entry", "entries");
-        let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, doing, typed, true, keys, &[], |ui, room, font| {
-            prompt.search_box(ui, "clips", room, font, &hint, focused);
-        });
+        let card = Card { taken: self.clearing, ..Card::new("clips", &hint) };
+        let (room, _) = card.show(ui, &place, &mut self.prompt);
+        let Place { rect, scale, unit, focused, pointed, help, .. } = place;
         let pen = Pen::new(ui, scale);
         // While the search is typed into, letters type: none is underlined.
         let keyed = focused && !help && !self.prompt.takes_text();
@@ -347,20 +338,20 @@ impl Clips {
             };
             hub::nothing(&pen, list_room, none);
         }
-        let size = ROW * unit / theme::metrics(ui.ctx()).row;
-        let mut list = hub::list_ui(ui, list_room, "clips");
-        let lit = focused && self.prompt.item;
         let (clips, textures) = (&self.clips, &mut self.textures);
         let mut deleted = None;
-        let picked = items::list(&mut list, &mut self.prompt, lit, pointed, listed.len(), size, |ui, i, lit| {
-            let clip = &clips[listed[i]];
-            let texture = texture(ui, textures, clip);
-            let key = keyed.then_some(DELETE);
-            let (response, delete) = row(ui, unit, lit, clip, texture.as_ref(), key);
-            if delete {
-                deleted = Some(clip.id);
+        let len = listed.len();
+        let picked = card::list(ui, list_room, "clips", &mut self.prompt, focused, pointed, len, ROW * unit, {
+            |ui, i, lit| {
+                let clip = &clips[listed[i]];
+                let texture = texture(ui, textures, clip);
+                let key = keyed.then_some(DELETE);
+                let (response, delete) = row(ui, unit, lit, clip, texture.as_ref(), key);
+                if delete {
+                    deleted = Some(clip.id);
+                }
+                response
             }
-            response
         });
         // Where the highlight is now, for the next list to keep it there.
         self.chosen = listed.get(self.prompt.selected).map(|&i| self.clips[i].id);
@@ -384,37 +375,26 @@ impl Clips {
 
     /// The line over the list: the question before dropping all, or what the list is and the chip that drops it.
     fn head(&mut self, ui: &mut Ui, pen: &Pen, rect: Rect, keyed: bool) -> Option<Act> {
-        let u = pen.unit;
-        let y = hub::head_line(rect, u);
-        let (left, right) = (rect.left() + 29.0 * u, rect.right() - 17.0 * u);
-        let small = pen.small();
-        let width = |name: &str| hub::chip_width(&small, name, None);
         if self.clearing {
             let says = match self.clips.len() {
                 1 => "Clear the only entry?".to_string(),
                 n => format!("Clear all {n} entries?"),
             };
-            let used = pen.text(pos2(left, y), At::Left, &says, 14.0, Weight::Medium, oled::INK, right - left);
-            let x = left + used + 16.0 * u;
-            let (yes, width) = hub::chip(ui, &small, pos2(x, y), "yes", "Yes", Some(YES), false);
-            let (no, _) = hub::chip(ui, &small, pos2(x + width + 8.0 * u, y), "no", "No", Some(NO), false);
-            return (yes || no).then(|| self.answer(yes)).flatten();
+            let yes = card::confirm(ui, pen, rect, &says, ("Yes", Some(YES)), ("No", Some(NO)));
+            return yes.and_then(|yes| self.answer(yes));
         }
-        let (says, color) = match &self.off {
-            Some(why) => (why.as_str(), ui.visuals().error_fg_color),
-            None if self.listing => ("Listing…", oled::DIM),
-            None => ("Newest first", oled::DIM),
+        let say = match &self.off {
+            Some(why) => Say::Error(why),
+            None if self.listing => Say::Quiet("Listing…"),
+            None => Say::Quiet("Newest first"),
         };
-        let clear = !self.clips.is_empty();
-        let room = right - left - if clear { width("Clear") + 8.0 * u } else { 0.0 };
-        pen.text(pos2(left, y), At::Left, says, 12.0, Weight::Regular, color, room);
-        if clear {
-            let at = pos2(right - width("Clear"), y);
-            let (clicked, _) = hub::chip(ui, &small, at, "clear", "Clear", keyed.then_some(CLEAR), false);
-            if clicked {
-                self.ask_clear();
-                ui.ctx().request_repaint();
-            }
+        let clear = [Chip::new((), "Clear").key(keyed.then_some(CLEAR))];
+        let clear = if self.clips.is_empty() { &[][..] } else { &clear[..] };
+        let room = card::width(pen, rect) - card::chips_width(pen, clear) - 8.0 * pen.unit;
+        say.show(ui, pen, rect, room);
+        if card::chips_end(ui, pen, rect, clear).is_some() {
+            self.ask_clear();
+            ui.ctx().request_repaint();
         }
         None
     }
@@ -464,21 +444,16 @@ fn row(
     texture: Option<&TextureHandle>,
     key: Option<char>,
 ) -> (egui::Response, bool) {
-    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW * unit), Sense::click());
-    let pen = Pen::new(ui, unit);
-    if lit {
-        pen.plate(row, 8.0, oled::RAISE);
-    }
+    let (row, response, pen) = card::row(ui, unit, ROW, lit);
     let y = row.center().y;
     let mut left = row.left() + 12.0 * unit;
     let right = row.right() - 12.0 * unit;
     let mut deleted = false;
     let end = if lit {
-        let small = Pen { unit: unit * 0.8, ..pen.clone() };
-        let font = small.font(13.0, Weight::Regular);
-        let width = small.painter.layout_no_wrap("Delete".into(), font, oled::DIM).size().x + 28.0 * small.unit;
+        let key = key.map(|k| k.to_string());
+        let width = card::chip_width(&pen, "Delete", key.as_deref(), false);
         let at = pos2(row.right() - 7.0 * unit - width, y);
-        deleted = hub::chip(ui, &small, at, "delete", "Delete", key, false).0;
+        deleted = card::chip(ui, &pen, at, "Delete", key.as_deref(), false).0;
         at.x - 10.0 * unit
     } else {
         let about = clip.about(false);
@@ -491,7 +466,7 @@ fn row(
         left += 66.0 * unit;
     }
     pen.text(pos2(left, y), At::Left, &clip.line(), 14.0, Weight::Regular, oled::INK, end - left);
-    (response.on_hover_cursor(egui::CursorIcon::PointingHand), deleted)
+    (response, deleted)
 }
 
 /// The highlighted entry whole, as far as `area` holds it, and how big it is at its foot.

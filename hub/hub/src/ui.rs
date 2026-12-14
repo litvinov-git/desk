@@ -16,6 +16,7 @@ use std::{
 
 use deskkit::{
     actions::{self, Action},
+    card::Chip,
     focus::{self, Regions},
     hub,
     hub::Place,
@@ -28,9 +29,9 @@ use deskkit::{
     routing::{self, Listed},
     system::{self, History, Reading, Sampler, Status},
     tasks::{Act, Signal, Tasks},
-    theme,
+    text, theme,
 };
-use egui::{Context, Event, Key, TextureHandle, TextureOptions, Ui};
+use egui::{Context, Event, Key, TextureHandle, Ui};
 
 use crate::{
     apps::{self, App},
@@ -533,9 +534,8 @@ impl Hub {
             }
             Header::Info(mut said) => {
                 if self.panes.shown == Pane::Net {
-                    let rate = |bytes| format!("{}/s", system::human(bytes / 1024));
-                    said.push(("down".into(), rate(self.reading.net_down)));
-                    said.push(("up".into(), rate(self.reading.net_up)));
+                    said.push(("down".into(), text::rate(self.reading.net_down)));
+                    said.push(("up".into(), text::rate(self.reading.net_up)));
                 }
                 mini::info(ui, &areas, &time, &date, &said);
             }
@@ -822,9 +822,9 @@ impl Hub {
 
     /// The search box, the sort chips, and under them the applications as rows.
     fn apps_card(&mut self, ui: &mut Ui, rect: egui::Rect, scale: f32, unit: f32, pointed: bool) {
-        let mut chips: Vec<hub::Chip> =
-            SORTS.iter().map(|&(sort, letter, _, label)| (letter, label, sort == self.sort)).collect();
-        chips.push((INVERT, "Invert", self.reverse));
+        let mut chips: Vec<_> =
+            SORTS.iter().map(|&(sort, letter, _, label)| Chip::new(letter, label).on(sort == self.sort)).collect();
+        chips.push(Chip::new(INVERT, "Invert").on(self.reverse));
         let has_keys = self.focus == Region::Apps;
         let typed = has_keys && self.prompt.takes_text();
         let doing = hub::Doing::of(&self.prompt, has_keys, self.help);
@@ -970,9 +970,8 @@ fn icon<'a>(
     textures
         .entry(format!("{}\n{}", app.icon, app.kind))
         .or_insert_with(|| {
-            let picture = icons::first(lookup, &[&app.icon, app.kind, icons::GENERIC], px)?;
-            let image = egui::ColorImage::from_rgba_premultiplied(picture.size, &picture.rgba);
-            Some(ctx.load_texture(format!("icon-{}", app.icon), image, TextureOptions::LINEAR))
+            let names = [&app.icon, app.kind, icons::GENERIC];
+            icons::texture(ctx, lookup, &names, px, &format!("icon-{}", app.icon))
         })
         .as_ref()
 }

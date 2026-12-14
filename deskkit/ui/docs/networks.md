@@ -15,7 +15,8 @@ The search is open and typed when shown; the letters below work once it is left.
 
 The options key or a right click opens the verbs of an item: `c` connect, `d` disconnect, `e` edit, `x` forget. While
 something is being connected the head has `c` Cancel. A network that could not be joined offers `r` retry, `w` wait
-(retry, much longer), `e` edit and `x` forget. A password is asked for in the search's place as dots.
+(retry, much longer), `e` edit and `x` forget. Forgetting asks first, here and in a connection's settings: `x` again or
+the chip forgets, Esc or "Cancel" does not. A password is asked for in the search's place as dots.
 
 ## A connection's settings
 `Profile`: text values by `Field`, typed secrets apart, which secrets are stored, and which fields were changed: only

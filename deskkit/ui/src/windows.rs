@@ -3,17 +3,16 @@
 //! app does it and tells what came of it ([`Windows::got`]).
 
 use crate::{
+    card::{self, Card, Chip, Say},
     hub::Place,
-    hub::{self, At, Doing, Pen},
-    input, items,
+    hub::{self, Doing, Pen},
+    input,
     keys::Keymap,
     prompt::Prompt,
     routing::Listed,
-    search, theme,
-    theme::oled,
+    search,
 };
-use egui::{Event as Input, Key, TextureHandle, Ui, pos2};
-use fastframe_fonts::Weight;
+use egui::{Event as Input, Key, TextureHandle, Ui};
 
 /// The key that closes the highlighted window, besides Delete.
 const CLOSE: char = 'c';
@@ -132,68 +131,58 @@ impl Windows {
         place: Place,
         mut icon: impl FnMut(&egui::Context, &str) -> Option<TextureHandle>,
     ) -> Option<Act> {
-        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
-        let doing = Doing::of(&self.prompt, focused, help);
-        let typed = focused && self.prompt.takes_text();
         let count = if self.known { self.windows.len() } else { 0 };
         let hint = hub::search_hint(count, "window", "windows");
-        let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, doing, typed, true, keys, &[], |ui, room, font| {
-            prompt.search_box(ui, "windows", room, font, &hint, focused);
-        });
+        let (room, doing) = Card::new("windows", &hint).show(ui, &place, &mut self.prompt);
+        let Place { rect, scale, unit, focused, pointed, .. } = place;
         let listed = self.listed();
         // The highlight goes with its window when a new list moves it.
         self.prompt.keep_on(&mut self.chosen, |&c| listed.iter().position(|&i| self.windows[i].id == c));
 
         let pen = Pen::new(ui, scale);
-        let y = hub::head_line(rect, scale);
-        let left = rect.left() + 29.0 * scale;
-        let (says, color) = match &self.error {
-            Some(error) => (error.as_str(), ui.visuals().error_fg_color),
-            None if self.listing => ("Listing…", oled::DIM),
-            None => ("Window", oled::DIM),
+        let say = match &self.error {
+            Some(error) => Say::Error(error),
+            None if self.listing => Say::Quiet("Listing…"),
+            None => Say::Quiet("Window"),
         };
-        let mut wide = rect.width() - 46.0 * scale;
+        let mut wide = card::width(&pen, rect);
         let mut clicked = false;
         if self.error.is_none() && !listed.is_empty() {
-            let small = pen.small();
-            let key = (doing == Doing::Browsing).then_some(CLOSE);
-            let width = hub::chip_width(&small, "Close", key);
-            let at = pos2(rect.right() - 17.0 * scale - width, y);
-            (clicked, _) = hub::chip(ui, &small, at, "close", "Close", key, false);
-            wide -= width + 8.0 * scale;
+            let close = [Chip::new((), "Close").key((doing == Doing::Browsing).then_some(CLOSE))];
+            clicked = card::chips_end(ui, &pen, rect, &close).is_some();
+            wide -= card::chips_width(&pen, &close) + 8.0 * scale;
         }
-        pen.text(pos2(left, y), At::Left, says, 12.0, Weight::Regular, color, wide);
+        say.show(ui, &pen, rect, wide);
 
         if listed.is_empty() && self.known {
             let none = if self.prompt.searching() { "Nothing found" } else { "No windows" };
             hub::nothing(&pen, room, none);
         }
-        let size = ROW * unit / theme::metrics(ui.ctx()).row;
-        let mut list = hub::list_ui(ui, room, "windows");
-        let lit = focused && self.prompt.item;
         let windows = &self.windows;
-        let ctx = list.ctx().clone();
+        let ctx = ui.ctx().clone();
         let before = self.prompt.selected;
         let mut middle = None;
-        let picked = items::list(&mut list, &mut self.prompt, lit, pointed, listed.len(), size, |ui, i, lit| {
-            let window = &windows[listed[i]];
-            let beside = match (window.workspace.as_str(), window.focused) {
-                ("", false) => String::new(),
-                ("", true) => "focused".into(),
-                (name, false) => format!("workspace {name}"),
-                (name, true) => format!("focused, workspace {name}"),
-            };
-            let picture = icon(&ctx, &window.app);
-            let app = if window.app.is_empty() { window.name() } else { &window.app };
-            let initial: String = app.chars().take(1).flat_map(char::to_uppercase).collect();
-            let row = hub::Entry { name: window.name(), about: &window.app, icon: picture.as_ref(), mark: &initial };
-            let response = hub::beside_row(ui, unit, ROW, lit, row, &beside, window.focused);
-            if response.middle_clicked() {
-                middle = Some(i);
-            }
-            response
-        });
+        let len = listed.len();
+        let picked =
+            card::list(ui, room, "windows", &mut self.prompt, focused, pointed, len, ROW * unit, |ui, i, lit| {
+                let window = &windows[listed[i]];
+                let beside = match (window.workspace.as_str(), window.focused) {
+                    ("", false) => String::new(),
+                    ("", true) => "focused".into(),
+                    (name, false) => format!("workspace {name}"),
+                    (name, true) => format!("focused, workspace {name}"),
+                };
+                let picture = icon(&ctx, &window.app);
+                let app = if window.app.is_empty() { window.name() } else { &window.app };
+                let initial: String = app.chars().take(1).flat_map(char::to_uppercase).collect();
+                let row =
+                    hub::Entry { name: window.name(), about: &window.app, icon: picture.as_ref(), mark: &initial };
+                let response = hub::beside_row(ui, unit, ROW, lit, row, &beside, window.focused);
+                if response.middle_clicked() {
+                    middle = Some(i);
+                }
+                response
+            });
         if self.prompt.selected != before {
             self.chosen = listed.get(self.prompt.selected).map(|&i| self.windows[i].id);
         }

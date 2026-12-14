@@ -19,13 +19,13 @@ pub use model::{
 };
 
 use crate::{
+    card::{self, Letter},
     fields::Secret,
     input::{self, Pressed},
     keys::Keymap,
     nav::Direction,
     prompt::{Mode, Prompt},
     routing,
-    routing::Over,
     search::fuzzy,
 };
 use egui::{Event as Input, Key};
@@ -93,7 +93,7 @@ pub enum Verb {
 }
 
 /// The letters of the verbs, and their names. None of them moves.
-const VERBS: [(Verb, char, &str); 6] = [
+pub(crate) const VERBS: [(Verb, char, &str); 6] = [
     (Verb::Connect, 'c', "Connect"),
     (Verb::Disconnect, 'd', "Disconnect"),
     (Verb::Retry, 'r', "Retry"),
@@ -134,8 +134,8 @@ pub struct Networks {
     /// A list is on its way.
     scanning: bool,
     busy: Option<Busy>,
-    /// The verbs of this are open.
-    asking: Option<Item>,
+    /// The verbs of this are open, or with `true` the question whether to forget it.
+    asking: Option<(Item, bool)>,
     password: Option<Asking>,
     form: Option<Box<Form>>,
     /// What went wrong, until the next key.
@@ -239,7 +239,7 @@ impl Networks {
             Event::Refused { ssid, error } => {
                 (self.busy, self.form) = (None, None);
                 self.prompt.leave_field();
-                self.asking = Some(Item::Refused(ssid));
+                self.asking = Some((Item::Refused(ssid), false));
                 self.error = Some(error);
             }
             Event::Edit(profile) => {
@@ -368,15 +368,21 @@ impl Networks {
             // Their letters are not typed into the search.
             self.prompt.leave_field();
             self.chosen = Some(item.clone());
-            self.asking = Some(item);
+            self.asking = Some((item, false));
         }
     }
 
-    /// Does `verb` to `item`, as its letter or chip does, unless something is still being done.
+    /// Does `verb` to `item`, as its letter or chip does, unless something is still being done. Forgetting is only asked
+    /// about: it takes a second press.
     pub fn carry(&mut self, verb: Verb, item: Item) -> Option<Act> {
         self.asking = None;
         self.error = None;
         if self.busy.is_some() {
+            return None;
+        }
+        if verb == Verb::Forget {
+            self.prompt.leave_field();
+            self.asking = Some((item, true));
             return None;
         }
         let name = self.name_of(&item);
@@ -394,10 +400,6 @@ impl Networks {
             (Verb::Disconnect, Item::Device(device)) => {
                 (format!("Disconnecting {name}…"), false, Act::Device { name: device, up: false })
             }
-            (Verb::Forget, Item::Network(ssid) | Item::Refused(ssid)) => {
-                (format!("Forgetting {name}…"), false, Act::Forget(ssid))
-            }
-            (Verb::Forget, Item::Saved(uuid)) => (format!("Forgetting {name}…"), false, Act::Delete(uuid)),
             (Verb::Edit, item) => {
                 let target = match item {
                     Item::Network(ssid) | Item::Refused(ssid) => Target::Network(ssid),
@@ -410,6 +412,22 @@ impl Networks {
             _ => return None,
         };
         self.busy = Some(Busy { says, cancel, then: None });
+        Some(act)
+    }
+
+    /// Forgets `item`, once that was confirmed.
+    fn forget(&mut self, item: Item) -> Option<Act> {
+        self.asking = None;
+        if self.busy.is_some() {
+            return None;
+        }
+        let says = format!("Forgetting {}…", self.name_of(&item));
+        let act = match item {
+            Item::Network(ssid) | Item::Refused(ssid) => Act::Forget(ssid),
+            Item::Saved(uuid) => Act::Delete(uuid),
+            Item::Device(_) | Item::RadioSwitch | Item::NetworkingSwitch => return None,
+        };
+        self.busy = Some(Busy { says, cancel: false, then: None });
         Some(act)
     }
 
@@ -499,19 +517,18 @@ impl Networks {
         if self.password.is_some() {
             return (self.type_password(event), false);
         }
-        if let Some(item) = self.asking.clone() {
-            if let Some(letter) = input::typed(event)
-                && let Some(&(verb, ..)) = VERBS.iter().find(|v| v.1 == letter && self.verbs(&item).contains(&v.0))
-            {
-                return (self.carry(verb, item), false);
-            }
-            match routing::over(keys, event, &self.prompt) {
-                Over::Dismiss => {
+        if let Some((item, forgetting)) = self.asking.clone() {
+            let offered = if forgetting { vec![Verb::Forget] } else { self.verbs(&item) };
+            let picks = |c| VERBS.iter().find(|v| v.1 == c && offered.contains(&v.0)).map(|v| v.0);
+            match card::letter(keys, event, &self.prompt, picks) {
+                Letter::Pick(_) if forgetting => return (self.forget(item), false),
+                Letter::Pick(verb) => return (self.carry(verb, item), false),
+                Letter::Close => {
                     self.asking = None;
                     return (None, false);
                 }
-                Over::Move => self.asking = None,
-                Over::Stay => return (None, false),
+                Letter::Move => self.asking = None,
+                Letter::Stay => return (None, false),
             }
         }
         if !self.prompt.takes_text() {
@@ -549,13 +566,7 @@ impl Networks {
         let asking = self.password.as_mut()?;
         match event {
             Input::Text(text) | Input::Paste(text) => asking.typed.extend(text.chars().filter(|c| !c.is_control())),
-            Input::Key { key: Key::Backspace, pressed: true, modifiers, .. } => {
-                if modifiers.ctrl || modifiers.command {
-                    asking.typed.clear();
-                } else {
-                    asking.typed.pop();
-                }
-            }
+            _ if input::erase(event, &mut asking.typed) => {}
             _ if input::plain(event, Key::Escape) => self.leave(),
             _ if input::plain(event, Key::Enter) && !asking.typed.is_empty() => {
                 let mut asking = self.password.take()?;
@@ -575,21 +586,24 @@ impl Networks {
         let Some(form) = &mut self.form else { return (None, false) };
         if !form.fields.typing() {
             if input::plain(event, Key::Escape) {
-                if form.profile.dirty() && !form.discard && self.busy.is_none() {
+                if std::mem::take(&mut form.forgetting) {
+                } else if form.profile.dirty() && !form.discard && self.busy.is_none() {
                     form.discard = true;
                 } else {
                     self.form = None;
                 }
                 return (None, false);
             }
+            let held = matches!(event, Input::Key { repeat: true, .. });
             if matches!(event, Input::Key { pressed: true, .. }) {
                 form.discard = false;
+                form.forgetting &= input::typed(event) == Some('x');
             }
             match input::typed(event) {
                 Some('s') => return (self.save(false), false),
                 Some('c') if self.busy.as_ref().is_some_and(|b| b.cancel) => return (self.give_up(), false),
                 Some('c') => return (self.save(true), false),
-                Some('x') => return (self.delete(), false),
+                Some('x') if !held => return (self.delete(), false),
                 _ => {}
             }
         }
@@ -636,13 +650,16 @@ impl Networks {
         Some(Act::Save { profile, connect })
     }
 
-    /// Forgets the saved connection in the form.
+    /// Forgets the saved connection in the form; the first time only asks.
     fn delete(&mut self) -> Option<Act> {
         if self.busy.is_some() {
             return None;
         }
-        let form = self.form.as_ref()?;
+        let form = self.form.as_mut()?;
         let uuid = form.profile.uuid.clone()?;
+        if !std::mem::replace(&mut form.forgetting, true) {
+            return None;
+        }
         let says = format!("Forgetting {}…", form.profile.title());
         self.form = None;
         self.busy = Some(Busy { says, cancel: false, then: None });

@@ -7,17 +7,17 @@
 //! This module asks ([`Act`]); the app sends the signal.
 
 use crate::{
+    card::{self, Chip, Letter, Say},
     glyph::Glyph,
     hub::Place,
     hub::{self, At, Doing, Hint, Pen},
-    items,
     keys::Keymap,
     prompt::{INVERT, Mode, Prompt},
-    routing::Over,
     routing::{self, Listed},
     search::fuzzy,
-    system::{self, Process, ProcessOrder, Reading, Split},
-    theme::{self, oled},
+    system::{Process, ProcessOrder, Reading, Split},
+    text,
+    theme::oled,
 };
 use egui::{Rect, Sense, Ui, pos2, vec2};
 use fastframe_fonts::Weight;
@@ -204,18 +204,15 @@ impl Tasks {
             self.error = None;
         }
         if self.asking.is_some() {
-            if let Some(letter) = crate::input::typed(event)
-                && let Some(&(signal, ..)) = ACTIONS.iter().find(|a| a.1 == letter)
-            {
-                return (self.act(signal), false);
-            }
-            match routing::over(keys, event, &self.prompt) {
-                Over::Dismiss => {
+            let picks = |c| ACTIONS.iter().find(|a| a.1 == c).map(|a| a.0);
+            match card::letter(keys, event, &self.prompt, picks) {
+                Letter::Pick(signal) => return (self.act(signal), false),
+                Letter::Close => {
                     self.asking = None;
                     return (None, false);
                 }
-                Over::Move => self.asking = None,
-                Over::Stay => return (None, false),
+                Letter::Move => self.asking = None,
+                Letter::Stay => return (None, false),
             }
         }
         match routing::list_event(keys, event, &mut self.prompt) {
@@ -282,13 +279,9 @@ impl Tasks {
             pos2(rect.left() + 17.0 * scale, top),
             pos2(rect.right() - 17.0 * scale, bottom.max(top)),
         );
-        let mut list = hub::list_ui(ui, room, "tasks");
-        let height = ROW * unit;
-        let size = height / theme::metrics(ui.ctx()).row;
-        let lit = focused && self.prompt.item;
         let shared = self.shared.as_ref();
-        let picked = items::list(&mut list, &mut self.prompt, lit, pointed, listed.len(), size, |ui, i, lit| {
-            match listed[i] {
+        let picked = card::list(ui, room, "tasks", &mut self.prompt, focused, pointed, listed.len(), ROW * unit, {
+            |ui, i, lit| match listed[i] {
                 Row::Process(at) => {
                     let p = &all[at];
                     let memory = shared.and_then(|s| s.own.get(&(p.pid, p.started))).copied().unwrap_or(p.memory);
@@ -329,50 +322,25 @@ impl Tasks {
     fn head(&mut self, ui: &mut Ui, pen: &Pen, rect: Rect, unit: f32, focused: bool) -> Option<Act> {
         let u = pen.unit;
         let y = hub::head_line(rect, u);
-        let (left, right) = (rect.left() + 17.0 * u + 12.0 * unit, rect.right() - 17.0 * u - 12.0 * unit);
-        pen.line(pos2(rect.left() + 17.0 * u, y + 15.0 * u), pos2(rect.right() - 17.0 * u, y + 15.0 * u));
+        let left = rect.left() + 17.0 * u + 12.0 * unit;
+        pen.rule(rect, y + 15.0 * u);
         if let Some(target) = self.asking.clone() {
-            let room = rect.width() * 0.3;
-            let used = pen.text(pos2(left, y), At::Left, &target.name, 14.0, Weight::Medium, oled::INK, room);
-            let pid = target.pid.to_string();
-            let mut x = left + used + 8.0 * u;
-            x += pen.text(pos2(x, y), At::Left, &pid, 14.0, Weight::Regular, oled::DIM, room) + 16.0 * u;
-            let mut act = None;
-            let small = pen.small();
-            for (signal, letter, name) in ACTIONS {
-                let name = crate::text::capitalized(name);
-                let key = focused.then_some(letter);
-                let (clicked, width) = hub::chip(ui, &small, pos2(x, y), &name, &name, key, false);
-                x += width + 8.0 * u;
-                if clicked {
-                    act = self.act(signal);
-                }
-            }
-            return act;
+            let names = ACTIONS.map(|(signal, letter, name)| (signal, letter, text::capitalized(name)));
+            let chips =
+                names.each_ref().map(|(signal, letter, name)| Chip::new(*signal, name).key(focused.then_some(*letter)));
+            let picked = card::verbs(ui, pen, rect, &target.name, &target.pid.to_string(), &chips);
+            return picked.and_then(|signal| self.act(signal));
         }
         if let Some(error) = &self.error {
-            let color = ui.visuals().error_fg_color;
-            pen.text(pos2(left, y), At::Left, error, 12.0, Weight::Regular, color, right - left);
+            Say::Error(error).show(ui, pen, rect, card::width(pen, rect));
             return None;
         }
         let choosing = focused && self.prompt.mode == Mode::Sort;
         let mut picked = None;
         if choosing {
-            let key = INVERT.to_uppercase().to_string();
-            let width = pen.pill(pos2(left, y), &key, "Invert");
-            let area = Rect::from_min_size(pos2(left, y - 13.0 * u), vec2(width, 26.0 * u));
-            let response = ui.interact(area, ui.scope_id().with(("order", INVERT)), Sense::click());
-            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                picked = Some(INVERT);
-            }
-            let at = pos2(left + width + 8.0 * u, y);
-            let key = LIBRARIES.to_uppercase().to_string();
-            let width = pen.pill(at, &key, "Libs");
-            let area = Rect::from_min_size(pos2(at.x, y - 13.0 * u), vec2(width, 26.0 * u));
-            let response = ui.interact(area, ui.scope_id().with(("order", LIBRARIES)), Sense::click());
-            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                picked = Some(LIBRARIES);
-            }
+            let chips =
+                [(INVERT, "Invert"), (LIBRARIES, "Libs")].map(|(letter, name)| Chip::new(letter, name).key(letter));
+            picked = card::chips(ui, pen, pos2(left, y), &chips);
         } else {
             let name = if self.split && !self.has_shares() { "Name · reading libraries…" } else { "Name" };
             pen.text(pos2(left, y), At::Left, name, 12.0, Weight::Regular, oled::DIM, rect.width() * 0.5);
@@ -421,11 +389,7 @@ enum Figures {
 
 /// One row: its name, a process's share of the processors with a bar or a library's users, and its memory.
 fn row(ui: &mut Ui, unit: f32, lit: bool, name: &str, figures: Figures, memory: u64) -> egui::Response {
-    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW * unit), Sense::click());
-    let pen = Pen::new(ui, unit);
-    if lit {
-        pen.plate(row, 8.0, oled::RAISE);
-    }
+    let (row, response, pen) = card::row(ui, unit, ROW, lit);
     let y = row.center().y;
     let right = |inset: f32| pos2(row.right() - inset * unit, y);
     let left = row.left() + 12.0 * unit;
@@ -449,13 +413,14 @@ fn row(ui: &mut Ui, unit: f32, lit: bool, name: &str, figures: Figures, memory: 
             pen.text(right(CPU), At::Right, &users, 12.0, Weight::Regular, oled::DIM, row.width());
         }
     }
-    pen.text(right(MEMORY), At::Right, &system::human(memory), 14.0, Weight::Regular, oled::SOFT, row.width());
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    pen.text(right(MEMORY), At::Right, &text::size(memory * 1024), 14.0, Weight::Regular, oled::SOFT, row.width());
+    response
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::system;
     use egui::{Event, Key};
 
     fn process(pid: u32, name: &str, cpu: f32, memory: u64) -> Process {
@@ -540,7 +505,7 @@ mod tests {
                 drawn.unwrap_or_else(|| panic!("{text} is not drawn"))
             };
             assert!((right("CPU") - right("30.0%")).abs() < 1.0, "at {unit}");
-            assert!((right("Memory") - right(&system::human(900))).abs() < 1.0, "at {unit}");
+            assert!((right("Memory") - right(&text::size(900 * 1024))).abs() < 1.0, "at {unit}");
         }
     }
 

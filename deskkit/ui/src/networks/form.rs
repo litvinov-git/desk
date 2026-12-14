@@ -90,11 +90,21 @@ pub(super) struct Form {
     pub wrong: Option<Field>,
     /// Esc was pressed with changes: once more drops them.
     pub discard: bool,
+    /// Whether to forget the connection is being asked.
+    pub forgetting: bool,
 }
 
 impl Form {
     pub fn new(profile: Profile) -> Self {
-        Self { profile, fields: Fields::default(), free: false, path: None, wrong: None, discard: false }
+        Self {
+            profile,
+            fields: Fields::default(),
+            free: false,
+            path: None,
+            wrong: None,
+            discard: false,
+            forgetting: false,
+        }
     }
 
     /// An empty connection of the user's choosing; a Wi-Fi one that does not announce itself to begin with.

@@ -33,6 +33,57 @@ pub fn layout_names(keymap: &str) -> Vec<String> {
     names
 }
 
+/// A size as ("5.1", "GB"), ("3.5", "MB"), ("640", "MB"), ("38", "KB") or ("512", "B").
+pub fn size_parts(bytes: u64) -> (String, &'static str) {
+    let kb = bytes as f64 / 1024.0;
+    let (mb, gb) = (kb / 1024.0, kb / (1024.0 * 1024.0));
+    if gb >= 1.0 {
+        (format!("{gb:.1}"), "GB")
+    } else if mb >= 10.0 {
+        (format!("{mb:.0}"), "MB")
+    } else if mb >= 1.0 {
+        (format!("{mb:.1}"), "MB")
+    } else if bytes >= 1024 {
+        (format!("{kb:.0}"), "KB")
+    } else {
+        (bytes.to_string(), "B")
+    }
+}
+
+/// A size as "5.1 GB".
+pub fn size(bytes: u64) -> String {
+    let (value, scale) = size_parts(bytes);
+    format!("{value} {scale}")
+}
+
+/// Bytes a second as ("1.2", "MB/s") or ("38", "KB/s"): nothing smaller than kilobytes.
+pub fn rate_parts(bytes: u64) -> (String, String) {
+    let (value, scale) = size_parts(bytes);
+    let (value, scale) = if scale == "B" { ((bytes / 1024).to_string(), "KB") } else { (value, scale) };
+    (value, format!("{scale}/s"))
+}
+
+/// Bytes a second as "1.2 MB/s".
+pub fn rate(bytes: u64) -> String {
+    let (value, scale) = rate_parts(bytes);
+    format!("{value} {scale}")
+}
+
+/// A frequency in MHz as "5.2 GHz".
+pub fn ghz(mhz: u32) -> String {
+    format!("{:.1} GHz", mhz as f32 / 1000.0)
+}
+
+/// "3 d 4 h", "4 h 10 m" or "12 m".
+pub fn duration(secs: u64) -> String {
+    let (d, h, m) = (secs / 86400, secs / 3600 % 24, secs / 60 % 60);
+    match (d, h) {
+        (0, 0) => format!("{m} m"),
+        (0, _) => format!("{h} h {m} m"),
+        _ => format!("{d} d {h} h"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,5 +107,16 @@ mod tests {
             name[Group2]="Russian";
         };"#;
         assert_eq!(layout_names(keymap), ["English (US)", "Russian"]);
+    }
+
+    #[test]
+    fn sizes_rates_and_durations_read_naturally() {
+        assert_eq!(
+            [size(38 << 10), size(5 << 30), size(640 << 20), size(3 << 19), size(12)],
+            ["38 KB", "5.0 GB", "640 MB", "1.5 MB", "12 B"]
+        );
+        assert_eq!([rate(2_500_000), rate(39_000), rate(0)], ["2.4 MB/s", "38 KB/s", "0 KB/s"]);
+        assert_eq!([duration(90), duration(15_000), duration(273_600)], ["1 m", "4 h 10 m", "3 d 4 h"]);
+        assert_eq!(ghz(5180), "5.2 GHz");
     }
 }

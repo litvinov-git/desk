@@ -2,14 +2,15 @@
 //! says which was picked; the app does it.
 
 use crate::{
+    card::{self, Card},
     glyph::Glyph,
+    hub,
     hub::Place,
-    hub::{self, Doing},
-    input, items,
+    input,
     keys::Keymap,
     prompt::Prompt,
     routing::Listed,
-    search, theme,
+    search,
 };
 use egui::Ui;
 
@@ -252,13 +253,9 @@ impl Menu {
 
     /// Draws the card in `rect`. Returns the action picked by Enter or a click, or by what has just been typed.
     pub fn show(&mut self, ui: &mut Ui, place: Place) -> Option<Action> {
-        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
-        let doing = Doing::of(&self.prompt, focused, help);
-        let typed = focused && self.prompt.takes_text();
-        let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, doing, typed, false, keys, &[], |ui, room, font| {
-            prompt.search_box(ui, "actions", room, font, "Search actions…", focused);
-        });
+        let (room, _) =
+            Card { head: false, ..Card::new("actions", "Search actions…") }.show(ui, &place, &mut self.prompt);
+        let Place { unit, focused, pointed, .. } = place;
         if self.seen != self.prompt.query {
             self.seen.clone_from(&self.prompt.query);
             if let Some(at) = self.settled() {
@@ -270,12 +267,12 @@ impl Menu {
             }
         }
         let listed = self.listed();
-        let size = hub::row_height(unit) / theme::metrics(ui.ctx()).row;
-        let mut list = hub::list_ui(ui, room, "actions");
-        let lit = focused && self.prompt.item;
-        let picked = items::list(&mut list, &mut self.prompt, lit, pointed, listed.len(), size, |ui, i, lit| {
-            let (_, name, about, glyph) = ACTIONS[listed[i]];
-            hub::action_row(ui, unit, lit, name, about, glyph)
+        let height = hub::row_height(unit);
+        let picked = card::list(ui, room, "actions", &mut self.prompt, focused, pointed, listed.len(), height, {
+            |ui, i, lit| {
+                let (_, name, about, glyph) = ACTIONS[listed[i]];
+                hub::action_row(ui, unit, lit, name, about, glyph)
+            }
         });
         picked.and_then(|i| listed.get(i)).map(|&at| ACTIONS[at].0)
     }

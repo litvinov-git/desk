@@ -1,4 +1,4 @@
-//! What the hub's and the lock's look is drawn with: text at a weight, plates and borders with round corners, a card's title, bars, glyphs, key pills, in the colours of `theme::oled`. Positions are on the screen, sizes are the
+//! What the hub's and the lock's look is drawn with: text at a weight, plates and borders with round corners, a card's title, bars, glyphs, sliders, in the colours of `theme::oled`. Positions are on the screen, sizes are the
 //! drafts' and grow by the pen's `unit`.
 
 use egui::{
@@ -40,11 +40,6 @@ impl Pen {
     /// For a screen with no `Ui`, only a painter.
     pub fn over(painter: &Painter, unit: f32) -> Self {
         Self { painter: painter.clone(), unit, ctx: painter.ctx().clone() }
-    }
-
-    /// A little smaller: for the chips of a card's head, to stay between its lines.
-    pub fn small(&self) -> Self {
-        Self { unit: self.unit * 0.85, ..self.clone() }
     }
 
     pub fn font(&self, size: f32, weight: Weight) -> FontId {
@@ -98,11 +93,16 @@ impl Pen {
 
     /// A bar with round ends, `fraction` of it lit.
     pub fn bar(&self, rect: Rect, fraction: f32) {
+        self.bar_in(rect, fraction, oled::INK);
+    }
+
+    /// [`Pen::bar`] lit in `color`.
+    pub fn bar_in(&self, rect: Rect, fraction: f32, color: Color32) {
         let radius = rect.height() / 2.0 / self.unit;
         self.plate(rect, radius, oled::RAISE);
         let lit = rect.width() * fraction.clamp(0.0, 1.0);
         if lit >= 1.0 {
-            self.plate(Rect::from_min_size(rect.min, vec2(lit.max(rect.height()), rect.height())), radius, oled::INK);
+            self.plate(Rect::from_min_size(rect.min, vec2(lit.max(rect.height()), rect.height())), radius, color);
         }
     }
 
@@ -143,6 +143,17 @@ impl Pen {
         self.painter.line_segment([from, to], Stroke::new(1.0, oled::LINE));
     }
 
+    /// A line across a card at `y`, in from its sides.
+    pub fn rule(&self, card: Rect, y: f32) {
+        let inset = 17.0 * self.unit;
+        self.line(pos2(card.left() + inset, y), pos2(card.right() - inset, y));
+    }
+
+    /// A name in small capitals, over what it names.
+    pub fn caps(&self, at: Pos2, name: &str, room: f32) -> f32 {
+        self.text(at, At::Left, &name.to_uppercase(), 11.0, Weight::SemiBold, oled::DIM, room)
+    }
+
     /// Down and up arrows with what moves each way, ending at `right`.
     pub fn traffic(&self, right: Pos2, down: &str, up: &str, size: f32, color: Color32) {
         let mut x = right.x;
@@ -157,21 +168,5 @@ impl Pen {
     pub(crate) fn marked(&self, key: &str, name: &str, size: f32, weight: Weight) -> std::sync::Arc<egui::Galley> {
         let font = self.font(size, weight);
         self.painter.layout_job(widgets::marked(key, name, font, oled::INK, oled::DIM, true))
-    }
-
-    pub(crate) fn pill_width(&self, key: &str, name: &str) -> f32 {
-        self.marked(key, name, 12.5, Weight::Regular).size().x + 20.0 * self.unit
-    }
-
-    /// A key hint from `left`, centred on its height: a pill with the name of what the key does, the key underlined in
-    /// it. Returns its width.
-    pub fn pill(&self, left: Pos2, key: &str, name: &str) -> f32 {
-        let text = self.marked(key, name, 12.5, Weight::Regular);
-        let width = text.size().x + 20.0 * self.unit;
-        let rect = Rect::from_min_size(pos2(left.x, left.y - 13.0 * self.unit), vec2(width, 26.0 * self.unit));
-        self.border(rect, KEY_RADIUS, oled::LINE);
-        let at = pos2(rect.left() + 10.0 * self.unit, left.y - text.size().y / 2.0);
-        self.painter.galley(at, text, oled::DIM);
-        width
     }
 }

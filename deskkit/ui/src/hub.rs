@@ -7,20 +7,20 @@
 //! is listed in them does.
 
 use crate::{
+    bluetooth,
+    card::{self, Chip},
     glyph::Glyph,
     input::{self, Pressed},
     keys::{Bind, Keymap},
+    networks,
     prompt::{INVERT, Mode, Prompt},
     routing, tasks,
     theme::oled,
     widgets,
 };
-use egui::{
-    Align, Align2, Color32, FontId, Id, Layout, Pos2, Rect, Response, Sense, TextureHandle, Ui, UiBuilder, pos2, vec2,
-};
+use egui::{Align, Align2, Color32, FontId, Id, Layout, Rect, Response, TextureHandle, Ui, UiBuilder, pos2, vec2};
 use fastframe_fonts::Weight;
 
-use crate::pen::KEY_RADIUS;
 pub use crate::pen::{At, Pen};
 
 /// An app's icon on its row, at the draft's scale.
@@ -178,83 +178,35 @@ pub fn hints(ui: &mut Ui, pen: &Pen, card: Rect, hints: &[Hint]) -> f32 {
         return card.bottom() - 17.0 * u;
     }
     let (left, right) = (card.left() + 17.0 * u, card.right() - 17.0 * u);
-    let mut lines: Vec<Vec<&Hint>> = vec![Vec::new()];
+    let mut lines: Vec<Vec<(String, &str, &Bind)>> = vec![Vec::new()];
     let mut x = left;
-    for hint in hints {
-        let w = pen.pill_width(&hint.0.label(), hint.1);
-        if x + w > right && x > left {
+    for (bind, does) in hints {
+        let key = bind.label();
+        let width = card::chip_width(pen, does, Some(&key), false);
+        if x + width > right && x > left {
             lines.push(Vec::new());
             x = left;
         }
-        x += w + 8.0 * u;
+        x += width + 8.0 * u;
         if let Some(line) = lines.last_mut() {
-            line.push(hint);
+            line.push((key, does, bind));
         }
     }
     let top = card.bottom() - (10.0 + lines.len() as f32 * 36.0) * u;
-    pen.line(pos2(left, top), pos2(right, top));
+    pen.rule(card, top);
     for (i, line) in lines.iter().enumerate() {
         let y = top + (23.0 + i as f32 * 36.0) * u;
         let mut x = left;
-        for (bind, does) in line.iter().map(|h| (&h.0, h.1)) {
-            let key = bind.label();
-            let size = vec2(pen.pill_width(&key, does), 26.0 * u);
-            let rect = Rect::from_min_size(pos2(x, y - size.y / 2.0), size);
-            let id = ui.scope_id().with(("hint", does, card.left().to_bits()));
-            let response = ui.interact(rect, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-            pen.pill(pos2(x, y), &key, does);
-            if response.hovered() {
-                pen.border(rect, KEY_RADIUS, oled::ACCENT);
-            }
-            if response.clicked() {
-                ui.data_mut(|data| data.insert_temp(hint_id(), Some(bind.clone())));
+        for (key, does, bind) in line {
+            let (clicked, width) = card::chip(ui, pen, pos2(x, y), does, Some(key), false);
+            if clicked {
+                ui.data_mut(|data| data.insert_temp(hint_id(), Some((*bind).clone())));
                 ui.ctx().request_repaint();
             }
-            x += size.x + 8.0 * u;
+            x += width + 8.0 * u;
         }
     }
     top
-}
-
-/// A chip: a choice with a name, `key` underlined in it (given only while that key would do something). The one in use is
-/// filled. Returns whether it was clicked, and its width.
-pub fn chip(ui: &mut Ui, pen: &Pen, left: Pos2, id: &str, name: &str, key: Option<char>, on: bool) -> (bool, f32) {
-    let u = pen.unit;
-    let weight = if on { Weight::SemiBold } else { Weight::Regular };
-    let color = if on { oled::GROUND } else { oled::DIM };
-    let text = match key {
-        Some(key) => {
-            let (key, font) = (key.to_uppercase().to_string(), pen.font(13.0, weight));
-            let strong = if on { oled::GROUND } else { oled::INK };
-            pen.painter.layout_job(widgets::marked(&key, name, font, strong, color, true))
-        }
-        None => pen.painter.layout_no_wrap(name.into(), pen.font(13.0, weight), color),
-    };
-    let width = text.size().x + 28.0 * u;
-    let rect = Rect::from_min_size(pos2(left.x, left.y - 16.0 * u), vec2(width, 32.0 * u));
-    let response = ui.interact(rect, ui.scope_id().with(("chip", id)), Sense::click());
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    if on {
-        pen.plate(rect, 8.0, oled::INK);
-    } else {
-        pen.border(rect, 8.0, if response.hovered() { oled::ACCENT } else { oled::LINE });
-    }
-    let at = pos2(rect.left() + 14.0 * u, left.y - text.size().y / 2.0);
-    pen.painter.galley(at, text, oled::DIM);
-    (response.clicked(), width)
-}
-
-/// How wide [`chip`] draws a chip: a key that is not in its name is written before it.
-pub fn chip_width(pen: &Pen, name: &str, key: Option<char>) -> f32 {
-    let font = pen.font(13.0, Weight::Regular);
-    let text = match key {
-        Some(key) => {
-            let key = key.to_uppercase().to_string();
-            pen.painter.layout_job(widgets::marked(&key, name, font, oled::INK, oled::DIM, true))
-        }
-        None => pen.painter.layout_no_wrap(name.into(), font, oled::DIM),
-    };
-    text.size().x + 28.0 * pen.unit
 }
 
 /// What a card says in its list's `room` when it has nothing to list.
@@ -297,9 +249,6 @@ pub fn search_frame(pen: &Pen, card: Rect, typed: bool) -> Rect {
     Rect::from_min_max(pos2(rect.left() + 43.0 * u, rect.top()), pos2(rect.right() - 12.0 * u, rect.bottom()))
 }
 
-/// What a sort chip of the apps is: its key, its name, and whether it is in use.
-pub type Chip<'a> = (char, &'a str, bool);
-
 /// What a search box says while empty: how many there are to search, which is told nowhere else; 0 while unknown.
 pub fn search_hint(count: usize, one: &str, many: &str) -> String {
     match count {
@@ -319,7 +268,7 @@ pub fn apps_card(
     scale: f32,
     doing: Doing,
     typed: bool,
-    chips: &[Chip<'_>],
+    chips: &[Chip<'_, char>],
     keys: &Keymap,
     search: impl FnOnce(&mut Ui, Rect, FontId),
 ) -> (Rect, Option<char>) {
@@ -328,17 +277,11 @@ pub fn apps_card(
     let mut picked = None;
     if doing == Doing::Sorting {
         let y = search_rect(rect, u).center().y;
-        let mut x = rect.left() + 17.0 * u;
-        let reversed = chips.iter().any(|&(letter, _, on)| letter == INVERT && on);
-        for &(letter, name, on) in chips {
-            // The order in use is picked again only to undo its inversion.
-            let key = (!on || reversed || letter == INVERT).then_some(letter);
-            let (clicked, width) = chip(ui, &pen, pos2(x, y), name, name, key, on);
-            x += width + 8.0 * u;
-            if clicked {
-                picked = Some(letter);
-            }
-        }
+        let reversed = chips.iter().any(|c| c.what == INVERT && c.on);
+        // The order in use is picked again only to undo its inversion.
+        let keyed: Vec<_> =
+            chips.iter().map(|c| c.key((!c.on || reversed || c.what == INVERT).then_some(c.what))).collect();
+        picked = card::chips(ui, &pen, pos2(rect.left() + 17.0 * u, y), &keyed);
     } else {
         let room = search_frame(&pen, rect, typed);
         search(ui, room, pen.font(14.0, Weight::Regular));
@@ -371,8 +314,7 @@ pub fn card(
     search(ui, room, pen.font(14.0, Weight::Regular));
     let top = rect.top() + if head { 113.0 } else { 73.0 } * scale;
     if head {
-        let y = head_line(rect, scale) + 15.0 * scale;
-        pen.line(pos2(rect.left() + 17.0 * scale, y), pos2(rect.right() - 17.0 * scale, y));
+        pen.rule(rect, head_line(rect, scale) + 15.0 * scale);
     }
     let mut shown: Vec<_> = foot(keys, doing).into_iter().filter(|h| h.0 != keys.sort).collect();
     // The list's own keys, while they would work, before the help's.
@@ -416,9 +358,14 @@ pub fn keys(ui: &mut Ui, rect: Rect, scale: f32, keys: &Keymap, sorts: &[(char, 
     pen.title(rect, "Keys", "", false);
     let pairs = key_list(keys, sorts, processes);
     let room = Rect::from_min_max(rect.min + vec2(21.0, 49.0) * scale, rect.max - vec2(21.0, 17.0) * scale);
-    let mut inner = list_ui(ui, room, "keys");
-    inner.style_mut().text_styles.values_mut().for_each(|f| f.size = 14.0 * scale);
-    widgets::list(&mut inner, &pairs, 14.0 * scale, true);
+    key_column(ui, room, "keys", &pairs, 14.0 * scale);
+}
+
+/// A column of the keybinds list in `room`.
+pub(crate) fn key_column(ui: &mut Ui, room: Rect, salt: &str, pairs: &[(String, String)], size: f32) {
+    let mut inner = list_ui(ui, room, salt);
+    inner.style_mut().text_styles.values_mut().for_each(|f| f.size = size);
+    widgets::list(&mut inner, pairs, size, true);
 }
 
 /// What the keybinds list says, as (key, what it does).
@@ -434,12 +381,17 @@ pub(crate) fn key_list(keys: &Keymap, sorts: &[(char, &str)], processes: bool) -
     pairs.push((format!("{back}, {on}"), "Folders, inputs, network lists".into()));
     pairs.push((format!("{}, R, A", keys.view.label()), "Networks: next list, rescan, add".into()));
     let options = keys.options.label();
-    pairs.push((format!("{options}, C D E X"), "Network: connect, disconnect, edit, forget".into()));
+    let of = |letters: Vec<char>, names: Vec<&str>| {
+        (format!("{options}, {}", card::letters(letters)), names.join(", ").to_lowercase())
+    };
+    let (keyed, does) = of(networks::VERBS.map(|v| v.1).into(), networks::VERBS.map(|v| v.2).into());
+    pairs.push((keyed, format!("Network: {does}")));
     pairs.push(("S, O".into(), "Bluetooth: scan, on or off".into()));
     let [_, down, _, up] = keys.motion.each_ref().map(crate::keys::Bind::label);
     pairs.push((format!("{down}, {up}, arrows"), "Sound: volume".into()));
     pairs.push((crate::outputs::MUTE.to_uppercase(), "Sound: mute".into()));
-    pairs.push((format!("{options}, P C D T X"), "Device: pair, connect, disconnect, trust, forget".into()));
+    let (keyed, does) = of(bluetooth::VERBS.map(|v| v.1).into(), bluetooth::VERBS.map(|v| v.2).into());
+    pairs.push((keyed, format!("Device: {does}")));
     pairs.push(("Delete, D".into(), "Clipboard: delete an entry".into()));
     pairs.push(("Shift+Delete, C".into(), "Clipboard: clear".into()));
     pairs.push(("Delete, C, middle click".into(), "Window: close".into()));
@@ -510,11 +462,7 @@ pub fn beside_row(
     strong: bool,
 ) -> Response {
     let Entry { name, about, icon, mark } = entry;
-    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), height * unit), Sense::click());
-    let pen = Pen::new(ui, unit);
-    if lit {
-        pen.plate(row, 10.0, oled::RAISE);
-    }
+    let (row, response, pen) = card::row(ui, unit, height, lit);
     let middle = row.center().y;
     let size = vec2(ICON, ICON) * unit;
     let picture = Rect::from_min_size(pos2(row.left() + 12.0 * unit, middle - size.y / 2.0), size);
@@ -542,12 +490,13 @@ pub fn beside_row(
         line(middle - 9.0 * unit, name, 15.0, Weight::Medium, oled::INK);
         line(middle + 9.0 * unit, about, 12.5, Weight::Regular, oled::DIM);
     }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    response
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::Pos2;
 
     fn at(w: f32, h: f32) -> Columns {
         columns(Rect::from_min_size(Pos2::ZERO, vec2(w, h)), true)
