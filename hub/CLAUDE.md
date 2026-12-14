@@ -55,5 +55,12 @@ Packaging follows the root convention: `just hub::pkg` builds `pkg/PKGBUILD` as 
   fix: the hub stays alive with no outputs, at start and while running, and makes its surfaces when one appears. The
   log is `~/.local/state/compositor.log`.
 - Draft, not built: the hub also drawing the windows of light tools in its own process (`docs/single-instance.md`).
-- Not built: doing the mini hub's first pass at start, so that its first showing is as quick as the rest; watching the
-  app folders instead of listing them at each showing. Figures: `docs/launcher-benchmarks.md`.
+- Not built, launcher speed (figures: `docs/launcher-benchmarks.md`; ideas compared with GNOME Shell), in this order:
+  1. Time the parts of the mini hub's first pass (about 250 ms of the first showing, not profiled): icons, fonts, and
+     whether the search for fallback fonts (`theme::install`) falls inside it.
+  2. Do that pass when the hub starts, without showing the card, so that the first showing is as quick as the rest
+     (repeat ones are 16 ms). Compare memory with `just mem` before and after.
+  3. Only if the figures ask for it: load icons off the main thread (now read and decoded when a row is first drawn,
+     `ui.rs`); look them up in the theme's `icon-theme.cache` instead of checking for files folder by folder
+     (`icons.rs`).
+  4. Small: watch the app folders instead of listing them at each showing (7.6 ms, after the first frame).
