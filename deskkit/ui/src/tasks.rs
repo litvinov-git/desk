@@ -11,7 +11,6 @@ use crate::{
     hub::{self, At, Doing, Hint, Pen},
     items,
     keys::Keymap,
-    monitor,
     prompt::{INVERT, Mode, Prompt},
     routing::{self, Listed},
     search::fuzzy,
@@ -268,12 +267,11 @@ impl Tasks {
         help: bool,
     ) -> Option<Act> {
         let pen = Pen::new(ui, scale);
-        let beside = format!("{} tasks · up {}", reading.tasks, monitor::duration(reading.uptime));
-        pen.title(rect, "Processes", &beside, focused);
         let typed = focused && self.prompt.takes_text();
         let room = hub::search_frame(&pen, rect, typed);
         let font = pen.font(14.0, Weight::Regular);
-        self.prompt.search_box(ui, "tasks", room, font, "Search processes…", focused);
+        let hint = hub::search_hint(reading.tasks, "task", "tasks");
+        self.prompt.search_box(ui, "tasks", room, font, &hint, focused);
         let act = self.head(ui, &pen, rect, unit, focused);
 
         let bottom = hub::hints(&pen, rect, &self.foot(keys, focused, help));
@@ -295,8 +293,8 @@ impl Tasks {
         }
         let before = self.prompt.selected;
 
-        // Level with the first app.
-        let top = rect.top() + 145.0 * scale;
+        // Under the columns' names.
+        let top = rect.top() + 113.0 * scale;
         let room = Rect::from_min_max(
             pos2(rect.left() + 17.0 * scale, top),
             pos2(rect.right() - 17.0 * scale, bottom.max(top)),
@@ -347,8 +345,7 @@ impl Tasks {
     /// laid out in the list's `unit`: it follows the UI zoom, the card does not.
     fn head(&mut self, ui: &mut Ui, pen: &Pen, rect: Rect, unit: f32, focused: bool) -> Option<Act> {
         let u = pen.unit;
-        // Level with the apps' sort chips.
-        let y = rect.top() + 121.0 * u;
+        let y = hub::head_line(rect, u);
         let (left, right) = (rect.left() + 17.0 * u + 12.0 * unit, rect.right() - 17.0 * u - 12.0 * unit);
         pen.line(pos2(rect.left() + 17.0 * u, y + 15.0 * u), pos2(rect.right() - 17.0 * u, y + 15.0 * u));
         if let Some(target) = self.asking.clone() {

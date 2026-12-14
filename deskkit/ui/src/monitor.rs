@@ -186,6 +186,9 @@ fn processors(pen: &Pen, card: Rect, r: &Reading) {
     if let Some(mhz) = r.frequency {
         beside.push(format!("{:.2} GHz", mhz as f32 / 1000.0));
     }
+    if r.uptime > 0 {
+        beside.push(format!("up {}", duration(r.uptime)));
+    }
     pen.title(card, "System", &beside.join(" · "), false);
     // The draft's figure is 338 wide for the 346 of its own units.
     cradle(&pen.painter, at(pen, card, 25.0, 30.0), 0.977 * pen.unit, &r.cores);

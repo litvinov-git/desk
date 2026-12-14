@@ -140,10 +140,11 @@ impl Windows {
     ) -> Option<Act> {
         let doing = Doing::of(&self.prompt, focused, help);
         let typed = focused && self.prompt.takes_text();
-        let beside = if self.known { format!("{} open", self.windows.len()) } else { String::new() };
+        let count = if self.known { self.windows.len() } else { 0 };
+        let hint = hub::search_hint(count, "window", "windows");
         let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, "Windows", &beside, doing, typed, true, keys, |ui, room, font| {
-            prompt.search_box(ui, "windows", room, font, "Search windows…", focused);
+        let room = hub::card(ui, rect, scale, doing, typed, true, keys, |ui, room, font| {
+            prompt.search_box(ui, "windows", room, font, &hint, focused);
         });
         let listed = self.listed();
         if self.prompt.top {

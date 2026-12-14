@@ -20,6 +20,6 @@ Gallery specimens: `hub mini`, `hub mini bare`, `hub mini info`, `hub mini info 
 
 ## Headers of tools
 
-`cores` is the header over the processes: every processor's load as a bar, its figure under it up to 16 of them.
+`cores` is the header over the processes: the clock rate, temperature, load and uptime, and every processor's load as a bar, its figure under it up to 16 of them.
 `sound` is the one over the sound devices: the output and the input in use, with their levels (`Sound`). Both keep the
 clock at the left.

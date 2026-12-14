@@ -147,14 +147,14 @@ impl Outputs {
         let doing = Doing::of(&self.prompt, focused, help);
         let typed = focused && self.prompt.takes_text();
         let count = self.outputs.iter().filter(|o| o.input == self.inputs).count();
-        let beside = format!("{count} devices");
-        let (title, hint) = if self.inputs { ("Inputs", "Search inputs…") } else { ("Outputs", "Search outputs…") };
+        let (one, many) = if self.inputs { ("input", "inputs") } else { ("output", "outputs") };
+        let hint = hub::search_hint(count, one, many);
         let prompt = &mut self.prompt;
-        let mut room = hub::card(ui, rect, scale, title, &beside, doing, typed, false, keys, |ui, room, font| {
-            prompt.search_box(ui, "outputs", room, font, hint, focused);
+        let mut room = hub::card(ui, rect, scale, doing, typed, false, keys, |ui, room, font| {
+            prompt.search_box(ui, "outputs", room, font, &hint, focused);
         });
         // Under the chips, as the applications' rows are: no line.
-        room.min.y = (rect.top() + 145.0 * scale).min(room.max.y);
+        room.min.y = (rect.top() + 113.0 * scale).min(room.max.y);
         let pen = Pen::new(ui, scale);
         let y = hub::head_line(rect, scale);
         let said = match &self.error {

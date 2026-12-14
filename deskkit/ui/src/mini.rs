@@ -207,7 +207,10 @@ pub fn cores(ui: &mut Ui, areas: &Areas, time: &str, date: &str, reading: &Readi
         said.push(format!("{degrees:.0} °C"));
     }
     said.push(format!("load {:.2}", reading.load));
-    pen.text(at(right, 30.0), At::Right, &said.join(" · "), 12.0, Weight::Regular, oled::DIM, 320.0 * u);
+    if reading.uptime > 0 {
+        said.push(format!("up {}", monitor::duration(reading.uptime)));
+    }
+    pen.text(at(right, 30.0), At::Right, &said.join(" · "), 12.0, Weight::Regular, oled::DIM, 420.0 * u);
     let count = reading.cores.len();
     if count == 0 {
         return;

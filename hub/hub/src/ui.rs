@@ -820,20 +820,18 @@ impl Hub {
 
     /// The search box, the sort chips, and under them the applications as rows.
     fn apps_card(&mut self, ui: &mut Ui, rect: egui::Rect, scale: f32, unit: f32, pointed: bool) {
-        let choosing = self.prompt.mode == Mode::Sort;
         let mut chips: Vec<hub::Chip> =
             SORTS.iter().map(|&(sort, letter, _, label)| (letter, label, sort == self.sort)).collect();
-        if choosing || self.reverse {
-            chips.push((INVERT, "Invert", self.reverse));
-        }
+        chips.push((INVERT, "Invert", self.reverse));
         let has_keys = self.focus == Region::Apps;
         let typed = has_keys && self.prompt.takes_text();
         let doing = hub::Doing::of(&self.prompt, has_keys, self.help);
-        let (prompt, count) = (&mut self.prompt, self.apps.len());
+        let hint = hub::search_hint(self.apps.len(), "application", "applications");
+        let prompt = &mut self.prompt;
         let search = |ui: &mut Ui, room, font| {
-            prompt.search_box(ui, "hub", room, font, "Search applications…", has_keys);
+            prompt.search_box(ui, "hub", room, font, &hint, has_keys);
         };
-        let (room, picked) = hub::apps_card(ui, rect, scale, doing, typed, count, &chips, &self.keys, search);
+        let (room, picked) = hub::apps_card(ui, rect, scale, doing, typed, &chips, &self.keys, search);
         if let Some(letter) = picked {
             self.pick_sort(letter);
             ui.ctx().request_repaint();
@@ -1202,10 +1200,12 @@ mod tests {
     #[test]
     fn without_the_processes_there_is_no_column_to_go_to() {
         let (ctx, mut hub) = (Context::default(), hub_of(3));
-        assert!(texts(&ctx, &mut hub, Vec::new()).iter().any(|t| t == "PROCESSES"));
+        // The processes' column is told by its search box.
+        let searches = |t: &String| t.starts_with("Search") && t.contains("task");
+        assert!(texts(&ctx, &mut hub, Vec::new()).iter().any(searches));
         hub.focus = Region::Tasks;
         hub.processes = false;
-        assert!(!texts(&ctx, &mut hub, Vec::new()).iter().any(|t| t == "PROCESSES"));
+        assert!(!texts(&ctx, &mut hub, Vec::new()).iter().any(searches));
         assert_eq!(hub.focus, Region::Apps);
         shift(&ctx, &mut hub, Key::L);
         assert_eq!(hub.focus, Region::Apps);
@@ -1597,10 +1597,10 @@ mod tests {
     fn the_mini_hub_is_one_card_with_the_machine_in_brief_over_the_apps() {
         let (ctx, mut hub) = mini_hub();
         let drawn = card(&ctx, &mut hub, Vec::new());
-        for text in ["CPU", "MEMORY", "NETWORK", "APPLICATIONS", "a", "b"] {
+        for text in ["CPU", "MEMORY", "NETWORK", "Search 3 applications…", "a", "b"] {
             assert!(drawn.iter().any(|t| t == text), "{text}: {drawn:?}");
         }
-        assert!(!drawn.iter().any(|t| t == "PROCESSES" || t == "SYSTEM"));
+        assert!(!drawn.iter().any(|t| t.contains("task") || t == "SYSTEM"));
         key(&ctx, &mut hub, Key::B, "b");
         assert_eq!(hub.prompt.query, "b");
         key(&ctx, &mut hub, Key::Enter, "");

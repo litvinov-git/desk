@@ -1,5 +1,5 @@
 //! The hub's look and layout: three columns on black (the machine, `monitor`; the applications; the processes,
-//! `tasks`), with a thin line between them and the title of the one that has the keys brighter, the pieces they are drawn with ([`Pen`]), the
+//! `tasks`), with a thin line between them, what has the keys told by its highlight; the pieces they are drawn with ([`Pen`]), the
 //! applications' card and the key hints at a card's foot. Ported from `deskkit/mockup/free/focus-box.html`; sizes and
 //! positions are the ones there.
 //!
@@ -222,8 +222,8 @@ pub fn chip(ui: &mut Ui, pen: &Pen, left: Pos2, id: &str, name: &str, key: Optio
 /// Where a card's search box is.
 pub fn search_rect(card: Rect, unit: f32) -> Rect {
     Rect::from_min_max(
-        pos2(card.left() + 17.0 * unit, card.top() + 49.0 * unit),
-        pos2(card.right() - 17.0 * unit, card.top() + 93.0 * unit),
+        pos2(card.left() + 17.0 * unit, card.top() + 17.0 * unit),
+        pos2(card.right() - 17.0 * unit, card.top() + 61.0 * unit),
     )
 }
 
@@ -240,9 +240,18 @@ pub fn search_frame(pen: &Pen, card: Rect, typed: bool) -> Rect {
 /// What a sort chip of the apps is: its key, its name, and whether it is in use.
 pub type Chip<'a> = (char, &'a str, bool);
 
-/// The apps' card: its title with `count`, the search box (drawn around `search`, which gets the room for the text),
-/// the sort chips, with their keys while the order is being picked, and the hints at its foot. Returns the room for the list and the
-/// letter of a chip that was clicked.
+/// What a search box says while empty: how many there are to search, which is told nowhere else; 0 while unknown.
+pub fn search_hint(count: usize, one: &str, many: &str) -> String {
+    match count {
+        0 => format!("Search {many}…"),
+        1 => format!("Search 1 {one}…"),
+        n => format!("Search {n} {many}…"),
+    }
+}
+
+/// The apps' card: the search box (drawn around `search`, which gets the room for the text) and the hints at its foot.
+/// While the order is being picked the sort chips, with their keys, take the box's place. Returns the room for the list
+/// and the letter of a chip that was clicked.
 #[allow(clippy::too_many_arguments)]
 pub fn apps_card(
     ui: &mut Ui,
@@ -250,49 +259,46 @@ pub fn apps_card(
     scale: f32,
     doing: Doing,
     typed: bool,
-    count: usize,
     chips: &[Chip<'_>],
     keys: &Keymap,
     search: impl FnOnce(&mut Ui, Rect, FontId),
 ) -> (Rect, Option<char>) {
     let pen = Pen::new(ui, scale);
     let u = scale;
-    let focused = !matches!(doing, Doing::Away);
-    pen.title(rect, "Applications", &format!("{count} installed"), focused);
-    let room = search_frame(&pen, rect, typed);
-    search(ui, room, pen.font(14.0, Weight::Regular));
-    let y = rect.top() + 121.0 * u;
-    let mut x = rect.left() + 17.0 * u;
     let mut picked = None;
-    let choosing = doing == Doing::Sorting;
-    let reversed = chips.iter().any(|&(letter, _, on)| letter == INVERT && on);
-    for &(letter, name, on) in chips {
-        // The order in use is picked again only to undo its inversion.
-        let key = (choosing && (!on || reversed || letter == INVERT)).then_some(letter);
-        let (clicked, width) = chip(ui, &pen, pos2(x, y), name, name, key, on);
-        x += width + 8.0 * u;
-        if clicked {
-            picked = Some(letter);
+    if doing == Doing::Sorting {
+        let y = search_rect(rect, u).center().y;
+        let mut x = rect.left() + 17.0 * u;
+        let reversed = chips.iter().any(|&(letter, _, on)| letter == INVERT && on);
+        for &(letter, name, on) in chips {
+            // The order in use is picked again only to undo its inversion.
+            let key = (!on || reversed || letter == INVERT).then_some(letter);
+            let (clicked, width) = chip(ui, &pen, pos2(x, y), name, name, key, on);
+            x += width + 8.0 * u;
+            if clicked {
+                picked = Some(letter);
+            }
         }
+    } else {
+        let room = search_frame(&pen, rect, typed);
+        search(ui, room, pen.font(14.0, Weight::Regular));
     }
     let bottom = hints(&pen, rect, &foot(keys, doing));
     let list = Rect::from_min_max(
-        pos2(rect.left() + 17.0 * u, rect.top() + 145.0 * u),
-        pos2(rect.right() - 17.0 * u, bottom.max(rect.top() + 145.0 * u)),
+        pos2(rect.left() + 17.0 * u, rect.top() + 73.0 * u),
+        pos2(rect.right() - 17.0 * u, bottom.max(rect.top() + 73.0 * u)),
     );
     (list, picked)
 }
 
 /// A card that takes the apps' place with a list that has no orders of its own (the actions, the networks, the outputs):
-/// its title, its search box (drawn by `search`, which gets the room for the text) and the hints at its foot. With a
-/// `head` there is a line over the list, `head_line` high, for the caller to fill. Returns the room for the list.
+/// its search box (drawn by `search`, which gets the room for the text) and the hints at its foot. With a `head` there
+/// is a line over the list, `head_line` high, for the caller to fill. Returns the room for the list.
 #[allow(clippy::too_many_arguments)]
 pub fn card(
     ui: &mut Ui,
     rect: Rect,
     scale: f32,
-    title: &str,
-    beside: &str,
     doing: Doing,
     typed: bool,
     head: bool,
@@ -300,10 +306,9 @@ pub fn card(
     search: impl FnOnce(&mut Ui, Rect, FontId),
 ) -> Rect {
     let pen = Pen::new(ui, scale);
-    pen.title(rect, title, beside, !matches!(doing, Doing::Away));
     let room = search_frame(&pen, rect, typed);
     search(ui, room, pen.font(14.0, Weight::Regular));
-    let top = rect.top() + if head { 145.0 } else { 105.0 } * scale;
+    let top = rect.top() + if head { 113.0 } else { 73.0 } * scale;
     if head {
         let y = head_line(rect, scale) + 15.0 * scale;
         pen.line(pos2(rect.left() + 17.0 * scale, y), pos2(rect.right() - 17.0 * scale, y));
@@ -314,9 +319,9 @@ pub fn card(
     Rect::from_min_max(pos2(rect.left() + 17.0 * scale, top), pos2(rect.right() - 17.0 * scale, bottom.max(top)))
 }
 
-/// The middle of the line over a card's list, level with the apps' sort chips.
+/// The middle of the line over a card's list, under the search box.
 pub fn head_line(card: Rect, unit: f32) -> f32 {
-    card.top() + 121.0 * unit
+    card.top() + 89.0 * unit
 }
 
 /// A key in a list without orders: as `routing::list_event`, but the sort key does nothing.

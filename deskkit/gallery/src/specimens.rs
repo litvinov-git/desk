@@ -1396,9 +1396,9 @@ fn hub_command(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     typed.open_search();
     typed.query = "foot -e htop".into();
     let search = |ui: &mut Ui, room, font| {
-        typed.search_box(ui, "command", room, font, "Search applications…", false);
+        typed.search_box(ui, "command", room, font, &hub::search_hint(42, "application", "applications"), false);
     };
-    let (room, _) = hub::apps_card(ui, columns.apps, columns.scale, doing, true, 42, &chips, &keys, search);
+    let (room, _) = hub::apps_card(ui, columns.apps, columns.scale, doing, true, &chips, &keys, search);
     let _ = cx;
     let mut list = hub::list_ui(ui, room, "apps");
     hub::command_row(&mut list, unit, true, "foot -e htop --sort-key PERCENT_MEM --tree --user someone-with-a-name");
@@ -1458,21 +1458,24 @@ fn hub_of(ui: &mut Ui, st: &mut State, cx: &Ctx, machine: impl FnOnce(&mut Ui, e
 }
 
 fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx, rect: egui::Rect, scale: f32, unit: f32) {
-    let choosing = st.apps.mode == Mode::Sort;
     let mut chips = vec![('a', "A–Z", false), ('n', "New", false), ('o', "Often", true)];
-    if choosing || st.apps_reverse {
-        chips.push((INVERT, "Inverted", st.apps_reverse));
-    }
+    chips.push((INVERT, "Invert", st.apps_reverse));
     // The hub as it opens: the apps have the keys.
     let typed = st.apps.takes_text();
     let doing = hub::Doing::of(&st.apps, true, false);
     let prompt = &mut st.apps;
     let search = |ui: &mut Ui, room, font| {
-        prompt.search_box(ui, "apps", room, font, "Search applications…", cx.focused);
+        prompt.search_box(
+            ui,
+            "apps",
+            room,
+            font,
+            &hub::search_hint(APPS.len() * 5, "application", "applications"),
+            cx.focused,
+        );
     };
     let keys = Default::default();
-    let count = APPS.len() * 5;
-    let (room, picked) = hub::apps_card(ui, rect, scale, doing, typed, count, &chips, &keys, search);
+    let (room, picked) = hub::apps_card(ui, rect, scale, doing, typed, &chips, &keys, search);
     if let Some(letter) = picked {
         st.sort_apps(letter);
     }

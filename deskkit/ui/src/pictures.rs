@@ -208,10 +208,13 @@ impl Pictures {
     ) -> Option<Act> {
         let doing = Doing::of(&self.prompt, focused, help);
         let typed = focused && self.prompt.takes_text();
-        let beside = if self.listing { String::new() } else { format!("{} in {}", self.pictures.len(), self.folder) };
+        let hint = match self.pictures.len() {
+            n if n > 0 && !self.listing => format!("Search {n} pictures in {}…", self.folder),
+            _ => "Search pictures…".to_string(),
+        };
         let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, "Wallpaper", &beside, doing, typed, true, keys, |ui, room, font| {
-            prompt.search_box(ui, "pictures", room, font, "Search pictures…", focused);
+        let room = hub::card(ui, rect, scale, doing, typed, true, keys, |ui, room, font| {
+            prompt.search_box(ui, "pictures", room, font, &hint, focused);
         });
         let pen = Pen::new(ui, scale);
         let (says, color) = match (&self.error, &self.note) {

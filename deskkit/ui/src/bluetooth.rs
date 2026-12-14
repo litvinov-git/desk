@@ -613,12 +613,12 @@ impl Devices {
         let doing = if taken && focused && !help { Doing::Typing } else { Doing::of(&self.prompt, focused, help) };
         let code = self.question.as_ref().is_some_and(|q| matches!(q.asked, Asked::Pin | Asked::Passkey));
         let typed = focused && (self.prompt.takes_text() || code);
-        let connected = self.devices.iter().filter(|d| d.connected).count();
-        let beside = if self.adapter == Adapter::On { format!("{connected} connected") } else { String::new() };
+        let count = if self.adapter == Adapter::On { self.devices.len() } else { 0 };
+        let hint = hub::search_hint(count, "device", "devices");
         let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, "Bluetooth", &beside, doing, typed, true, keys, |ui, room, font| {
+        let room = hub::card(ui, rect, scale, doing, typed, true, keys, |ui, room, font| {
             if !code {
-                prompt.search_box(ui, "bluetooth", room, font, "Search devices…", focused);
+                prompt.search_box(ui, "bluetooth", room, font, &hint, focused);
             }
         });
         let pen = Pen::new(ui, scale);

@@ -2,7 +2,8 @@
 
 The hub's look and layout, ported from `deskkit/mockup/free/focus-box.html`: three columns on black, the machine
 (`monitor.md`), the applications and the processes (`tasks.md`). There are no boxes: a thin line parts the columns
-(`separators`), and the title of the list that has the keys is brighter. The colours are `theme::oled`, the font the desktop's.
+(`separators`), and the list that has the keys is told by its highlight. A list's card has no title: it starts with its
+search box. The colours are `theme::oled`, the font the desktop's.
 
 - `look(ui, wallpaper)`: the colours, and the ground: black, or the picture covering the screen (lists then do not fade
   out at their ends, which would be a dark band over it).
@@ -22,10 +23,12 @@ The hub's look and layout, ported from `deskkit/mockup/free/focus-box.html`: thr
 - `chip(...)`: a choice with a name, filled while in use; its key is underlined in it when the caller gives one, which is
   only while that key would do something (not on the order in use, unless that undoes its inversion).
 - `search_frame(pen, card, typed)`: the box around a search; the field in it is `Prompt::search_box`.
-- `apps_card(...)`: the apps' card around its list: title, search, the sort chips (a click sorts), the hints. Returns the
-  list's room and the chip clicked.
+- `search_hint(count, one, many)`: what an empty search box says, "Search 45 applications…". How many there are is told
+  there and nowhere else; a state that matters more goes there too (a network card with Wi-Fi off).
+- `apps_card(...)`: the apps' card around its list: the search, in whose place the sort chips are while an order is being
+  picked (a click sorts), and the hints. Returns the list's room and the chip clicked.
 - `list_ui(ui, room, salt)`: a list's `Ui`, with an id of its own so that two lists do not share a scroll position.
-- `card(...)`: a card in the apps' place for a list with no orders (actions, networks, outputs): title, search, an optional
+- `card(...)`: a card in the apps' place for a list with no orders (actions, networks, outputs): search, an optional
   head line (`head_line`), the foot without "Sort". `unsorted_event` is its keys: `routing::list_event` without the sort.
 - `action_row(ui, unit, lit, name, about, glyph)`: one of the hub's actions as an app's row, a line drawing for its icon.
 - `app_row(ui, unit, lit, name, about, icon)`: the icon (`ICON`, 36 units) or the name's first letter, the name and what

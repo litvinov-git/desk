@@ -265,7 +265,7 @@ impl Menu {
         let doing = Doing::of(&self.prompt, focused, help);
         let typed = focused && self.prompt.takes_text();
         let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, "Actions", "", doing, typed, false, keys, |ui, room, font| {
+        let room = hub::card(ui, rect, scale, doing, typed, false, keys, |ui, room, font| {
             prompt.search_box(ui, "actions", room, font, "Search actions…", focused);
         });
         if self.seen != self.prompt.query {

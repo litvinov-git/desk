@@ -97,16 +97,11 @@ impl Networks {
         let taken = secret || self.asking.is_some();
         let doing = if taken && focused && !help { Doing::Typing } else { Doing::of(&self.prompt, focused, help) };
         let typed = focused && self.prompt.takes_text();
-        let beside = self.beside();
+        let hint = self.hint();
         let prompt = &mut self.prompt;
-        let hint = match self.view {
-            View::Wifi => "Search networks…",
-            View::Saved => "Search saved connections…",
-            View::Links => "Search links…",
-        };
-        let mut room = hub::card(ui, rect, scale, "Networks", &beside, doing, typed, true, keys, |ui, room, font| {
+        let mut room = hub::card(ui, rect, scale, doing, typed, true, keys, |ui, room, font| {
             if !secret {
-                prompt.search_box(ui, "networks", room, font, hint, focused);
+                prompt.search_box(ui, "networks", room, font, &hint, focused);
             }
         });
         if let Some(asking) = &self.password {
@@ -123,23 +118,23 @@ impl Networks {
         act
     }
 
-    /// What is told beside the card's title.
-    fn beside(&self) -> String {
+    /// What the empty search says: how many the list has, or the state that matters more.
+    fn hint(&self) -> String {
+        let said = |what: &str, state: &str| format!("Search {what}… · {state}");
         match self.view {
-            View::Wifi if self.overview.blocked => "switched off by hardware".into(),
-            View::Wifi if !self.overview.wifi => "Wi-Fi is off".into(),
-            View::Wifi if self.overview.connectivity == Connectivity::Portal => "sign-in needed".into(),
-            View::Wifi if self.scanning => "scanning…".into(),
-            View::Wifi => format!("{} in reach", self.networks.len()),
-            View::Saved => format!("{} saved", self.overview.saved.len()),
+            View::Wifi if self.overview.blocked => said("networks", "switched off by hardware"),
+            View::Wifi if !self.overview.wifi => said("networks", "Wi-Fi is off"),
+            View::Wifi if self.overview.connectivity == Connectivity::Portal => said("networks", "sign-in needed"),
+            View::Wifi if self.scanning => said("networks", "scanning…"),
+            View::Wifi => hub::search_hint(self.networks.len(), "network", "networks"),
+            View::Saved => hub::search_hint(self.overview.saved.len(), "saved connection", "saved connections"),
             View::Links => match self.overview.connectivity {
-                Connectivity::Unknown => "",
-                Connectivity::Offline => "no internet",
-                Connectivity::Portal => "sign-in needed",
-                Connectivity::Limited => "limited internet",
-                Connectivity::Online => "online",
-            }
-            .into(),
+                Connectivity::Unknown => "Search links…".into(),
+                Connectivity::Offline => said("links", "no internet"),
+                Connectivity::Portal => said("links", "sign-in needed"),
+                Connectivity::Limited => said("links", "limited internet"),
+                Connectivity::Online => said("links", "online"),
+            },
         }
     }
 
