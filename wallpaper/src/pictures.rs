@@ -1,10 +1,10 @@
-//! The wallpaper of the lock screen: prepared once for a config, by `desk-lock wallpaper`, as raw pixels at the monitors' sizes,
-//! already cropped, blurred and dimmed. Locking only reads them: the process that holds the session decodes no picture,
-//! and whatever is wrong with the files leaves the screen black.
+//! The prepared pictures: raw `Xrgb8888` pixels at the monitors' sizes, already cropped, blurred and dimmed, one file for
+//! each size. Reading them decodes nothing.
 
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 use image::{DynamicImage, ImageDecoder, ImageReader, imageops::FilterType};
@@ -33,13 +33,6 @@ impl Default for Options {
     fn default() -> Self {
         Self { blur: 24.0, dim: 50 }
     }
-}
-
-/// Where the prepared pictures are: `desk/lock-wallpaper` under `$XDG_DATA_HOME` or `~/.local/share`.
-pub fn directory() -> Option<PathBuf> {
-    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
-    let data = data.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))?;
-    Some(data.join("desk/lock-wallpaper"))
 }
 
 /// Prepares `asked` for monitors of these sizes and puts the pictures in `directory`, in place of what was there.
@@ -123,7 +116,52 @@ fn size_of(name: &str) -> Option<(u32, u32)> {
     Some((side(width)?, side(height)?))
 }
 
-/// The prepared pictures, as read for one locking.
+/// The sizes there is a picture for in `directory`: plain files exactly as long as their names say. Only such a file is
+/// opened: a pipe would be waited on.
+fn listed(directory: &Path) -> Vec<((u32, u32), PathBuf)> {
+    let Ok(entries) = fs::read_dir(directory) else { return Vec::new() };
+    let whole = |entry: fs::DirEntry| {
+        let size = size_of(entry.file_name().to_str()?)?;
+        let file = fs::metadata(entry.path()).ok()?;
+        (file.is_file() && file.len() == length(size)).then(|| (size, entry.path()))
+    };
+    entries.filter_map(|entry| whole(entry.ok()?)).take(MOST).collect()
+}
+
+/// Whether there is a whole picture in `directory`.
+pub(crate) fn any(directory: &Path) -> bool {
+    !listed(directory).is_empty()
+}
+
+/// The bytes a picture of this size has.
+fn length((width, height): (u32, u32)) -> u64 {
+    u64::from(width) * u64::from(height) * 4
+}
+
+/// The pixels of one listed picture, if they are still all there.
+fn pixels((size, path): &((u32, u32), PathBuf)) -> Option<((u32, u32), Vec<u8>)> {
+    let pixels = fs::read(path).ok()?;
+    (pixels.len() as u64 == length(*size)).then_some((*size, pixels))
+}
+
+fn area((width, height): (u32, u32)) -> u64 {
+    u64::from(width) * u64::from(height)
+}
+
+/// The one picture for a monitor of this size, or the largest if none was prepared for it: its size and its pixels as
+/// `Xrgb8888`. For a program that scales it itself.
+pub fn read(directory: &Path, size: (u32, u32)) -> Option<((u32, u32), Vec<u8>)> {
+    let listed = listed(directory);
+    let found = listed.iter().find(|p| p.0 == size);
+    pixels(found.or_else(|| listed.iter().max_by_key(|p| area(p.0)))?)
+}
+
+/// When the prepared pictures were put in `directory`; `None` while there are none.
+pub fn prepared(directory: &Path) -> Option<SystemTime> {
+    fs::metadata(directory).and_then(|d| d.modified()).ok()
+}
+
+/// All the prepared pictures, read at once.
 pub struct Wallpaper {
     pictures: Vec<((u32, u32), Vec<u8>)>,
 }
@@ -131,22 +169,7 @@ pub struct Wallpaper {
 impl Wallpaper {
     /// The pictures in `directory`; `None` if there is none that is whole.
     pub fn load(directory: &Path) -> Option<Self> {
-        let pictures: Vec<_> = fs::read_dir(directory)
-            .ok()?
-            .filter_map(|entry| {
-                let entry = entry.ok()?;
-                let size = size_of(entry.file_name().to_str()?)?;
-                let length = u64::from(size.0) * u64::from(size.1) * 4;
-                // Only a plain file of just that length is opened: a pipe would be waited on.
-                let file = fs::metadata(entry.path()).ok()?;
-                if !file.is_file() || file.len() != length {
-                    return None;
-                }
-                let pixels = fs::read(entry.path()).ok()?;
-                (pixels.len() as u64 == length).then_some((size, pixels))
-            })
-            .take(MOST)
-            .collect();
+        let pictures: Vec<_> = listed(directory).iter().filter_map(pixels).collect();
         (!pictures.is_empty()).then_some(Self { pictures })
     }
 
@@ -155,9 +178,8 @@ impl Wallpaper {
     pub fn at(&mut self, size: (u32, u32)) -> &[u8] {
         let found = self.pictures.iter().position(|p| p.0 == size);
         let index = found.unwrap_or_else(|| {
-            let area = |p: &((u32, u32), Vec<u8>)| u64::from(p.0.0) * u64::from(p.0.1);
             // `load` leaves at least one.
-            let largest = self.pictures.iter().max_by_key(|p| area(p)).expect("a picture");
+            let largest = self.pictures.iter().max_by_key(|p| area(p.0)).expect("a picture");
             let scaled = cover(&largest.1, largest.0, size);
             self.pictures.push((size, scaled));
             self.pictures.len() - 1
@@ -195,7 +217,7 @@ mod tests {
 
     /// A directory of its own for one test.
     fn scratch(name: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("desk-lock-{name}-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("desk-wallpaper-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         path
@@ -221,6 +243,10 @@ mod tests {
         // A monitor it was not prepared for.
         assert_eq!(read.at((30, 10)).len(), 30 * 10 * 4);
         assert_eq!(read.at((30, 10))[..4], [25, 50, 100, 255]);
+        // One picture alone: the one for the monitor, else the largest.
+        assert_eq!(super::read(&out, (8, 4)).unwrap().0, (8, 4));
+        assert_eq!(super::read(&out, (30, 10)).unwrap().0, (16, 16));
+        assert!(prepared(&out).is_some());
         // A new one takes its place; a source that cannot be read leaves it.
         prepare(&asked, &[(8, 4)], &out).unwrap();
         assert!(!out.join(name((16, 16))).exists());

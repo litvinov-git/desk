@@ -5,12 +5,8 @@
 //! kill, a refused lock) the session is never unlocked: the compositor keeps it locked and starts this program again.
 //! See `lock/CLAUDE.md` and `lock/docs/`.
 //!
-//! The wallpaper is set in a config (`config`). `desk-lock wallpaper` (`command`) prepares it once, in a process of its
-//! own; locking only reads it (`wallpaper`).
-
-mod command;
-mod config;
-mod wallpaper;
+//! The wallpaper is set in a config. `desk-lock wallpaper` prepares it once, in a process of its own; locking only reads
+//! the result (the `wallpaper` crate).
 
 use std::{ffi::CStr, panic::AssertUnwindSafe, time::Duration};
 
@@ -107,12 +103,35 @@ struct App {
     exit: Option<i32>,
 }
 
+const WALLPAPER: wallpaper::App = wallpaper::App { name: "lock", scaled: false, others: &[] };
+const USAGE: &str = "usage: desk-lock              lock the session
+       desk-lock wallpaper    prepare the wallpaper now (locking also does, when the config has changed)
+The wallpaper, its blur and dimming are set in ~/.config/desk/lock.toml:
+    wallpaper = \"~/Pictures/picture.jpg\"
+    blur = 24
+    dim = 50";
+
+/// `desk-lock wallpaper`: locks nothing.
+fn prepare(rest: &[String]) -> i32 {
+    if !rest.is_empty() {
+        eprintln!("{USAGE}");
+        return 2;
+    }
+    match WALLPAPER.apply() {
+        Ok(()) => 0,
+        Err(err) => {
+            eprintln!("desk-lock: {err}");
+            1
+        }
+    }
+}
+
 fn main() {
     // Only these two ask for something else: whatever other arguments there are, the session is locked.
     let arguments: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     match arguments.first().map(String::as_str) {
-        Some("wallpaper") => std::process::exit(command::wallpaper(&arguments[1..])),
-        Some("-h" | "--help") => return command::usage(),
+        Some("wallpaper") => std::process::exit(prepare(&arguments[1..])),
+        Some("-h" | "--help") => return println!("{USAGE}"),
         _ => {}
     }
     let code = match run() {
@@ -175,21 +194,18 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     std::thread::spawn(move || {
         // What is prepared is read first, so that it appears together with the words. A config with a mistake in it
         // leaves it as it is.
-        let directory = wallpaper::directory();
-        let asked = config::load();
-        let wanted = !matches!(asked, Ok(None));
+        let directory = WALLPAPER.directory();
+        let wanted = !matches!(WALLPAPER.config(), Ok(None));
         let prepared = directory.as_deref().filter(|_| wanted).and_then(Wallpaper::load);
-        let missing = prepared.is_none();
         deskkit::theme::install(&egui, &deskkit::theme::Theme::desk());
         let _ = fonts_done.send(Message::Ready(prepared));
-        // Only then is the picture looked at, which may be on a disk that does not answer.
-        match (asked, directory) {
-            (Err(err), _) => eprintln!("desk-lock: {err}"),
-            (Ok(Some(asked)), Some(directory)) if missing || wallpaper::stale(&asked, &directory) => {
-                command::prepare_apart();
-                let _ = fonts_done.send(Message::Wallpaper(Wallpaper::load(&directory)));
+        // Only then is the picture looked at.
+        match WALLPAPER.refresh(&mut None) {
+            Ok(true) => {
+                let _ = fonts_done.send(Message::Wallpaper(directory.as_deref().and_then(Wallpaper::load)));
             }
-            _ => {}
+            Ok(false) => {}
+            Err(err) => eprintln!("desk-lock: {err}"),
         }
     });
 

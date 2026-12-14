@@ -60,7 +60,7 @@ It is set in `~/.config/desk/lock.toml` (`$XDG_CONFIG_HOME`), every key optional
     blur = 24                              # radius in pixels on a monitor 1080 high; 0 keeps it sharp
     dim = 50                               # percent darker
 
-`desk-lock wallpaper` (`command.rs`) is an ordinary program that locks nothing. It asks the compositor for the monitors'
+The `wallpaper` crate (`../../wallpaper/`, shared with the hub) does the work. `desk-lock wallpaper` is an ordinary program that locks nothing. It asks the compositor for the monitors'
 logical sizes, and for each turns the picture upright, crops it to cover, blurs and dims it, and writes raw `Xrgb8888`
 pixels to `$XDG_DATA_HOME/desk/lock-wallpaper/WxH.xrgb` (`~/.local/share/...`), with a `stamp` of what they were made
 from: the picture's path and time of change, the blur and the dimming.
@@ -71,7 +71,7 @@ a second or so late that once. Monitors are not in the stamp: after adding one, 
 a mistake in it leaves what was prepared, and says so on stderr. Without `wallpaper` in the config the screen is black,
 and the command removes what was prepared.
 
-The lock (`wallpaper.rs`) only reads those bytes, on the thread that also gets the fonts, so the picture and the words
+Locking only reads those bytes, on the thread that also gets the fonts, so the picture and the words
 appear together. It reads the config and the stamp, and looks at the picture's time of change only after that. The process holding the session decodes nothing: a file is used only if it is a plain file exactly as
 long as its name says, and otherwise the screen is black. A monitor nothing was prepared for gets the largest picture
 scaled over it, once. The files are the user's, so the user's programs can change what is behind the lock's words; they

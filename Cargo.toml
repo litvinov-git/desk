@@ -14,6 +14,7 @@ members = [
     "screenshot/screenshot",
     "hub/hub",
     "deskmem",
+    "wallpaper",
 ]
 default-members = ["compositor/compositor", "player/egui", "hub/hub"]
 
@@ -26,3 +27,4 @@ protocol = { path = "compositor/protocol" }
 mpdgrid-core = { path = "player/core" }
 deskkit = { path = "deskkit/ui" }
 authkit = { path = "authkit" }
+wallpaper = { path = "wallpaper" }

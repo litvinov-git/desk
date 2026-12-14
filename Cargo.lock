@@ -712,6 +712,7 @@ dependencies = [
  "smithay-drm-extras",
  "tracing",
  "tracing-subscriber",
+ "wallpaper",
  "xcursor",
 ]
 
@@ -847,11 +848,9 @@ dependencies = [
  "authkit",
  "deskkit",
  "egui",
- "image",
  "libc",
- "serde",
  "smithay-client-toolkit 0.20.0",
- "toml",
+ "wallpaper",
  "wayland-client",
  "xkeysym",
  "zeroize",
@@ -1858,9 +1857,12 @@ dependencies = [
  "glutin",
  "libc",
  "png 0.18.1",
+ "protocol",
  "raw-window-handle",
  "resvg",
+ "serde_json",
  "smithay-client-toolkit 0.20.0",
+ "wallpaper",
  "wayland-backend",
  "zbus 5.19.0",
 ]
@@ -4381,6 +4383,17 @@ checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
 dependencies = [
  "same-file",
  "winapi-util",
+]
+
+[[package]]
+name = "wallpaper"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "serde",
+ "smithay-client-toolkit 0.20.0",
+ "toml",
+ "wayland-client",
 ]
 
 [[package]]
