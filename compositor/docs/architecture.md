@@ -102,7 +102,10 @@ knows its namespace (`Config::hub`, in `config.rs`). `wm/hub.rs` holds the behav
   or when a workspace is shown (Super+letter). Unplugging the monitor forgets the state.
 - `focus_target` gives the keyboard to the hub's surface while it is shown, and also on a workspace with no windows,
   so the launcher is usable on an empty workspace. An exclusive layer (a lock-like panel) still wins.
-- The hub is started with the session by `Config::autostart` (`hub-session`, which restarts it).
+- The hub is started with the session by the compositor itself (`Config::tools`, `ipc/tools.rs`): with a startup
+  grant of `inspect` and `windows` for its window list, and again when it dies (not after exit 0; given up after five
+  runs in a row shorter than ten seconds). Where `/usr/bin/hub` cannot be started so (not installed, grants off), the
+  `hub-session` loop is run instead, without the grant.
 
 ## Lock screen
 

@@ -95,6 +95,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
              XDG_SESSION_TYPE XDG_CURRENT_DESKTOP",
         );
     }
+    // After X11, so that what they start finds it.
+    state.start_tools();
     for command in config.autostart.iter().copied().chain(startup.as_deref()) {
         state.spawn(command);
     }

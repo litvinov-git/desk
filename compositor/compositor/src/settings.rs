@@ -22,7 +22,7 @@ pub struct Config {
     pub super_tap: Option<Action>,
     /// Shell commands run once the compositor is up.
     pub autostart: &'static [&'static str],
-    /// Desktop tools the compositor starts itself, each with a grant.
+    /// Desktop tools the compositor starts itself, each with a grant, and starts again when they die.
     pub tools: &'static [Tool],
     /// A second launch of a workspace app is suppressed for this long.
     pub launch_cooldown: Duration,
@@ -76,7 +76,11 @@ pub struct Tool {
     /// Root owned, in directories only root can change (see `ipc/tools.rs`).
     pub path: &'static str,
     pub args: &'static [&'static str],
-    pub ring: protocol::Ring,
+    /// What it may do, and no more: a ring holds more than one tool needs.
+    pub scopes: &'static [protocol::Scope],
+    /// Shell command run instead, without a grant and not looked after, where the tool cannot be started as asked
+    /// (not installed, or grants are off).
+    pub fallback: Option<&'static str>,
 }
 
 #[derive(Clone, Copy)]

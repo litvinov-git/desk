@@ -54,8 +54,8 @@ impl Picture {
 #[derive(Default)]
 pub struct Paper {
     ask: Option<Sender<Vec<Pixels>>>,
-    /// The monitors' sizes and shown workspaces when the thread was last asked.
-    asked: (Vec<Pixels>, Vec<usize>),
+    /// The monitors' sizes, shown workspaces and the hub's monitor when the thread was last asked.
+    asked: (Vec<Pixels>, Vec<usize>, Option<usize>),
     pictures: Vec<Picture>,
 }
 
@@ -95,11 +95,12 @@ impl Paper {
     }
 
     /// Has the thread look again if the monitors or what they show have changed.
-    pub fn follow(&mut self, monitors: Vec<Pixels>, shown: &[usize]) {
-        if monitors.is_empty() || self.asked.0 == monitors && self.asked.1 == shown {
+    pub fn follow(&mut self, monitors: Vec<Pixels>, shown: &[usize], hub: Option<usize>) {
+        let asked = (monitors.clone(), shown.to_vec(), hub);
+        if monitors.is_empty() || self.asked == asked {
             return;
         }
-        self.asked = (monitors.clone(), shown.to_vec());
+        self.asked = asked;
         if let Some(ask) = &self.ask {
             let _ = ask.send(monitors);
         }

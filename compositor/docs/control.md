@@ -339,11 +339,18 @@ Tests: unit tests in those files, `protocol/tests/wire.rs`, and
   notification). The scope is therefore checked, not enforced: any process can
   run `desk-screenshot`. A real capture command (memfd over `SCM_RIGHTS`) is still to do.
 - **Startup grants:** `Config::tools` (`settings::Tool`: absolute path, args,
-  ring) is started from `start_ipc`. The path is canonicalized, every directory
-  above it and the file must be owned by root and not group or world writable
-  (a debug build also accepts the user's own, for `target/`), and the opened
-  file is what runs (`/proc/self/fd/N`; binaries only). Each tool's pidfd holds
-  its grant, without descendants. Tools are not restarted. The list is empty.
+  scopes, fallback) is started once X11 is up. The path is canonicalized, every
+  directory above it and the file must be owned by root and not group or world
+  writable (a debug build also accepts the user's own, for `target/`), and the
+  opened file is what runs (`/proc/self/fd/N`; binaries only). Each tool's pidfd
+  holds its grant, without descendants, with just the scopes listed (not a
+  ring). A tool that dies is started again (checked each second; not after exit
+  0, and given up after five runs in a row under ten seconds). One that cannot
+  be started so has its `fallback` shell command run instead, with no grant.
+  A debug build of a nested compositor takes the tools from
+  `COMPOSITOR_DEV_TOOL_DIR`, by file name.
+- **The hub's grant** (`inspect`, `windows`), for its window list: `hub/docs/windows-pictures.md`
+  has why this and what it trusts.
 - **`cctl allow`** runs scripts by their checked path (the interpreter must
   open them), other programs from the file it opened. It ignores SIGINT while
   waiting so that the child's exit code is passed on.

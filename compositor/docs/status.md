@@ -41,7 +41,7 @@ The lock screen:
     keyboard driven overlay (screen, window, region); its window choice uses the
     `window-areas` IPC command.
 17. The hub (`hub/`, first draft): a background layer-shell surface per output,
-    started by `hub-session` from `Config::autostart`; a Super tap or Super+Space
+    started by the compositor (`Config::tools`); a Super tap or Super+Space
     hides the windows of the monitor and focuses it (`wm/hub.rs`).
     Items 14 to 17 were tested only in a nested compositor, then merged and
     packaged (`cctl` is in the compositor package); the first real login with
@@ -107,17 +107,11 @@ decision 7). Tested nested: `tests/ipc_prompt.py` with a stand-in helper, and th
   security design in `docs/ipc.md`. Open: the grant
   indicator and revoke key, a real `screenshot` command in the compositor
   (`cctl screenshot` only checks the `capture` scope, then runs `desk-screenshot`), growing the hub from its first draft (settings
-  are flags and environment variables; startup grants exist, with an empty
-  `Config::tools`), true toplevel capture for window screenshots.
-- **Open question: who restarts the hub.** Today the compositor autostarts `hub-session`
-  (`hub/resources/hub-session`, a shell loop that reruns `hub` after a second; it ends on exit 0 or 3).
-  Nothing watches the wrapper itself, so if it is killed the hub stays down until the next login. The
-  package no longer ships an XDG autostart entry, so no other session starts a hub. Options:
-  (a) the compositor supervises the hub itself (spawn `hub` directly, respawn on exit with a delay and a
-  cap on crash loops), which keeps the desktop independent of systemd and drops `hub-session`;
-  (b) a systemd user unit with `Restart=on-failure` (journald logs, start limits), which needs
-  `WAYLAND_DISPLAY` imported into the user manager and only works on systemd machines.
-  Leaning to (a); not decided or built. It would also apply to other tools started with the session.
+  are flags and environment variables; `Config::tools` holds the hub), true toplevel capture for window screenshots.
+- **Who restarts the hub:** the compositor (option (a) of the open question there was): it starts `/usr/bin/hub`
+  as a tool with a grant, for the hub's window list, and starts it again when it dies (`ipc/tools.rs`,
+  `docs/control.md`). `hub-session` is now only the fallback. Takes effect once both packages are installed and the
+  session is started anew.
 - `Super+Ctrl+Escape` locks (the `Lock` action); the lock screen is `desk-lock` (`lock/`), no longer built in.
 - A short gap can still show what is behind the windows when one is closed: the others grow before they have redrawn.
   Opening one is fixed (`configure_new`, `docs/architecture.md`). A fix would keep the old frame until the clients

@@ -1,7 +1,7 @@
-//! Starting the desktop's own tools (the launcher, the lock client) with a
-//! grant that comes from the configuration, so that they need no prompt.
-//! Tools are started by absolute path only, never looked up in `PATH`, and only
-//! if the file is one only root could have put there.
+//! Starting the desktop's own tools (the hub) with a grant that comes from the
+//! configuration, so that they need no prompt, and starting them again when
+//! they die. Tools are started by absolute path only, never looked up in
+//! `PATH`, and only if the file is one only root could have put there.
 
 use std::{
     fs::File,
@@ -13,8 +13,9 @@ use std::{
             process::CommandExt,
         },
     },
-    path::{Component, Path},
-    process::Command,
+    path::{Component, Path, PathBuf},
+    process::{Child, Command},
+    time::{Duration, Instant},
 };
 
 use super::grants::{NewGrant, Pidfd};
@@ -65,54 +66,144 @@ pub fn trusted_owners() -> Vec<u32> {
     owners
 }
 
+/// A run shorter than this counts against a tool; after `TRIES` of them in a
+/// row it is left alone, rather than started over and over.
+const SHORT: Duration = Duration::from_secs(10);
+const TRIES: u32 = 5;
+
+/// A tool that was started and is looked after.
+pub struct Running {
+    tool: &'static Tool,
+    child: Child,
+    since: Instant,
+    /// Short runs in a row before this one.
+    failures: u32,
+}
+
+/// Whether a tool that ended with `code` (`None`: by a signal) after `ran` is
+/// started again, and then its count of short runs. It is not after 0: it
+/// wanted to end (the hub does when another one runs). Its 3, "the compositor
+/// is gone", means a lost connection here, which a new start mends.
+fn again(code: Option<i32>, ran: Duration, failures: u32) -> Option<u32> {
+    if code == Some(0) {
+        return None;
+    }
+    let failures = if ran < SHORT { failures + 1 } else { 0 };
+    (failures < TRIES).then_some(failures)
+}
+
 impl State {
-    /// Starts the tools of the configuration, each with its grant. A tool that
-    /// cannot be started safely is skipped, with a warning.
-    pub(super) fn start_tools(&mut self) {
+    /// Starts the tools of the configuration, each with its grant.
+    pub fn start_tools(&mut self) {
         for tool in self.config.tools {
-            match self.start_tool(tool) {
-                Ok(()) => {}
-                Err(err) => tracing::warn!(path = tool.path, %err, "a tool was not started"),
+            self.run_tool(tool, 0);
+        }
+    }
+
+    fn run_tool(&mut self, tool: &'static Tool, failures: u32) {
+        if let Err(err) = self.start_tool(tool, failures) {
+            tracing::warn!(path = tool.path, %err, "a tool was not started with its grant");
+            if let Some(command) = tool.fallback {
+                self.spawn(command);
             }
         }
     }
 
-    fn start_tool(&mut self, tool: &Tool) -> io::Result<()> {
+    fn start_tool(&mut self, tool: &'static Tool, failures: u32) -> io::Result<()> {
         if !self.ipc.grants.enabled {
             return Err(io::Error::other("grants are off"));
         }
-        let file = open_checked(Path::new(tool.path), &trusted_owners())?;
+        // A test of a nested debug build may take the tools from `target/`.
+        let path = match (
+            self.dev_env("COMPOSITOR_DEV_TOOL_DIR"),
+            Path::new(tool.path).file_name(),
+        ) {
+            (Some(directory), Some(name)) => PathBuf::from(directory).join(name),
+            _ => PathBuf::from(tool.path),
+        };
+        let file = open_checked(&path, &trusted_owners())?;
         // The kernel runs the open file, not whatever the path means by now.
         let mut command = Command::new(format!("/proc/self/fd/{}", file.as_raw_fd()));
-        command.arg0(tool.path).args(tool.args);
+        command.arg0(&path).args(tool.args);
         self.set_client_env(&mut command);
-        let child = command.spawn()?;
+        let mut child = command.spawn()?;
         // The child is not waited for yet, so its number is still its own.
-        let pidfd = Pidfd::open(child.id())?;
-        self.ipc.tools.push(child);
-        let id = self.ipc.grants.add(NewGrant {
-            parent: None,
-            pidfd,
-            scopes: tool.ring.scopes().to_vec(),
-            descendants: false,
-            expires: None,
-            startup: true,
-        })?;
-        tracing::info!(path = tool.path, grant = id, "started a tool");
+        let granted = Pidfd::open(child.id()).and_then(|pidfd| {
+            self.ipc.grants.add(NewGrant {
+                parent: None,
+                pidfd,
+                scopes: tool.scopes.to_vec(),
+                descendants: false,
+                expires: None,
+                startup: true,
+            })
+        });
+        match &granted {
+            Ok(id) => tracing::info!(path = tool.path, grant = id, "started a tool"),
+            // It runs without: the fallback would only start a second one.
+            Err(err) => {
+                tracing::warn!(path = tool.path, %err, "a tool got no grant");
+                if !matches!(child.try_wait(), Ok(None)) {
+                    return granted.map(drop);
+                }
+            }
+        }
+        self.ipc.tools.push(Running {
+            tool,
+            child,
+            since: Instant::now(),
+            failures,
+        });
         Ok(())
     }
 
-    /// Collects tools that have exited, so none stays a zombie.
+    /// Collects tools that have exited, so none stays a zombie, and starts
+    /// again those that died. Called every second.
     pub(super) fn reap_tools(&mut self) {
-        self.ipc
-            .tools
-            .retain_mut(|child| matches!(child.try_wait(), Ok(None)));
+        let mut ended = Vec::new();
+        self.ipc.tools.retain_mut(|running| {
+            let status = match running.child.try_wait() {
+                Ok(None) => return true,
+                Ok(Some(status)) => status,
+                Err(err) => {
+                    tracing::warn!(path = running.tool.path, %err, "lost a tool");
+                    return false;
+                }
+            };
+            ended.push((
+                running.tool,
+                status,
+                running.since.elapsed(),
+                running.failures,
+            ));
+            false
+        });
+        for (tool, status, ran, failures) in ended {
+            match again(status.code(), ran, failures) {
+                Some(failures) => {
+                    tracing::warn!(path = tool.path, %status, "a tool ended; starting it again");
+                    self.run_tool(tool, failures);
+                }
+                None => tracing::info!(path = tool.path, %status, "a tool ended"),
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tool_that_dies_is_started_again_but_not_over_and_over() {
+        let (short, long) = (Duration::from_secs(1), Duration::from_secs(60));
+        assert_eq!(again(Some(0), long, 0), None);
+        assert_eq!(again(Some(3), short, 0), Some(1));
+        assert_eq!(again(Some(1), long, 4), Some(0));
+        assert_eq!(again(None, short, 0), Some(1));
+        assert_eq!(again(Some(101), short, TRIES - 2), Some(TRIES - 1));
+        assert_eq!(again(Some(101), short, TRIES - 1), None);
+    }
 
     #[test]
     fn only_files_that_others_cannot_change_are_run() {

@@ -55,7 +55,7 @@ pub struct Ipc {
     /// Who may do more than the safe commands.
     grants: Grants,
     /// The tools started from the configuration.
-    tools: Vec<std::process::Child>,
+    tools: Vec<tools::Running>,
     /// The password prompt, while one is up.
     prompt: Option<prompt::Prompting>,
     /// When a prompt was last refused.
@@ -158,7 +158,6 @@ impl State {
         tracing::info!(path = %bound.path.display(), "ipc listening");
         self.ipc.path = Some(bound.path);
         self.ipc.grants = Grants::new();
-        self.start_tools();
     }
 
     fn ipc_accept(&mut self, listener: &UnixListener) {

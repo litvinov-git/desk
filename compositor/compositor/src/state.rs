@@ -201,6 +201,8 @@ impl State {
             (size.w.max(0) as u32, size.h.max(0) as u32)
         });
         let monitors = monitors.collect();
-        self.paper.follow(monitors, &self.workspaces.shown);
+        // Leaving the hub looks again too: `pic` in it may have set another one.
+        self.paper
+            .follow(monitors, &self.workspaces.shown, self.hub_monitor);
     }
 }

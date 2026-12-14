@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use protocol::Scope;
 use smithay::input::keyboard::keysyms as key;
 
 use crate::{
@@ -11,8 +12,14 @@ use crate::{
 };
 
 const TERMINAL: &str = "rio";
-/// The hub daemon; `hub-session` starts it again a second after it dies.
-const HUB: &str = "hub-session";
+/// The hub, started by the compositor so that it may list the windows, go to them and close them (its `wrk`).
+const HUB: Tool = Tool {
+    path: "/usr/bin/hub",
+    args: &[],
+    scopes: &[Scope::Inspect, Scope::Windows],
+    // Where it is not installed: found in `PATH` and kept running by a shell loop, without the windows.
+    fallback: Some("hub-session"),
+};
 const MENU: &str = "pkill fuzzel || fuzzel";
 const CONFIG_MENU: &str = "zsh -c $HOME/.local/bin/menu.sh";
 /// The laptop's own screen.
@@ -88,6 +95,8 @@ pub const CONFIG: Config = Config {
         bind(SUPER, key::KEY_Down, Resize(Down)),
         bind(CTRL_ALT, key::KEY_BackSpace, Quit),
         bind(SUPER, key::KEY_space, ToggleHub),
+        // The hub's mini card over the windows, shown and put away.
+        bind(SUPER, key::KEY_m, Open("hub mini")),
         bind(SUPER, key::KEY_g, Spawn(CONFIG_MENU)),
         bind(SUPER, key::KEY_Escape, Spawn("makoctl dismiss -a")),
         bind(SUPER_CTRL, key::KEY_q, Spawn("hyprpicker -a")),
@@ -118,8 +127,8 @@ pub const CONFIG: Config = Config {
     ],
     super_tap: Some(ToggleHub),
     on_event,
-    autostart: &[HUB],
-    tools: &[],
+    autostart: &[],
+    tools: &[HUB],
     launch_cooldown: Duration::from_secs(5),
     typeahead_timeout: Duration::from_secs(1),
     border: Border {
