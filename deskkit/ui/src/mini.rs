@@ -21,6 +21,8 @@ pub const SIZE: Vec2 = vec2(760.0, 580.0);
 /// The header's height; the rest is the list's card.
 const HEAD: f32 = 150.0;
 const RADIUS: f32 = 14.0;
+/// What the screen around the card is covered with, so that the card stands out from the windows.
+pub const DIM: Color32 = Color32::from_black_alpha(128);
 /// The list's rows are a little smaller than the hub's on a large screen.
 const LIST: f32 = 0.9;
 /// Where the header's figures begin, right of the clock.

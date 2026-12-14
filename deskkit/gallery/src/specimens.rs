@@ -1507,6 +1507,7 @@ fn capture_start(ui: &mut Ui, _: &mut State, _: &Ctx) {
 fn mini_card(ui: &mut Ui) -> mini::Areas {
     let room = ui.available_rect_before_wrap();
     ui.painter().rect_filled(room, 0.0, egui::Color32::from_rgb(0x2a, 0x31, 0x40));
+    ui.painter().rect_filled(room, 0.0, mini::DIM);
     let size = room.size().min(mini::SIZE + egui::Vec2::splat(32.0)) - egui::Vec2::splat(32.0);
     let areas = mini::areas(egui::Rect::from_center_size(room.center(), size));
     mini::frame(ui, &areas);

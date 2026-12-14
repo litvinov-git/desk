@@ -28,9 +28,9 @@ do a click outside it, launching something, a tool that is done with the visit (
 | `src/ui.rs` | `Hub::mini`, `show_card`: the same logic as the hub, one card |
 
 - Two surfaces, both mapped from the start: the card (`hub-mini`), and under it a sheet over the whole output
-  (`hub-mini-outside`, a transparent 1x1 buffer stretched with `wp_viewporter`) that a click outside the card lands on.
-  Put away, both are one transparent pixel with an empty input region and no keyboard. Without `wp_viewporter` there is
-  no sheet and a click outside goes where it would.
+  (`hub-mini-outside`, a 1x1 buffer stretched with `wp_viewporter`) that dims the output (`deskkit::mini::DIM`) and
+  that a click outside the card lands on. Put away, both are one transparent pixel with an empty input region and no keyboard. Without `wp_viewporter` there is
+  no sheet: nothing is dimmed and a click outside goes where it would.
 - Brought up, the card takes its size and the keyboard (`Exclusive`). On this desktop's compositor it moves to the
   focused monitor; elsewhere, with more than one monitor, the surfaces are made again so that the compositor picks.
 - The command passes on `XDG_ACTIVATION_TOKEN` and the card is activated with it, so that what is typed after Super+M,

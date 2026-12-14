@@ -6,6 +6,7 @@ a smaller rectangle. Black with a thin border, round corners, a thin line under 
 `deskkit/mockup/free/mini.html`.
 
 - `areas(rect) -> Areas { scale, card, head, body }`: the card at its proportions, as large as `rect` lets it be.
+- `DIM`: what the screen around the card is covered with (black, half); the app puts it on its own surface.
 - `frame(ui, areas)`: the hub's colours and the card. Nothing outside it is painted, so the surface behind stays clear.
 - `brief(ui, areas, Brief)`: the header with the time and date, then the battery (left out on a machine without one), the
   processors, the memory and the network in use (`Connection`; "Offline" without one).

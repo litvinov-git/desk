@@ -1,6 +1,6 @@
 //! The mini hub's surfaces, on the layer of launchers (`Top`), mapped all the time: the card, and under it a sheet over
-//! the whole output that a click outside the card lands on. Put away, both are a transparent pixel that takes no input.
-//! Brought up, the card is its full size and takes the keyboard for itself.
+//! the whole output that dims what is there and that a click outside the card lands on. Put away, both are a transparent
+//! pixel that takes no input. Brought up, the card is its full size and takes the keyboard for itself.
 
 use std::{
     os::unix::net::UnixDatagram,
@@ -9,7 +9,7 @@ use std::{
 };
 
 use deskkit::actions::Action;
-use egui::Event;
+use egui::{Color32, Event};
 use glutin::{prelude::*, surface::SwapInterval};
 use smithay_client_toolkit::{
     compositor::Region,
@@ -58,12 +58,14 @@ pub(super) struct Mini {
     put_away: Option<Instant>,
 }
 
-/// The sheet under the card: a transparent pixel stretched over the output while the card is up.
+/// The sheet under the card: a pixel stretched over the output, dark while the card is up and else transparent.
 struct Catcher {
     viewport: WpViewport,
     layer: LayerSurface,
-    buffer: Buffer,
-    /// Keeps the buffer's memory.
+    /// Never drawn again, so each may be attached whether the compositor has given it back or not.
+    clear: Buffer,
+    dim: Buffer,
+    /// Keeps the buffers' memory.
     _pool: SlotPool,
     size: Option<(u32, u32)>,
 }
@@ -114,6 +116,15 @@ impl Mini {
     }
 }
 
+/// A buffer of one pixel of `color`.
+fn pixel(pool: &mut SlotPool, color: Color32) -> Option<Buffer> {
+    let (buffer, canvas) = pool.create_buffer(1, 1, 4, wl_shm::Format::Argb8888).ok()?;
+    // Argb8888 is premultiplied, as egui's colours are, and little-endian: blue first.
+    let [r, g, b, a] = color.to_array();
+    canvas[..4].copy_from_slice(&[b, g, r, a]);
+    Some(buffer)
+}
+
 /// The card's size on an output of `room` logical pixels: that of `deskkit::mini`, smaller where it does not fit.
 fn card_size(room: Option<(i32, i32)>) -> (u32, u32) {
     let size = deskkit::mini::SIZE;
@@ -136,10 +147,10 @@ impl App {
         let qh = self.queue_handle.clone();
         // The sheet first: of two surfaces on a layer the later is on top.
         if let Some(viewporter) = &self.viewporter
-            && let Ok(mut pool) = SlotPool::new(4, &self.shm)
-            && let Ok((buffer, canvas)) = pool.create_buffer(1, 1, 4, wl_shm::Format::Argb8888)
+            && let Ok(mut pool) = SlotPool::new(8, &self.shm)
+            && let Some(clear) = pixel(&mut pool, Color32::TRANSPARENT)
+            && let Some(dim) = pixel(&mut pool, deskkit::mini::DIM)
         {
-            canvas.fill(0);
             let surface = self.compositor.create_surface(&qh);
             let viewport = viewporter.get_viewport(&surface, &qh, ());
             let layer = self.layer_shell.create_layer_surface(&qh, surface, Layer::Top, Some(CATCHER), output.as_ref());
@@ -149,7 +160,7 @@ impl App {
             layer.set_size(0, 0);
             self.set_input(&layer, false);
             layer.commit();
-            self.mini.catcher = Some(Catcher { viewport, layer, buffer, _pool: pool, size: None });
+            self.mini.catcher = Some(Catcher { viewport, layer, clear, dim, _pool: pool, size: None });
         }
         let surface = self.compositor.create_surface(&qh);
         let layer = self.layer_shell.create_layer_surface(&qh, surface, Layer::Top, Some(NAMESPACE), output.as_ref());
@@ -187,12 +198,9 @@ impl App {
         catcher.viewport.set_destination(w.max(1) as i32, h.max(1) as i32);
         self.set_input(&catcher.layer, shown);
         let surface = catcher.layer.wl_surface();
-        if let Err(err) = catcher.buffer.attach_to(surface) {
-            // Already attached: the compositor still holds it, and what it has stays.
-            if !matches!(err, smithay_client_toolkit::shm::slot::ActivateSlotError::AlreadyActive) {
-                eprintln!("hub: the mini hub's sheet: {err}");
-            }
-        }
+        let buffer = if shown { &catcher.dim } else { &catcher.clear };
+        // Not `attach_to`: it refuses a buffer the compositor still holds, and the other one would stay up.
+        surface.attach(Some(buffer.wl_buffer()), 0, 0);
         surface.damage_buffer(0, 0, 1, 1);
         surface.commit();
     }
