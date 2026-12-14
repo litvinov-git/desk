@@ -48,6 +48,14 @@ Packaging follows the root convention: `just hub::pkg` builds `pkg/PKGBUILD` as 
 
 ## Open
 
+- **To think about (mine): the UX of the hub's tools, and unify it** (net, blu, aud, clp, wrk, pic, mus; noted
+  2026-12-15). Seen while adding to Bluetooth and sound, as places to start:
+  - The head is used differently: the sound's chips pick which list is shown, Bluetooth's at its end turn things on and
+    off.
+  - What can be done to a row: Bluetooth opens verbs in the head, the sound acts on Enter and on keys of its own.
+  - What is in use is said as `connected` (Bluetooth), `default` (outputs, inputs) and `active` (profiles).
+  - The mini hub's header differs by tool (`Header`: none for Bluetooth, the two devices for sound, else the machine).
+  - A profile does not say whether it has a microphone.
 - **Important, fix next: the hub is gone for the rest of the session once every screen goes away** (seen 2026-12-14,
   probably the screen turned off or the lid closed; not reproduced). `hub/src/wl.rs` exits with status 1, `every output
   went away`; the compositor starts it again a second later, it exits with `no outputs` (also `wl.rs`), and after a few
