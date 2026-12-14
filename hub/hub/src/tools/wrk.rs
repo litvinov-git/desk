@@ -10,7 +10,7 @@ use deskkit::{
 };
 use egui::{Context, Event, TextureHandle, TextureOptions, Ui};
 
-use super::{Place, Tool};
+use super::{Header, Place, Tool};
 use crate::{
     apps::{self, App},
     icons::{self, Lookup},
@@ -132,16 +132,8 @@ impl Tool for Wrk {
         std::mem::take(&mut self.done)
     }
 
-    fn info(&self) -> Vec<(String, String)> {
-        let windows = self.widget.windows();
-        let mut info = Vec::new();
-        if !windows.is_empty() {
-            info.push(("open".into(), windows.len().to_string()));
-        }
-        if let Some(focused) = windows.iter().find(|w| w.focused) {
-            info.push(("focused".into(), if focused.title.is_empty() { &focused.app } else { &focused.title }.clone()));
-        }
-        info
+    fn header(&self) -> Header {
+        Header::Bare
     }
 }
 
@@ -162,7 +154,6 @@ mod tests {
         wrk.ask(Act::Focus(3));
         assert!(wrk.done() && !wrk.done());
         assert_eq!(wrk.sent, [Act::Close(3), Act::Focus(3)]);
-        assert_eq!(wrk.info(), [("open".into(), "1".into()), ("focused".into(), "zsh".into())]);
     }
 
     #[test]

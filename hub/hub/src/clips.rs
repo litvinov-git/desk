@@ -23,7 +23,6 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicUsize, Ordering},
         mpsc::{self, Receiver, Sender, TryRecvError},
     },
     time::{Duration, Instant},
@@ -90,7 +89,6 @@ pub struct Watcher {
     ask: Sender<Ask>,
     bell: UnixStream,
     got: Slot,
-    count: Arc<AtomicUsize>,
 }
 
 /// The newest event not taken yet. One, not a queue: the hub may be hidden while much is copied, and lists that are
@@ -105,11 +103,10 @@ impl Watcher {
         let (bell, rung) = UnixStream::pair()?;
         bell.set_nonblocking(true)?;
         rung.set_nonblocking(true)?;
-        let count = Arc::new(AtomicUsize::new(0));
         let path = file();
-        let listener = Listener { tell: got.clone(), wake: Box::new(wake), open: false, count: count.clone() };
+        let listener = Listener { tell: got.clone(), wake: Box::new(wake), open: false };
         std::thread::Builder::new().name("clipboard".into()).spawn(move || watch(asked, rung, listener, path))?;
-        Ok(Self { ask, bell, got, count })
+        Ok(Self { ask, bell, got })
     }
 
     fn send(&self, ask: Ask) {
@@ -146,11 +143,6 @@ impl Watcher {
     pub fn take_event(&self) -> Option<Event> {
         self.got.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
-
-    /// How many entries there are.
-    pub fn count(&self) -> usize {
-        self.count.load(Ordering::Relaxed)
-    }
 }
 
 /// Who is told of the history.
@@ -158,7 +150,6 @@ struct Listener {
     tell: Slot,
     wake: Box<dyn Fn() + Send>,
     open: bool,
-    count: Arc<AtomicUsize>,
 }
 
 impl Listener {
@@ -572,7 +563,6 @@ impl State {
     }
 
     fn changed(&mut self) {
-        self.listener.count.store(self.history.entries.len(), Ordering::Relaxed);
         if self.listener.open {
             self.listener.tell(Event::Listed(self.history.clips()));
         }
@@ -703,7 +693,6 @@ fn watch(asked: Receiver<Ask>, rung: UnixStream, listener: Listener, path: Optio
             {
                 eprintln!("hub: the clipboard's history: {err}");
             }
-            state.listener.count.store(state.history.entries.len(), Ordering::Relaxed);
             match serve(&connection, &mut queue, &mut state, &asked, &rung) {
                 Ok(()) => return,
                 Err(err) => eprintln!("hub: the clipboard: {err}"),
@@ -714,7 +703,6 @@ fn watch(asked: Receiver<Ask>, rung: UnixStream, listener: Listener, path: Optio
     };
     eprintln!("hub: {why}");
     let mut listener = listener;
-    listener.count.store(0, Ordering::Relaxed);
     if listener.open {
         listener.tell(Event::Off(why.into()));
     }
@@ -1026,7 +1014,6 @@ mod tests {
         copy(&[], &vec![b'x'; TEXT_MAX + 1]);
         let clips = listed();
         assert_eq!(texts(&clips), ["image [400, 300]", "first", "second", "there before the watcher"]);
-        assert_eq!(watcher.count(), 4);
 
         // Taken: the hub owns the clipboard and hands it out, also a large picture through a small pipe.
         watcher.take(clips[2].id);

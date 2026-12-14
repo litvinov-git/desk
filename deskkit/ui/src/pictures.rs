@@ -113,12 +113,6 @@ impl Pictures {
         }
     }
 
-    /// How many pictures there are, and the name of the one in use.
-    pub fn summary(&self) -> (usize, Option<&str>) {
-        let current = self.pictures.iter().find(|p| Some(&p.path) == self.current.as_ref());
-        (self.pictures.len(), current.map(|p| p.name.as_str()))
-    }
-
     /// The directories under the wallpapers' own that hold pictures, in order.
     pub fn folders(&self) -> Vec<&str> {
         let mut folders: Vec<&str> = self.pictures.iter().filter_map(|p| folder_of(&p.name)).collect();
@@ -369,7 +363,7 @@ mod tests {
         pictures.got(Event::Busy);
         assert_eq!(frame(&ctx, &mut pictures, vec![key(Key::ArrowLeft), key(Key::ArrowLeft), key(Key::Enter)]), None);
         pictures.got(Event::Done { current: "/w/sea.jpg".into(), note: None });
-        assert_eq!(pictures.summary(), (3, Some("sea")));
+        assert_eq!(pictures.current.as_deref(), Some(std::path::Path::new("/w/sea.jpg")));
     }
 
     #[test]

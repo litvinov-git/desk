@@ -7,7 +7,7 @@ use deskkit::{
 };
 use egui::{Context, Event, Ui};
 
-use super::{Place, Tool};
+use super::{Header, Place, Tool};
 use crate::blu::{Backend, Machine};
 
 #[derive(Default)]
@@ -84,7 +84,7 @@ impl Tool for Blu {
         }
     }
 
-    fn info(&self) -> Vec<(String, String)> {
-        self.widget.info()
+    fn header(&self) -> Header {
+        Header::Bare
     }
 }

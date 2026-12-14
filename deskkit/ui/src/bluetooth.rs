@@ -319,26 +319,6 @@ impl Devices {
         self.open = None;
     }
 
-    /// The adapter, and the connected devices with their charge, as (name, value); empty until something was reported.
-    pub fn info(&self) -> Vec<(String, String)> {
-        if self.listing {
-            return Vec::new();
-        }
-        let adapter = match self.adapter {
-            Adapter::Missing => "no adapter",
-            Adapter::NoService => "not running",
-            Adapter::Blocked { .. } => "blocked",
-            Adapter::Off => "off",
-            Adapter::On => "on",
-        };
-        let mut info = vec![("Bluetooth".to_string(), adapter.to_string())];
-        info.extend(self.devices.iter().filter(|d| d.connected).map(|d| {
-            let value = d.battery.map_or("connected".to_string(), |b| format!("{b}%"));
-            (d.name.clone(), value)
-        }));
-        info
-    }
-
     /// Takes in what the machine reported.
     pub fn got(&mut self, event: Event) {
         match event {
@@ -736,9 +716,10 @@ impl Devices {
         }
 
         // The chips, from the right.
+        // The chip says whether the adapter is on, filled while it is; a click or its key turns it over.
         let power = match self.adapter {
-            Adapter::On => Some("Off"),
-            Adapter::Off | Adapter::Blocked { hard: false } => Some("On"),
+            Adapter::On => Some(("On", true)),
+            Adapter::Off | Adapter::Blocked { hard: false } => Some(("Off", false)),
             _ => None,
         };
         let pairing = self.busy.as_ref().and_then(|b| b.pairing.clone());
@@ -749,10 +730,10 @@ impl Devices {
             act_cancel = hub::chip(ui, &small, pos2(x, y), "cancel", "Cancel", None, false).0;
             x -= 8.0 * u;
         } else {
-            if let Some(name) = power {
+            if let Some((name, on)) = power {
                 x -= chip_width(&small, name, None);
                 let key = keyed.then_some(POWER);
-                act_power = hub::chip(ui, &small, pos2(x, y), "power", name, key, false).0;
+                act_power = hub::chip(ui, &small, pos2(x, y), "power", name, key, on).0;
                 x -= 8.0 * u;
             }
             if self.adapter == Adapter::On {
@@ -1047,14 +1028,5 @@ mod tests {
         d.got(Event::Unask(7));
         assert!(!d.asking());
         assert_eq!(press(&mut d, Key::Y), None);
-    }
-
-    #[test]
-    fn what_matters_is_the_adapter_and_what_is_connected() {
-        assert!(Devices::default().info().is_empty());
-        let mut d = listed();
-        d.devices[0].battery = Some(80);
-        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
-        assert_eq!(d.info(), [pair("Bluetooth", "on"), pair("buds", "80%")]);
     }
 }

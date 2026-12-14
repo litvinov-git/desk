@@ -1084,12 +1084,11 @@ fn hub_clips_off(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     lone_clips(ui, cx, vec![off], |_| {});
 }
 
-/// The history in the mini hub's small card, the preview beside the list.
+/// The history in the mini hub's small card, which has no header over it, the preview beside the list.
 fn hub_mini_clips(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     let areas = mini_card(ui);
-    mini::info(ui, &areas, FAKE_TIME.time, FAKE_TIME.date, &pairs(&[("Clips", "9")]));
     let unit = mini::list_unit(&areas, ui.ctx());
-    let at = (areas.body, areas.scale, unit);
+    let at = (areas.card, areas.scale, unit);
     show_clips(ui, cx, at, vec![ClipEvent::Listed(fake_clips())], |c| c.prompt.leave_field());
 }
 

@@ -34,6 +34,8 @@ pub struct Place<'a> {
 pub enum Header {
     /// The machine in brief: the tool has nothing more to say.
     Brief,
+    /// None: the tool's list takes the whole card.
+    Bare,
     /// What matters about the tool's subject, as (name, value).
     Info(Vec<(String, String)>),
     /// The output and the input in use.

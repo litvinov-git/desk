@@ -523,8 +523,11 @@ impl Hub {
             Some(tool) => tool.header(),
             None => Header::Brief,
         };
+        // A tool without a header has the whole card.
+        let body = if matches!(header, Header::Bare) { areas.card } else { areas.body };
         let (time, date) = (self.time.time(), self.time.date());
         match header {
+            Header::Bare => {}
             _ if self.panes.shown == Pane::Top => mini::cores(ui, &areas, &time, &date, &self.reading),
             Header::Brief => {
                 let brief =
@@ -544,7 +547,7 @@ impl Hub {
             }
         }
         let unit = mini::list_unit(&areas, ui.ctx());
-        self.middle(ui, areas.body, areas.scale, unit, pointed);
+        self.middle(ui, body, areas.scale, unit, pointed);
     }
 
     /// Changes the machine, and shows the change before it is read back.

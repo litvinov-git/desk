@@ -2,7 +2,8 @@
 
 A second way to use the hub: a card the size of a large launcher over the windows, on the launchers' layer (`Top`), from
 the same process. Its look is `deskkit::mini` (`deskkit/ui/docs/mini.md`): the clock and the machine in brief (in the machine's
-place, what the tool shown says about itself, `Tool::info`) over what would have the apps' place in the hub.
+place, what the tool shown says about itself, `Tool::header`; some tools have no header) over what would have the apps'
+place in the hub.
 
 ## Using it
 

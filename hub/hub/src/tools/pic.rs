@@ -13,7 +13,7 @@ use deskkit::{
 };
 use egui::{Context, Event, TextureHandle, TextureOptions, Ui};
 
-use super::{Place, Tool};
+use super::{Header, Place, Tool};
 use crate::wallpapers::{Got, Picker};
 
 /// How many small pictures are kept as textures: more than any screen shows at once.
@@ -135,16 +135,8 @@ impl Tool for Pic {
         }
     }
 
-    fn info(&self) -> Vec<(String, String)> {
-        let (count, current) = self.widget.summary();
-        let mut info = Vec::new();
-        if let Some(current) = current {
-            info.push(("wallpaper".into(), current.to_string()));
-        }
-        if count > 0 {
-            info.push(("pictures".into(), count.to_string()));
-        }
-        info
+    fn header(&self) -> Header {
+        Header::Bare
     }
 }
 
@@ -161,7 +153,6 @@ mod tests {
         assert!(pic.picker.is_none());
         let item = Item { path: "/w/a.png".into(), name: "a".into() };
         pic.widget.got(Got::Listed { pictures: vec![item], folder: "~/w".into(), current: Some("/w/a.png".into()) });
-        assert_eq!(pic.info(), [("wallpaper".into(), "a".into()), ("pictures".into(), "1".into())]);
         pic.ask(Act::Set("/w/a.png".into()));
         assert_eq!(pic.sent, [Act::Set("/w/a.png".into())]);
     }

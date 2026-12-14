@@ -14,7 +14,7 @@ colour at 15% and under) or, for one a scan hears, a bar of how well.
 ## Keys
 
 The search is open from the start, as in the hub's other lists. Once it is left (Esc): `s` scans or stops, `o` turns the
-adapter off or on (the chip says which), both also chips at the head's end.
+adapter off or on, both also chips at the head's end: the adapter's says whether it is "On" (filled) or "Off".
 
 Enter or a click does the obvious thing: a new device is paired (then trusted and connected), a saved one connected, a
 connected one opens its verbs. The options key or a right click opens the verbs of any:
@@ -40,8 +40,3 @@ They take the list's place, and every key (`asking`, which the hub treats as typ
 - "Does X show this number?", "Allow X to pair?": `y` or `n` (or Esc). Enter answers nothing, as it may be the press that
   began the pairing, repeated;
 - a code to type on the device, with how much of it has been typed: Esc calls the pairing off.
-
-## `info`
-
-The adapter's state and each connected device with its charge, as (name, value), for a view with no machine panel. Empty
-until something has been reported.

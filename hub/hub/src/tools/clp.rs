@@ -7,7 +7,7 @@ use deskkit::{
 };
 use egui::{Context, Event, Ui};
 
-use super::{Place, Tool};
+use super::{Header, Place, Tool};
 use crate::clips::Watcher;
 
 #[derive(Default)]
@@ -99,10 +99,8 @@ impl Tool for Clp {
         std::mem::take(&mut self.taken)
     }
 
-    fn info(&self) -> Vec<(String, String)> {
-        // Only how many: what is copied is not for a glance.
-        let count = self.watcher.as_ref().map(Watcher::count);
-        count.map(|n| ("Clips".to_string(), n.to_string())).into_iter().collect()
+    fn header(&self) -> Header {
+        Header::Bare
     }
 }
 

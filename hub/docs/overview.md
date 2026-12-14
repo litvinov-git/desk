@@ -99,4 +99,4 @@ EGL. Source in `hub/src/`:
   (`~/.config/mpdgrid/config.toml`), connects while it is shown and registers no media controls. It has the player's
   keys, and the hub sees only the Esc that leaves it.
 - The mini hub's header says what the tool's subject is (`Tool::header`): processors over `top`, the devices in use over
-  `audio`.
+  `audio`. `blu`, `clp`, `wrk` and `pic` have none (`Header::Bare`): their list takes the whole card.
