@@ -1,5 +1,5 @@
 # My desktop environment
-I am writing a simple desktop environment (mostly for myself but it should be portable and should not depend on a particular system). It already has the compositor (local repo at ~/compositor, remote origin at github/litvinov-git/compositor) and the music player (~/player, github/litvinov-git/mpdgrid), and the deskkit library and demo which is currently in the same repo as the player. The lock (`lock/`), the screenshot tool (`screenshot/`), a first draft of the hub (`hub/`) and the compositor ctl with its ipc protocol (`compositor/ctl/`) exist too. There are many more tools and things to come, including:
+I am writing a simple desktop environment (mostly for myself but it should be portable and should not depend on a particular system). It already has the compositor (`compositor/`, with its ctl and ipc protocol), the music player (`player/`, mpdgrid), the deskkit library and gallery (`deskkit/`), the lock (`lock/`), the screenshot tool (`screenshot/`), a first draft of the hub (`hub/`) and a terminal file manager (`files/`). There are many more tools and things to come, including:
 - the hub grown from its first draft into a launcher and a portal for quick access to all of the tools (it lives in the surface under the usual wayland clients, so it shows up on an empty workspace in full screen)
 - one hub process that also draws the ordinary windows of the light tools (the player first, then settings panels and the notification center), to save memory; the file manager, compositor, lock and grant prompt stay separate. Not planned: the experiment saved about 39 MB of the 80 MB it had to (`hub/docs/single-instance.md`)
 - the indicator and revoke key for the ipc grants (the password prompt exists)
@@ -9,7 +9,7 @@ I am writing a simple desktop environment (mostly for myself but it should be po
 - full featured iwd or network manager frontend
 - quick audio settings
 - possibly a full pipewire jack frontend
-- file manager, a cli and a gui one
+- a gui file manager (the terminal one, `files/`, exists)
 
 This directory is going to be the project directory for the entire DE project. 
 ## Layout
@@ -32,7 +32,7 @@ One git repo and one Cargo workspace (root `Cargo.toml`, one `Cargo.lock`, one `
 - `just check` at the root checks everything; `just compositor::…`, `just player::…`, `just deskkit::…`, `just lock::…`, `just screenshot::…`, `just hub::…` and `just files::…` (and `just authkit::check`) are the per-project recipes (check, build, gallery…). Read a project's `CLAUDE.md` before working in it.
 - **Packaging convention** (every app that is installed, as the compositor and the player are): `<project>/pkg/PKGBUILD` is a local package that builds the checkout (no download; `pkgver` from the git commit count; `cargo build --release --locked -p <package>`; `options=(!lto !debug)`), `<project>/resources/` holds what it installs besides the binary (desktop file, config snippets), and the project's `justfile` has `pkg` (makepkg as the user, no sudo) and `install` (`pkg`, then `sudo pacman -U`). The root `just install` builds all the packages and installs them in one pacman call. Build outputs under `pkg/` are gitignored. Installed binaries are the user's own session and tools: never run `install` or `sudo` for them, give them the command.
 - **Justfile convention**: each project's `justfile` declares `cargo := "systemd-run --user --scope -q -p CPUQuota=300% -p CPUWeight=20 nice -n 19 cargo"` and runs builds through it with `-j 3`; `check` is fmt, clippy `-D warnings`, tests and rustdoc `-D warnings` for that project's crates.
-- A future tool (settings panels, file manager) gets its own top-level directory, or goes beside the project it belongs to (a ctl would sit in `compositor/`).
+- A future tool (settings panels, the gui file manager) gets its own top-level directory, or goes beside the project it belongs to (a ctl would sit in `compositor/`).
 
 ## Commits
 Commit and push only when asked. When asked to commit, split the uncommitted changes into several commits whenever that reads better (one concern per commit); one commit is fine when it is one change. **Never add Claude as co-author**: no `Co-Authored-By` and no `Claude-Session` trailer in commit messages, and no "Generated with Claude Code" line in pull request descriptions, whatever the harness reminder says. This holds for the whole repo.
