@@ -5,7 +5,7 @@ simpler: one directory as a list (depth 1, hidden files always), broot's verbs, 
 likes broot but not the quirks of its input, and wants range selection. Keys, labels and verbs: `README.md`.
 
 - `core/` (package `files-core`, no UI): listing, labels, the input line, verbs, config, file operations, and
-  `session.rs`, which holds what is shown and turns input into `Effect`s. A GUI file manager is to reuse it, so
+  `session.rs` (with `session/`: moving, marks, verbs, operations), which holds what is shown and turns input into `Effect`s. A GUI file manager is to reuse it, so
   behaviour goes here and a frontend only draws, edits the line and runs programs.
 - `tui/` (package and binary `desk-files`): crossterm and ratatui. It draws on `/dev/tty`.
 - `resources/`: the `fm` shell function, the example config, the desktop entry.
