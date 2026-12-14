@@ -47,6 +47,19 @@ fn press(event: &Event) -> Option<(Key, Option<Key>, Modifiers)> {
     }
 }
 
+/// The press of a configured key, for a click that does what the key does. `None` for a key egui has no name for.
+pub fn stroke(bind: &Bind) -> Option<Event> {
+    let key = egui_key(&bind.key)?;
+    let modifiers = Modifiers {
+        alt: bind.alt,
+        ctrl: bind.ctrl,
+        command: bind.ctrl,
+        shift: bind.shift == Some(true),
+        ..Default::default()
+    };
+    Some(Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers })
+}
+
 /// Drops Tab, which does nothing in these apps, before egui moves the keyboard focus between widgets with it. Call it
 /// from `eframe::App::raw_input_hook`.
 pub fn drop_tab(raw: &mut egui::RawInput) {

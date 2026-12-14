@@ -274,7 +274,7 @@ impl Tasks {
         self.prompt.search_box(ui, "tasks", room, font, &hint, focused);
         let act = self.head(ui, &pen, rect, unit, focused);
 
-        let bottom = hub::hints(&pen, rect, &self.foot(keys, focused, help));
+        let bottom = hub::hints(ui, &pen, rect, &self.foot(keys, focused, help));
 
         let all = &reading.processes;
         let listed = self.listed(all);

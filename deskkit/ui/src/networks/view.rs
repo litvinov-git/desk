@@ -373,8 +373,8 @@ impl Networks {
         let line = y + 22.0 * u;
         pen.line(pos2(rect.left() + 17.0 * u, line), pos2(rect.right() - 17.0 * u, line));
 
-        let hints = if keyed { vec![(keys.help.label(), "Help")] } else { Vec::new() };
-        let bottom = hub::hints(&pen, rect, &hints);
+        let hints = if keyed { vec![(keys.help.clone(), "Help")] } else { Vec::new() };
+        let bottom = hub::hints(ui, &pen, rect, &hints);
         let mut room = Rect::from_min_max(
             pos2(rect.left() + 17.0 * u, line + 6.0 * u),
             pos2(rect.right() - 17.0 * u, bottom.max(line + 6.0 * u) - 4.0 * u),

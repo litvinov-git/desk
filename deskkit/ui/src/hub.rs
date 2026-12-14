@@ -8,18 +8,19 @@
 
 use crate::{
     glyph::Glyph,
-    input::Pressed,
-    keys::Keymap,
+    input::{self, Pressed},
+    keys::{Bind, Keymap},
     prompt::{INVERT, Mode, Prompt},
     routing, tasks,
     theme::oled,
     widgets,
 };
 use egui::{
-    Align, Align2, Color32, FontId, Layout, Pos2, Rect, Response, Sense, TextureHandle, Ui, UiBuilder, pos2, vec2,
+    Align, Align2, Color32, FontId, Id, Layout, Pos2, Rect, Response, Sense, TextureHandle, Ui, UiBuilder, pos2, vec2,
 };
 use fastframe_fonts::Weight;
 
+use crate::pen::KEY_RADIUS;
 pub use crate::pen::{At, Pen};
 
 /// An app's icon on its row, at the draft's scale.
@@ -117,7 +118,7 @@ pub fn colours(ui: &mut Ui) {
 }
 
 /// A key and what it does, as the bar at a card's foot shows them.
-pub type Hint<'a> = (String, &'a str);
+pub type Hint<'a> = (Bind, &'a str);
 
 /// What a list is doing, which decides the keys its foot shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,15 +153,26 @@ impl Doing {
 pub fn foot(keys: &Keymap, doing: Doing) -> Vec<Hint<'static>> {
     match doing {
         Doing::Browsing => {
-            vec![(keys.search.label(), "Find"), (keys.sort.label(), "Sort"), (keys.help.label(), "Help")]
+            vec![(keys.search.clone(), "Find"), (keys.sort.clone(), "Sort"), (keys.help.clone(), "Help")]
         }
         Doing::Away | Doing::Help | Doing::Typing | Doing::Sorting => Vec::new(),
     }
 }
 
-/// The key hints over the foot of `card`, under a line, in as many lines as they take. Returns the line's height, which
-/// is where what is above them ends. Without any there is no line.
-pub fn hints(pen: &Pen, card: Rect, hints: &[Hint]) -> f32 {
+/// Where a clicked hint's key waits for the app to take it.
+fn hint_id() -> Id {
+    Id::unique("hub-hint")
+}
+
+/// The press of the key whose hint was clicked, once. The app handles it with the frame's keys, so that the click does
+/// what the key does.
+pub fn clicked(ctx: &egui::Context) -> Option<egui::Event> {
+    ctx.data_mut(|data| data.remove_temp::<Option<Bind>>(hint_id())).flatten().and_then(|bind| input::stroke(&bind))
+}
+
+/// The key hints over the foot of `card`, under a line, in as many lines as they take, each clickable ([`clicked`]).
+/// Returns the line's height, which is where what is above them ends. Without any there is no line.
+pub fn hints(ui: &mut Ui, pen: &Pen, card: Rect, hints: &[Hint]) -> f32 {
     let u = pen.unit;
     if hints.is_empty() {
         return card.bottom() - 17.0 * u;
@@ -169,7 +181,7 @@ pub fn hints(pen: &Pen, card: Rect, hints: &[Hint]) -> f32 {
     let mut lines: Vec<Vec<&Hint>> = vec![Vec::new()];
     let mut x = left;
     for hint in hints {
-        let w = pen.pill_width(&hint.0, hint.1);
+        let w = pen.pill_width(&hint.0.label(), hint.1);
         if x + w > right && x > left {
             lines.push(Vec::new());
             x = left;
@@ -184,8 +196,21 @@ pub fn hints(pen: &Pen, card: Rect, hints: &[Hint]) -> f32 {
     for (i, line) in lines.iter().enumerate() {
         let y = top + (23.0 + i as f32 * 36.0) * u;
         let mut x = left;
-        for (key, does) in line.iter().map(|h| (&h.0, h.1)) {
-            x += pen.pill(pos2(x, y), key, does) + 8.0 * u;
+        for (bind, does) in line.iter().map(|h| (&h.0, h.1)) {
+            let key = bind.label();
+            let size = vec2(pen.pill_width(&key, does), 26.0 * u);
+            let rect = Rect::from_min_size(pos2(x, y - size.y / 2.0), size);
+            let id = ui.scope_id().with(("hint", does, card.left().to_bits()));
+            let response = ui.interact(rect, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            pen.pill(pos2(x, y), &key, does);
+            if response.hovered() {
+                pen.border(rect, KEY_RADIUS, oled::ACCENT);
+            }
+            if response.clicked() {
+                ui.data_mut(|data| data.insert_temp(hint_id(), Some(bind.clone())));
+                ui.ctx().request_repaint();
+            }
+            x += size.x + 8.0 * u;
         }
     }
     top
@@ -283,7 +308,7 @@ pub fn apps_card(
         let room = search_frame(&pen, rect, typed);
         search(ui, room, pen.font(14.0, Weight::Regular));
     }
-    let bottom = hints(&pen, rect, &foot(keys, doing));
+    let bottom = hints(ui, &pen, rect, &foot(keys, doing));
     let list = Rect::from_min_max(
         pos2(rect.left() + 17.0 * u, rect.top() + 73.0 * u),
         pos2(rect.right() - 17.0 * u, bottom.max(rect.top() + 73.0 * u)),
@@ -313,9 +338,8 @@ pub fn card(
         let y = head_line(rect, scale) + 15.0 * scale;
         pen.line(pos2(rect.left() + 17.0 * scale, y), pos2(rect.right() - 17.0 * scale, y));
     }
-    let sort = keys.sort.label();
-    let shown: Vec<_> = foot(keys, doing).into_iter().filter(|h| h.0 != sort).collect();
-    let bottom = hints(&pen, rect, &shown);
+    let shown: Vec<_> = foot(keys, doing).into_iter().filter(|h| h.0 != keys.sort).collect();
+    let bottom = hints(ui, &pen, rect, &shown);
     Rect::from_min_max(pos2(rect.left() + 17.0 * scale, top), pos2(rect.right() - 17.0 * scale, bottom.max(top)))
 }
 

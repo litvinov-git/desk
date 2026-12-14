@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// The corners of key pills.
-const KEY_RADIUS: f32 = 6.0;
+pub(crate) const KEY_RADIUS: f32 = 6.0;
 
 /// Which end of a line of text its position is.
 #[derive(Clone, Copy, PartialEq)]

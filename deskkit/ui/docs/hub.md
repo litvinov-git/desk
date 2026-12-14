@@ -19,7 +19,9 @@ search box. The colours are `theme::oled`, the font the desktop's.
   A key is hinted in one place, and only while pressing it does something: the foot is the place for find, sort and
   help; a choice with a name of its own on screen (a sort chip, a column's name, a process's action) carries its key
   itself, underlined, while it is asked for. The search box carries none.
-- `hints(pen, card, hints)`: the bar of key pills at a card's foot, in as many lines as they take; with none, no line.
+- `hints(ui, pen, card, hints)`: the bar of key pills at a card's foot, in as many lines as they take; with none, no
+  line. A click on a pill does what its key does: `clicked(ctx)` gives the app that press once, to handle with the
+  frame's keys.
 - `chip(...)`: a choice with a name, filled while in use; its key is underlined in it when the caller gives one, which is
   only while that key would do something (not on the order in use, unless that undoes its inversion).
 - `search_frame(pen, card, typed)`: the box around a search; the field in it is `Prompt::search_box`.

@@ -726,7 +726,10 @@ impl Hub {
         let now = ui.input(|i| i.time);
         // The events that were the rest of a tool's name, by their place.
         let mut eaten = Vec::new();
-        for (at, event) in ui.input(|i| i.events.clone()).into_iter().enumerate() {
+        // A clicked key hint comes as the press of its key, after the keys.
+        let mut events = ui.input(|i| i.events.clone());
+        events.extend(hub::clicked(ui.ctx()));
+        for (at, event) in events.into_iter().enumerate() {
             let rest = self.leaving.as_mut().map(|l| &mut l.1).or(self.rest.as_mut());
             if rest.is_some_and(|rest| rest.eats(&event, now)) {
                 eaten.push(at);
@@ -1195,6 +1198,41 @@ mod tests {
         let drawn = texts(&ctx, &mut hub, Vec::new());
         assert_eq!(hinted(&drawn), [0, 0, 0, 0, 0]);
         assert_eq!(drawn.iter().filter(|t| *t == "Invert").count(), 1);
+    }
+
+    #[test]
+    fn a_key_hint_does_on_a_click_what_its_key_does() {
+        let (ctx, mut hub) = (Context::default(), hub_of(3));
+        texts(&ctx, &mut hub, Vec::new());
+        texts(&ctx, &mut hub, stroke(Key::Escape, Default::default(), ""));
+        let click = |hub: &mut Hub, name: &str| {
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1080.0)));
+            let input = RawInput { screen_rect, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| hub.show(ui));
+            output.textures_delta.clear();
+            let at = output.shapes.iter().find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == name => Some(t.pos + t.galley.size() / 2.0),
+                _ => None,
+            });
+            let pos = at.unwrap_or_else(|| panic!("no hint {name}"));
+            let button = |pressed| Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            for events in [vec![Event::PointerMoved(pos)], vec![button(true)], vec![button(false)], Vec::new()] {
+                texts(&ctx, hub, events);
+            }
+        };
+        click(&mut hub, "Sort");
+        assert!(hub.prompt.mode == Mode::Sort);
+        texts(&ctx, &mut hub, stroke(Key::Escape, Default::default(), ""));
+        click(&mut hub, "Find");
+        assert!(hub.prompt.takes_text());
+        texts(&ctx, &mut hub, stroke(Key::Escape, Default::default(), ""));
+        click(&mut hub, "? Help");
+        assert!(hub.help);
     }
 
     #[test]

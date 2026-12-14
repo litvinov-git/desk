@@ -263,7 +263,8 @@ impl Gallery {
     /// One frame: the keys, then the sidebar and the page (or one of them), then the pointer's focus.
     fn draw(&mut self, ui: &mut egui::Ui) {
         let pointed = focus::pointed(ui);
-        let events = ui.input(|i| i.events.clone());
+        let mut events = ui.input(|i| i.events.clone());
+        events.extend(deskkit::hub::clicked(ui.ctx()));
         for event in &events {
             self.on_event(event);
         }
