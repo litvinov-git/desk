@@ -1,6 +1,6 @@
 //! What takes the apps' place when Space is pressed: the menu of the hub's own widgets and actions, and the widgets it
 //! shows (`tools`; the processes are the hub's own `Tasks`). And what is done outside for the actions: the screenshot,
-//! the lock and the power.
+//! the lock, the logout and the power.
 
 use std::{
     io::{BufRead, BufReader, Write},
@@ -131,7 +131,9 @@ pub fn perform(action: Action) {
                 apps::run("desk-lock");
             }
         }
-        // logind's, which elogind also answers.
+        // logind's, which elogind also answers. Ending the session is what every login manager waits for, whatever the
+        // compositor is.
+        Action::Logout => apps::run(r#"loginctl terminate-session "$XDG_SESSION_ID""#),
         Action::Reboot => apps::run("loginctl reboot"),
         Action::Shut => apps::run("loginctl poweroff"),
         Action::Top

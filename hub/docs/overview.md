@@ -36,7 +36,8 @@ EGL. Source in `hub/src/`:
   (`deskkit/ui/docs/menu.md`), and puts them away again; otherwise it types. Esc with nothing typed goes back to the apps,
   and a shown hub always starts on them. `screen` runs `desk-screenshot` on the screen as it is (the hub included: the
   compositor has no command to bring hidden windows back first); `lock` asks the compositor over its socket, else runs
-  `desk-lock`; `reboot` and `shut` are `loginctl reboot` / `poweroff`, with no further question.
+  `desk-lock`; `logout` ends the
+  session (`loginctl terminate-session`), which brings the login manager back; `reboot` and `shut` are `loginctl reboot` / `poweroff`, with no further question.
 - Brightness, volume and microphone are sliders. A change goes to the status thread: `wpctl`, else `pactl`, and logind's
   `SetBrightness` (never under 1%), then everything is read again.
 - Apps and processes each have their own search, sort and highlight, with the desktop's keys (default `Keymap`): `f`

@@ -568,7 +568,9 @@ impl Hub {
             Action::Wrk => self.open(Pane::Wrk),
             Action::Pic => self.open(Pane::Pic),
             Action::Mpd => self.open(Pane::Mpd),
-            Action::Screen | Action::Lock | Action::Reboot | Action::Shut => self.launch = Some(Start::System(action)),
+            Action::Screen | Action::Lock | Action::Logout | Action::Reboot | Action::Shut => {
+                self.launch = Some(Start::System(action))
+            }
         }
     }
 
@@ -1317,7 +1319,7 @@ mod tests {
         space_bar(ctx, hub);
         frame(ctx, hub, vec![Event::Text(name.into())]);
         frame(ctx, hub, Vec::new());
-        if matches!(name, "lock" | "reboot" | "shut") {
+        if matches!(name, "lock" | "logout" | "reboot" | "shut") {
             assert_eq!((hub.panes.shown, hub.panes.menu.prompt.query.as_str()), (Pane::Menu, name));
             press(ctx, hub, Key::Enter);
         }
@@ -1418,9 +1420,13 @@ mod tests {
 
     #[test]
     fn the_actions_that_leave_the_hub_are_asked_of_the_outside() {
-        for (name, action) in
-            [("screen", Action::Screen), ("lock", Action::Lock), ("reboot", Action::Reboot), ("shut", Action::Shut)]
-        {
+        for (name, action) in [
+            ("screen", Action::Screen),
+            ("lock", Action::Lock),
+            ("logout", Action::Logout),
+            ("reboot", Action::Reboot),
+            ("shut", Action::Shut),
+        ] {
             let (ctx, mut hub) = shown();
             run_action(&ctx, &mut hub, name);
             // Not launched: only what `launch` would do is looked at.

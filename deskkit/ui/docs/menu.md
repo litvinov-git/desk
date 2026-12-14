@@ -5,7 +5,7 @@ Space in the hub. Each is a card (`hub::card`) with a searched list and its own 
 devices start with none, so that the motion keys move (the networks': `networks.md`).
 
 - `actions::Menu`: `ACTIONS` in the order listed, what cannot be taken back last: top, net, blu, audio, clp, wrk, pic, mpd,
-  screen, lock, reboot, shut. `show` returns the one picked.
+  screen, lock, logout, reboot, shut. `show` returns the one picked.
 - `networks::Networks`: the network, several lists and a form of its own (`networks.md`).
 - `outputs::Outputs`: the sound's outputs or, by the chips and `panel`, its inputs, the default marked; Enter or a
   click makes one the default. `defaults` says which two are in use.

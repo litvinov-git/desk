@@ -25,13 +25,14 @@ pub enum Action {
     Mpd,
     Screen,
     Lock,
+    Logout,
     Reboot,
     Shut,
 }
 
 /// Each action with its name, what it does and its drawing, in the order listed. What cannot be taken back is last, so
 /// that Enter on a fresh list never does it.
-pub const ACTIONS: [(Action, &str, &str, Glyph); 12] = [
+pub const ACTIONS: [(Action, &str, &str, Glyph); 13] = [
     (Action::Top, "top", "Processes", Glyph::Cpu),
     (Action::Net, "net", "Wi-Fi networks", Glyph::Wifi),
     (Action::Blu, "blu", "Bluetooth devices", Glyph::Bluetooth),
@@ -42,6 +43,7 @@ pub const ACTIONS: [(Action, &str, &str, Glyph); 12] = [
     (Action::Mpd, "mpd", "Music player", Glyph::Music),
     (Action::Screen, "screen", "Take a screenshot", Glyph::Screen),
     (Action::Lock, "lock", "Lock the screen", Glyph::Lock),
+    (Action::Logout, "logout", "Back to the login screen", Glyph::Logout),
     (Action::Reboot, "reboot", "Restart the machine", Glyph::Restart),
     (Action::Shut, "shut", "Power off the machine", Glyph::Power),
 ];
@@ -49,11 +51,11 @@ pub const ACTIONS: [(Action, &str, &str, Glyph); 12] = [
 impl Action {
     /// The session's and the machine's power: never done without Enter.
     fn power(self) -> bool {
-        matches!(self, Self::Lock | Self::Reboot | Self::Shut)
+        matches!(self, Self::Lock | Self::Logout | Self::Reboot | Self::Shut)
     }
 }
 
-/// How what is typed opens an entry without Enter. Lock, reboot and shut always wait for it, whatever is set here.
+/// How what is typed opens an entry without Enter. Lock, logout, reboot and shut always wait for it, whatever is set here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Opening {
     /// As soon as what is typed can only mean one. Off, Enter is always needed.

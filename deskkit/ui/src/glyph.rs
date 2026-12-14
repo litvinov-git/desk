@@ -31,6 +31,8 @@ pub enum Glyph {
     Screen,
     Power,
     Restart,
+    /// A door with an arrow out of it.
+    Logout,
     /// A board with a clip, for the clipboard.
     Clipboard,
     /// A window with its title bar.
@@ -124,6 +126,11 @@ pub fn paint(painter: &Painter, glyph: Glyph, centre: Pos2, size: f32, color: Co
         Glyph::Power => {
             arc(8.0, 8.5, 5.5, 300.0, 600.0);
             line(&[(8.0, 1.5), (8.0, 8.0)]);
+        }
+        Glyph::Logout => {
+            line(&[(8.0, 2.5), (2.5, 2.5), (2.5, 13.5), (8.0, 13.5)]);
+            line(&[(6.0, 8.0), (14.0, 8.0)]);
+            line(&[(11.0, 5.0), (14.0, 8.0), (11.0, 11.0)]);
         }
         Glyph::Restart => {
             arc(8.0, 8.0, 5.5, 0.0, 300.0);

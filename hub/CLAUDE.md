@@ -1,6 +1,6 @@
 # hub
 
-The desktop's hub: the time and the machine beside the applications (and the processes, if the config asks), Space for the hub's own actions (top, net, audio, screen, lock, reboot, shut), thin lines between them, the focused one's title brighter, living on a wlr-layer-shell `BACKGROUND` surface
+The desktop's hub: the time and the machine beside the applications (and the processes, if the config asks), Space for the hub's own actions (top, net, audio, screen, lock, logout, reboot, shut), thin lines between them, the focused one's title brighter, living on a wlr-layer-shell `BACKGROUND` surface
 that covers every output, below all regular windows. It shows through on an empty workspace, and when the compositor
 hides the windows of a monitor (Super tapped alone). First draft: it works and is meant to be tuned.
 
@@ -36,7 +36,7 @@ Packaging follows the root convention: `just hub::pkg` builds `pkg/PKGBUILD` as 
 ## Care
 
 - `menu.rs` holds what takes the apps' place. The pickers (`net.rs`, `audio.rs`) run nothing until `Hub::go_live`, and
-  only `Start::launch` locks or powers off: tests do neither. Keep it so, and never try them on the user's machine.
+  only `Start::launch` locks, logs out or powers off: tests do neither. Keep it so, and never try them on the user's machine.
 - Test only in a nested compositor (`compositor/docs/testing.md`) with your own processes; the single-instance lock
   is per `WAYLAND_DISPLAY`, so a nested hub never meets the session's.
 - The hub lists and can end the user's processes. Try that only in a process namespace of its own, on processes the test
