@@ -1,7 +1,7 @@
 # Local package: builds the checkout this file lives in (no download), so
 # `just player::install` is the whole update. The checkout is the desk repository root.
 pkgname=mpdgrid
-pkgver=0.1.0.r154.gaed563c
+pkgver=0.1.0.r162.g7139e7a
 pkgrel=1
 pkgdesc='Album-focused MPD frontend (egui)'
 arch=(x86_64)

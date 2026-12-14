@@ -1,7 +1,7 @@
 # Local package: builds the checkout this file lives in (no download), so
 # `makepkg -fsi` in this directory is the whole update.
 pkgname=compositor
-pkgver=0.1.0.r154.gaed563c
+pkgver=0.1.0.r162.g7139e7a
 pkgrel=1
 pkgdesc='Minimal dwl-like Smithay compositor with named workspaces'
 arch=(x86_64)

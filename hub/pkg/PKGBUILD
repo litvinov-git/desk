@@ -1,13 +1,17 @@
 # Local package: builds the checkout this file lives in (no download), so
 # `just hub::install` is the whole update. The checkout is the desk repository root.
 pkgname=hub
-pkgver=0.1.0.r154.gaed563c
+pkgver=0.1.0.r162.g7139e7a
 pkgrel=1
 pkgdesc='Desktop hub: launcher, clock and system stats on a background layer surface'
 arch=(x86_64)
 url='https://github.com/litvinov-git/desk'
 license=(unknown)
 depends=(libxkbcommon mesa wayland)
+optdepends=('networkmanager: the action "net"'
+    'libpulse: the action "audio" (pactl)'
+    'desk-lock: the action "lock"'
+    'desk-screenshot: the action "screen"')
 makedepends=(cargo git)
 options=(!lto !debug)
 
