@@ -24,7 +24,7 @@ input).
 | Enter, Space | take the screen | take the window | take the region |
 | `w` | take the focused window | take the window | take the focused window |
 | `m` | take the screen | take its monitor | take its monitor |
-| `r` | choose a region | choose a region | |
+| `r` | choose a region | choose a region | nothing |
 | `i j k l`, arrows | light a window that way | the window that way | move by 20 |
 | Shift + those | | | resize by 20: right and down grow, left and up shrink |
 | Ctrl, with or without Shift | | | by 1 instead of 20 |
@@ -42,11 +42,14 @@ Under a compositor that does not do this, keys pressed before the overlay is up 
 | the focused window | `w` |
 | another window | motions, Space; or a click on it |
 | a region | a drag |
-| a region, adjusted | `r` (or a drag with Shift held), motions, Space |
+| a region, adjusted | `r` (or a drag with Shift held), drags or motions, Space |
 
+- A region asked for (`r`, the Region pill, `desk-screenshot region`) or kept with Shift is taken only when confirmed
+  (Enter, Space, a click inside it): a drag draws it anew. Esc goes back to the screen, where a drag takes at once
+  again.
 - Pointer: moving lights the window under it, or the monitor where there is none; a click takes what is lit under the
-  pointer; dragging with the left button takes the region when the button comes up, or with Shift held then keeps it to
-  be adjusted; the right button is Esc; the guide's pills can be clicked, and over them the pointer lights
+  pointer; dragging with the left button takes the region when the button comes up, unless it is to be adjusted (see
+  above); the right button is Esc; the guide's pills can be clicked, and over them the pointer lights
   nothing. A resting pointer lights nothing, so Enter takes the screen until the pointer moves.
 - The motions start from the focused window, and walk the windows of all monitors. Where no window lies that way they go
   to the monitor that way, so a monitor without windows can be chosen.
@@ -57,7 +60,8 @@ Under a compositor that does not do this, keys pressed before the overlay is up 
   list comes from the compositor's `window-areas` (shown windows, no titles); a compositor without that command gives
   only the focused window, and without the socket there is no window choice.
 - Binds are matched by `deskkit::input`, so they work on any keyboard layout, with exact modifiers. Only the motions
-  repeat while held. The guide shows only `w` and `r`; there is no `?`.
+  repeat while held. The guide shows only `w` and `r` (not `r` while a region is
+  being chosen); there is no `?`.
 - The motion keys come from `deskkit::keys::Keymap` (the defaults), `w`, `r` and `m` from `capture::Binds`; there is
   no config file.
 - Cancelling exits with status 1 and saves nothing.

@@ -605,7 +605,7 @@ fn capture_window(ui: &mut Ui, _: &mut State, _: &Ctx) {
     ui.painter().rect_filled(area, 0.0, egui::Color32::from_rgb(0x40, 0x48, 0x58));
     let lit = egui::Rect::from_min_size(area.min + egui::vec2(20.0, 80.0), egui::vec2(420.0, 280.0)).intersect(area);
     capture::shade(ui.painter(), area, Some(lit), &palette);
-    let entries = capture::entries(&Default::default(), true);
+    let entries = capture::entries(&Default::default(), true, capture::Target::Window);
     let entries: Vec<_> = entries.into_iter().map(|(entry, _)| entry).collect();
     capture::draw(ui, area, Some(lit), &entries, &palette, capture::Bar { avoid: false, shimmer: None });
 }
@@ -876,7 +876,7 @@ fn capture_overlay(ui: &mut Ui, _: &mut State, _: &Ctx) {
     painter.rect_filled(at(460.0, 20.0, 380.0, 340.0), 0.0, egui::Color32::from_rgb(0x98, 0xc4, 0x9c));
     let lit = at(200.0, 90.0, 440.0, 200.0);
     capture::shade(&painter, area, Some(lit), &palette);
-    let entries = capture::entries(&Default::default(), true);
+    let entries = capture::entries(&Default::default(), true, capture::Target::Region);
     let entries: Vec<_> = entries.into_iter().map(|(entry, _)| entry).collect();
     capture::draw(ui, area, Some(lit), &entries, &palette, capture::Bar { avoid: true, shimmer: None });
 }
@@ -887,7 +887,7 @@ fn capture_start(ui: &mut Ui, _: &mut State, _: &Ctx) {
     let area = ui.max_rect();
     ui.painter().rect_filled(area, 0.0, egui::Color32::from_rgb(0x40, 0x48, 0x58));
     ui.painter().rect_filled(area, 0.0, capture::veil(&palette));
-    let entries = capture::entries(&Default::default(), true);
+    let entries = capture::entries(&Default::default(), true, capture::Target::Screen);
     let entries: Vec<_> = entries.into_iter().map(|(entry, _)| entry).collect();
     capture::draw(ui, area, Some(area), &entries, &palette, capture::Bar { avoid: false, shimmer: Some(0.5) });
 }

@@ -20,7 +20,7 @@ const e = (key, name) => key.toLowerCase() === name[0].toLowerCase()
 // The guide's pills at the bottom, each on the window's colour to be read over the picture.
 const bar = `<div data-el="bar" style="position:absolute;left:8px;width:868px;top:${404 - 24 - 28 - 8}px;font-size:17px">` +
   `<style>[data-el=bar] .e { background:var(--window) }</style>` +
-  `<div class="guide">${e('W', 'Window')}${e('R', 'Region')}</div></div>`;
+  `<div class="guide">${e('W', 'Window')}</div></div>`;
 draft({ id: 'capture-overlay', title: 'Screenshot overlay', html:
   picture + shade + box('frame', 215, 105, 442, 202, 'border:1px solid var(--text)') + bar });
 }

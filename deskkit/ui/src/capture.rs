@@ -70,11 +70,12 @@ impl Default for Binds {
 }
 
 /// The guide's entries, each with what a click on it does: the two keys one cannot guess, to take a window (left out
-/// where there is none, `windows`) and to choose a region.
-pub fn entries(binds: &Binds, windows: bool) -> Vec<(Entry, Action)> {
+/// where there is none, `windows`) and to choose a region (left out while one is being chosen, as `target` says).
+pub fn entries(binds: &Binds, windows: bool, target: Target) -> Vec<(Entry, Action)> {
     let entry = |bind: &Bind, name: &str, action| (widgets::entry(&bind.label(), name, false), action);
     let window = windows.then(|| entry(&binds.window, "window", Action::Window));
-    window.into_iter().chain([entry(&binds.region, "region", Action::Region)]).collect()
+    let region = (target != Target::Region).then(|| entry(&binds.region, "region", Action::Region));
+    window.into_iter().chain(region).collect()
 }
 
 /// The colour laid over everything that would not be taken.

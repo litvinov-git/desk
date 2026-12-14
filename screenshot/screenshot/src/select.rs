@@ -65,6 +65,8 @@ pub struct Select {
     pointed: bool,
     /// The last region, kept when stepping back so that it can be returned to.
     region: Option<(usize, Rect)>,
+    /// A region was asked for, or a drag was kept: further drags draw it anew, and it is taken only when confirmed.
+    adjusting: bool,
     drag: Option<Drag>,
 }
 
@@ -90,6 +92,7 @@ impl Select {
             focused: window,
             pointed: false,
             region: None,
+            adjusting: false,
             drag: None,
         }
     }
@@ -173,6 +176,7 @@ impl Select {
                 }
                 self.target = Target::Region;
                 self.pointed = false;
+                self.adjusting = true;
             }
             Action::Back => {
                 self.drag = None;
@@ -183,6 +187,7 @@ impl Select {
                 self.monitor = self.lit_monitor();
                 self.target = Target::Screen;
                 self.pointed = false;
+                self.adjusting = false;
             }
         }
         Outcome::Choosing
@@ -311,12 +316,13 @@ impl Select {
         self.drag = Some(Drag { monitor, from: at, moved: false, made: false });
     }
 
-    /// The left button came up: the end of a drag, which takes its region (`keep`: leaves it to be adjusted), or a
-    /// click, which takes what is lit under the pointer.
+    /// The left button came up: the end of a drag, which takes its region unless it is to be adjusted (a region was
+    /// asked for, or `keep`), or a click, which takes what is lit under the pointer.
     pub fn release(&mut self, at: (f64, f64), keep: bool) -> Outcome {
         let Some(drag) = self.drag.take() else { return Outcome::Choosing };
         if drag.moved {
-            return if drag.made && !keep { self.take() } else { Outcome::Choosing };
+            self.adjusting |= drag.made && keep;
+            return if drag.made && !self.adjusting { self.take() } else { Outcome::Choosing };
         }
         match self.lit(drag.monitor) {
             Some(rect) if contains(rect, at) => self.take(),
@@ -525,6 +531,33 @@ mod tests {
         assert_eq!(kept.release((600.0, 500.0), false), Outcome::Choosing);
         kept.press(0, (50.0, 40.0));
         assert_eq!(kept.release((50.0, 40.0), false), Outcome::Take(0, Some(Rect::new(10, 20, 100, 50))));
+    }
+
+    #[test]
+    fn a_region_asked_for_is_taken_only_when_confirmed() {
+        let drag = |select: &mut Select, from: (f64, f64), to: (f64, f64)| {
+            select.press(0, from);
+            select.pointer_moved(0, to);
+            select.release(to, false)
+        };
+        let mut asked = select();
+        press(&mut asked, Key::R);
+        // Each drag draws it anew.
+        assert_eq!(drag(&mut asked, (10.0, 20.0), (110.0, 70.0)), Outcome::Choosing);
+        assert_eq!(drag(&mut asked, (30.0, 40.0), (230.0, 140.0)), Outcome::Choosing);
+        assert_eq!(press(&mut asked, Key::Enter), Outcome::Take(0, Some(Rect::new(30, 40, 200, 100))));
+        asked.press(0, (50.0, 60.0));
+        assert_eq!(asked.release((50.0, 60.0), false), Outcome::Take(0, Some(Rect::new(30, 40, 200, 100))));
+        // Back on the screen a drag takes at once again.
+        press(&mut asked, Key::Escape);
+        assert_eq!(drag(&mut asked, (10.0, 20.0), (110.0, 70.0)), Outcome::Take(0, Some(Rect::new(10, 20, 100, 50))));
+
+        // A drag kept with Shift is being adjusted too.
+        let mut kept = select();
+        kept.press(0, (10.0, 20.0));
+        kept.pointer_moved(0, (110.0, 70.0));
+        assert_eq!(kept.release((110.0, 70.0), true), Outcome::Choosing);
+        assert_eq!(drag(&mut kept, (30.0, 40.0), (230.0, 140.0)), Outcome::Choosing);
     }
 
     #[test]

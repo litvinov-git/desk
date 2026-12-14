@@ -427,8 +427,11 @@ impl App {
             let lit = lit.map(|r| {
                 egui::Rect::from_min_size(egui::pos2(r.x as f32, r.y as f32), egui::vec2(r.w as f32, r.h as f32))
             });
-            let entries =
-                if guide { capture::entries(&overlay.binds, overlay.select.has_windows()) } else { Vec::new() };
+            let entries = if guide {
+                capture::entries(&overlay.binds, overlay.select.has_windows(), overlay.select.target())
+            } else {
+                Vec::new()
+            };
             let shown: Vec<_> = entries.iter().map(|(entry, _)| entry.clone()).collect();
             let viewport = egui::ViewportInfo { native_pixels_per_point: Some(s as f32), ..Default::default() };
             let input = egui::RawInput {

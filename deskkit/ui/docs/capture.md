@@ -6,8 +6,8 @@ draft is `deskkit/mockup/drafts/capture-overlay.js`. What is chosen and what key
 
 - `Target` (screen, window, region), `Action` (what a clicked guide entry asks for), `Binds` (`w` window, `r` region,
   `m` monitor: the overlay's own keys, next to the `Keymap`).
-- `entries(binds, windows)`: the guide's entries, `W` Window (left out without any) and `R` Region, the same whatever
-  is lit.
+- `entries(binds, windows, target)`: the guide's entries, `W` Window (left out without any windows) and `R` Region
+  (left out while a region is being chosen).
 - `draw(ui, screen, lit, entries, palette, bar)`: a 1 pt frame in the text colour around `lit` (just outside it, along
   the screen's edge for a whole screen) and the guide, `widgets::guide`'s pills in 17 pt, at the bottom with no bar
   behind them. With `Bar::avoid` (a region being adjusted) it goes to the top when `lit` reaches under it and not under
