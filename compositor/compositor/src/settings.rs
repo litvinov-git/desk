@@ -29,6 +29,13 @@ pub struct Config {
     /// How long keys are held for a program started by `Action::Open`, and then forgotten.
     pub typeahead_timeout: Duration,
     pub border: Border,
+    /// Pixels between tiles, and between them and the edges; 0 for none.
+    pub gap: i32,
+    /// A tiled window that is the only one seen gets no gap and square corners.
+    pub smart_gaps: bool,
+    /// How round windows' corners are, in pixels, the border's included; 0 keeps them square. A window that fills
+    /// its monitor stays square.
+    pub corner_radius: i32,
     /// 0xRRGGBBAA, like all colors.
     pub background: u32,
     /// Pixels a divider moves per resize.

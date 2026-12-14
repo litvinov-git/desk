@@ -1,7 +1,7 @@
 # compositor
 
 A minimal Smithay compositor in the spirit of dwl. All configuration is
-compile-time: edit the values in `compositor/src/config.rs` and rebuild. The types are in
+compile-time (but for the wallpaper, see Looks): edit the values in `compositor/src/config.rs` and rebuild. The types are in
 `compositor/src/settings.rs`, and only `main.rs` reads the configuration, handing it to the
 core.
 
@@ -16,6 +16,25 @@ Without a flag it runs nested if `WAYLAND_DISPLAY` or `DISPLAY` is set, and on
 the hardware otherwise.
 
 X11 applications need `xwayland-satellite`.
+
+## Looks
+
+Three values in `config.rs`; 8 px gaps and corners as shipped:
+
+- `gap`: pixels between tiles, and between them and the screen's edges.
+- `corner_radius`: how round windows' corners are, the border's included. Popups are not rounded.
+- `smart_gaps` (on): a tiled window that is the only one seen (one tile, or monocle) gets no gap and square corners.
+  Floating windows over it do not count. A fullscreen window never has either.
+
+The wallpaper is the one thing read while running, from `~/.config/desk/compositor.toml`, as the lock and the hub
+read theirs (`wallpaper/` in the desk repository). Without the file the background is `Config::background`.
+
+    wallpaper = "~/Pictures/picture.jpg"   # jpeg or png
+    blur = 24                              # radius on a monitor 1080 high; 0 keeps it sharp
+    dim = 50                               # percent darker
+
+It is looked at again when the monitors or the workspaces they show change; `compositor wallpaper` prepares it at
+once. It shows in gaps, round corners and translucent windows, and on an empty workspace without the hub.
 
 ## Extending from the configuration
 

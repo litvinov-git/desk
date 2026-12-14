@@ -31,7 +31,7 @@ use crate::{
     input::{InputState, devices::xkb_config},
     ipc::Ipc,
     model::workspaces::Workspaces,
-    render::{capture::Captures, cursor::Cursor},
+    render::{Corners, capture::Captures, cursor::Cursor, paper::Paper},
     settings::Config,
     wm::arrange::Placed,
 };
@@ -82,6 +82,9 @@ pub struct State {
     pub ipc: Ipc,
     pub cursor: Cursor,
     pub captures: Captures,
+    pub paper: Paper,
+    /// The shaders for rounded corners, once tried.
+    pub corners: Option<Option<Corners>>,
     pub input: InputState,
     pub needs_redraw: bool,
 }
@@ -167,6 +170,8 @@ impl State {
             lock_client: None,
             ipc: Ipc::default(),
             captures: Captures::default(),
+            paper: Paper::default(),
+            corners: None,
             needs_redraw: true,
         })
     }
@@ -187,5 +192,15 @@ impl State {
         self.refresh_focus();
         self.refresh_pointer();
         self.type_held_keys();
+        self.follow_wallpaper();
+    }
+
+    fn follow_wallpaper(&mut self) {
+        let monitors = self.outputs.iter().map(|output| {
+            let size = self.output_rect(output).size;
+            (size.w.max(0) as u32, size.h.max(0) as u32)
+        });
+        let monitors = monitors.collect();
+        self.paper.follow(monitors, &self.workspaces.shown);
     }
 }

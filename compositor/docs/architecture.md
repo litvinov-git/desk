@@ -18,6 +18,17 @@ keyboard and pointer focus), then draws if `needs_redraw` was set.
 - `render/mod.rs` `State::elements` is the single description of what a monitor
   shows. The backends and screen capture all use it.
 
+## Corners, gaps and the wallpaper
+
+`render/corners.rs`: a window's content is drawn with a texture shader that cuts it to a rounded rectangle found in
+the framebuffer (`gl_FragCoord`, through the frame's projection, so every output transform works), and its border is a
+pixel shader ring. Such elements have no `underlying_storage`: on a DRM plane they would show unclipped. Their opaque
+regions leave the corners out. Gaps are applied around the dwindle tree (`gap_area`, `gapped` in `wm/arrange.rs`);
+`model/` knows nothing of them.
+
+`render/paper.rs`: a thread has `compositor wallpaper` prepare the pictures (nothing is decoded in the compositor),
+reads them and sends them over a calloop channel; the pixels are dropped once a texture is made of them.
+
 ## Type-ahead (`input/typeahead.rs`)
 
 A bind with `Action::Open` starts a program that takes the keyboard, with an `XDG_ACTIVATION_TOKEN`. Key events are

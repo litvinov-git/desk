@@ -127,6 +127,10 @@ pub const CONFIG: Config = Config {
         focused: 0xffeecd88,
         unfocused: 0x4a4a4aff,
     },
+    gap: 8,
+    smart_gaps: true,
+    corner_radius: 8,
+    // Under the wallpaper, which is set in `~/.config/desk/compositor.toml`.
     background: 0x000000ff,
     resize_step: 200,
     keyboard: Keyboard {

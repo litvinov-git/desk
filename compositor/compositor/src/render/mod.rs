@@ -1,8 +1,10 @@
 //! Builds what is drawn on a monitor.
 
 pub mod capture;
+mod corners;
 pub mod cursor;
 mod frames;
+pub mod paper;
 
 use smithay::{
     backend::renderer::{
@@ -15,7 +17,7 @@ use smithay::{
             texture::TextureRenderElement,
             utils::CropRenderElement,
         },
-        gles::{GlesRenderer, GlesTexture},
+        gles::{GlesRenderer, GlesTexture, element::PixelShaderElement},
         utils::CommitCounter,
     },
     desktop::{PopupManager, layer_map_for_output},
@@ -27,6 +29,9 @@ use smithay::{
 };
 
 use crate::{model::layout::Rect, state::State, wm::arrange::Placed};
+use corners::Rounded;
+
+pub use corners::Programs as Corners;
 
 render_elements! {
     pub Element<=GlesRenderer>;
@@ -35,6 +40,8 @@ render_elements! {
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     Texture=TextureRenderElement<GlesTexture>,
     Cropped=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
+    Rounded=Rounded,
+    Ring=PixelShaderElement,
 }
 
 /// 0xRRGGBBAA as the premultiplied color the renderer expects.
@@ -139,7 +146,7 @@ impl State {
         }
         // Before the layer map is locked: finding the windows needs it too.
         let mut windows = Vec::new();
-        self.window_elements(renderer, monitor, screen.loc, &mut windows);
+        self.window_elements(renderer, monitor, screen, &mut windows);
         let has_windows = !self.visible(monitor).is_empty();
         let map = layer_map_for_output(output);
         let layers = |renderer: &mut GlesRenderer, layer: Layer, elements: &mut Vec<Element>| {
@@ -164,16 +171,38 @@ impl State {
         elements.append(&mut windows);
         layers(renderer, Layer::Bottom, &mut elements);
         layers(renderer, Layer::Background, &mut elements);
+        drop(map);
+        elements.extend(
+            self.paper
+                .element(renderer, screen.size)
+                .map(Element::Texture),
+        );
         elements
     }
 
+    /// The shaders for rounded corners, made on first use; `None` without them.
+    fn corner_programs(&mut self, renderer: &mut GlesRenderer) -> Option<Corners> {
+        if self.config.corner_radius <= 0 {
+            return None;
+        }
+        self.corners
+            .get_or_insert_with(|| {
+                Corners::compile(renderer)
+                    .inspect_err(|err| tracing::warn!(?err, "corners stay square"))
+                    .ok()
+            })
+            .clone()
+    }
+
     fn window_elements(
-        &self,
+        &mut self,
         renderer: &mut GlesRenderer,
         monitor: usize,
-        origin: Point<i32, Logical>,
+        screen: Rect,
         elements: &mut Vec<Element>,
     ) {
+        let origin = screen.loc;
+        let rounding = self.corner_programs(renderer);
         let focused = self.focused_window();
         let windows = self.visible(monitor);
 
@@ -201,7 +230,28 @@ impl State {
             } else {
                 border.unfocused
             });
-            elements.extend(borders(placed, origin, tint, is_focused));
+            // A window that fills its monitor keeps the monitor's corners.
+            let radius = if placed.square || placed.rect == screen {
+                0
+            } else {
+                let half = placed.rect.size.w.min(placed.rect.size.h) / 2;
+                self.config.corner_radius.clamp(0, half.max(0))
+            };
+            let rounding = rounding.as_ref().filter(|_| radius > 0);
+            match rounding {
+                Some(programs) if placed.border > 0 => {
+                    let mut area = placed.rect;
+                    area.loc -= origin;
+                    elements.push(Element::Ring(programs.border(
+                        &placed.window,
+                        area,
+                        tint,
+                        placed.border,
+                        radius,
+                    )));
+                }
+                _ => elements.extend(borders(placed, origin, tint, is_focused)),
+            }
 
             let Some(surface) = placed.window.wl_surface() else {
                 continue;
@@ -216,9 +266,16 @@ impl State {
                 placed.surface_origin() - origin,
                 Kind::Unspecified,
             );
+            let content = content.to_physical(1);
+            let inner = (radius - placed.border).max(0);
             elements.extend(tree.into_iter().filter_map(|element| {
-                CropRenderElement::from_element(element, 1.0, content.to_physical(1))
-                    .map(Element::Cropped)
+                let element = CropRenderElement::from_element(element, 1.0, content)?;
+                Some(match rounding {
+                    Some(programs) if inner > 0 => {
+                        Element::Rounded(Rounded::new(element, content, inner, programs))
+                    }
+                    _ => Element::Cropped(element),
+                })
             }));
         }
     }

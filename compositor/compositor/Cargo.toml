@@ -7,6 +7,7 @@ edition = "2024"
 calloop = { version = "0.14", features = ["signals"] }
 libc = "0.2"
 protocol.workspace = true
+wallpaper.workspace = true
 smithay-drm-extras = { git = "https://github.com/Smithay/smithay.git", rev = "385347e83565e46de0379283e0e8209a4b6bcd55" }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

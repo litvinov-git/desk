@@ -20,9 +20,19 @@ use smithay::reexports::{
 
 use crate::{backend::Backend, state::State};
 
-const USAGE: &str = "usage: compositor [--winit | --tty] [-c COMMAND]";
+const USAGE: &str = "usage: compositor [--winit | --tty] [-c COMMAND]
+       compositor wallpaper    prepare the wallpaper now (the compositor also does, when the config has changed)
+The wallpaper, its blur and dimming are set in ~/.config/desk/compositor.toml:
+    wallpaper = \"~/Pictures/picture.jpg\"
+    blur = 24    # radius on a monitor 1080 high; 0 keeps it sharp
+    dim = 50     # percent darker";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // A short run of its own: it decodes the picture (`render/paper.rs`).
+    if std::env::args().nth(1).as_deref() == Some("wallpaper") && std::env::args().len() == 2 {
+        return Ok(render::paper::WALLPAPER.apply()?);
+    }
+
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| "info,smithay=warn".into());
     tracing_subscriber::fmt()
@@ -69,6 +79,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     tracing::info!(socket = ?state.socket_name, "listening");
     state.start_ipc();
+    let socket = state.socket_name.clone();
+    if let Err(err) = state.paper.start(&handle, socket) {
+        tracing::warn!(%err, "no wallpaper");
+    }
     handle.insert_source(lock_signal, |_, _, state| state.lock_screen())?;
     state.start_lock_watchdog();
 

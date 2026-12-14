@@ -10,7 +10,8 @@ This is the `compositor/` project of the desk monorepo (see the root `CLAUDE.md`
 prompt the compositor starts for grants). Paths in this file and in `docs/` are relative to this directory; shell commands run
 from the repository root (`~/desk`).
 
-The paragraph above is the original brief. Read these before changing things:
+The paragraph above is the original brief. Since then the user asked for optional gaps, rounded corners and a
+wallpaper (`README.md`, Looks). Read these before changing things:
 
 - `README.md`: what the compositor does, its keys and its source layout.
 - `docs/architecture.md`: how the code fits together and what to watch out for.

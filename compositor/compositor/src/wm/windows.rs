@@ -16,7 +16,7 @@ use smithay::{
     },
 };
 
-use super::arrange::{set_tile, set_tiled};
+use super::arrange::{gap_area, gapped, set_tile, set_tiled};
 use crate::{
     model::layout::{Mode, Rect},
     state::State,
@@ -124,15 +124,15 @@ impl State {
             let area = self.area_of(placement.workspace);
             let ws = &self.workspaces.list[placement.workspace];
             let window = Window::new_wayland_window(toplevel.clone());
-            let (mut tile, count) = ws.preview(window, area);
-            let mode = if wants_fullscreen(toplevel) {
-                Mode::Monocle
-            } else {
-                ws.mode
-            };
+            let fullscreen = wants_fullscreen(toplevel);
+            let mode = if fullscreen { Mode::Monocle } else { ws.mode };
+            let gap = self.gap(mode, ws.tree.windows().len() + 1, fullscreen);
+            let inner = gap_area(area, gap);
+            let (mut tile, count) = ws.preview(window, inner);
             if mode == Mode::Monocle {
-                tile = area;
+                tile = inner;
             }
+            let tile = gapped(tile, gap);
             set_tile(toplevel, tile, self.border_width(mode, count), area);
         }
         toplevel.send_configure();
