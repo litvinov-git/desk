@@ -421,7 +421,7 @@ impl Hub {
         self.leave_when_quiet(ui);
         let mut columns = hub::columns(ui.max_rect(), self.processes);
         if self.panes.shown_tool().is_some_and(|tool| tool.fills()) {
-            return self.show_filled(ui, ui.max_rect(), columns.scale);
+            return self.show_filled(ui, ui.max_rect());
         }
         // Not twice: in the apps' place they are not also beside it.
         if self.panes.shown == Pane::Top {
@@ -431,8 +431,6 @@ impl Hub {
             self.shares.follow(&mut self.tasks, &self.reading.processes);
         }
         hub::separators(ui, &columns);
-        // The list follows the UI zoom, the cards do not.
-        let unit = columns.scale * ui.ctx().zoom_factor();
         let mut regions = Regions::default();
         regions.add(Region::Apps, focus::area(columns.apps));
         match columns.tasks {
@@ -448,24 +446,24 @@ impl Hub {
             let sorts = SORTS.map(|(_, letter, name, _)| (letter, name));
             let rect = columns.machine.unwrap_or(columns.apps);
             let processes = self.processes || self.panes.shown == Pane::Top;
-            hub::keys(ui, rect, columns.scale, &self.keys, &sorts, processes);
+            hub::keys(ui, rect, &self.keys, &sorts, processes);
         } else if let Some(rect) = columns.machine {
             let (time, date) = self.time.clone();
             let shown = monitor::Shown { reading: &self.reading, history: &self.history, status: &self.status };
             let time = monitor::Time { time: &time, date: &date };
-            if let Some(set) = monitor::show(ui, rect, columns.scale, time, shown) {
+            if let Some(set) = monitor::show(ui, rect, time, shown) {
                 self.set(set);
                 ui.ctx().request_repaint();
             }
         }
         let pointed = focus::pointed(ui) && !std::mem::take(&mut self.arrived);
         if !(self.help && columns.machine.is_none()) {
-            self.middle(ui, columns.apps, columns.scale, unit, pointed);
+            self.middle(ui, columns.apps, pointed);
         }
         if let Some(rect) = columns.tasks {
             let focused = self.focus == Region::Tasks;
             let help = self.help;
-            let place = Place { rect, scale: columns.scale, unit, keys: &self.keys, focused, pointed, help };
+            let place = Place { rect, keys: &self.keys, focused, pointed, help };
             let act = self.tasks.show(ui, place, &self.reading);
             if let Some(act) = act {
                 self.carry_out(act);
@@ -474,7 +472,7 @@ impl Hub {
     }
 
     /// A tool that takes all the room: nothing is beside it.
-    fn show_filled(&mut self, ui: &mut Ui, rect: egui::Rect, scale: f32) {
+    fn show_filled(&mut self, ui: &mut Ui, rect: egui::Rect) {
         self.focus = Region::Apps;
         let mut regions = Regions::default();
         regions.add(Region::Apps, focus::area(rect));
@@ -484,8 +482,7 @@ impl Hub {
             return ui.ctx().request_repaint();
         }
         let pointed = focus::pointed(ui) && !std::mem::take(&mut self.arrived);
-        let unit = scale * ui.ctx().zoom_factor();
-        self.middle(ui, rect, scale, unit, pointed);
+        self.middle(ui, rect, pointed);
     }
 
     /// The mini hub: the header, and under it what has the apps' place.
@@ -501,7 +498,7 @@ impl Hub {
         mini::frame(ui, &areas);
         if self.panes.shown_tool().is_some_and(|tool| tool.fills()) {
             // Inside the card's round corners and border.
-            return self.show_filled(ui, areas.card.shrink(8.0 * areas.scale), areas.scale);
+            return self.show_filled(ui, areas.card.shrink(8.0));
         }
         let mut regions = Regions::default();
         regions.add(Region::Apps, focus::area(areas.card));
@@ -547,8 +544,7 @@ impl Hub {
                 }
             }
         }
-        let unit = mini::list_unit(&areas, ui.ctx());
-        self.middle(ui, body, areas.scale, unit, pointed);
+        self.middle(ui, body, pointed);
     }
 
     /// Changes the machine, and shows the change before it is read back.
@@ -565,16 +561,14 @@ impl Hub {
     }
 
     /// The middle column: the apps, or what has their place.
-    fn middle(&mut self, ui: &mut Ui, rect: egui::Rect, scale: f32, unit: f32, pointed: bool) {
+    fn middle(&mut self, ui: &mut Ui, rect: egui::Rect, pointed: bool) {
         let focused = self.focus == Region::Apps;
         let help = self.help;
         match self.panes.shown {
-            Pane::Apps => self.apps_card(ui, rect, scale, unit, pointed),
+            Pane::Apps => self.apps_card(ui, rect, pointed),
             Pane::Menu => {
                 let menu = &mut self.panes.menu;
-                if let Some(action) =
-                    menu.show(ui, Place { rect, scale, unit, keys: &self.keys, focused, pointed, help })
-                {
+                if let Some(action) = menu.show(ui, Place { rect, keys: &self.keys, focused, pointed, help }) {
                     match menu.take_rest() {
                         // Not while its name is still being typed: the rest would be for what it starts.
                         Some(rest) if action == Action::Screen => {
@@ -590,7 +584,7 @@ impl Hub {
             }
             Pane::Top => {
                 let tasks = &mut self.tasks;
-                let place = Place { rect, scale, unit, keys: &self.keys, focused, pointed, help };
+                let place = Place { rect, keys: &self.keys, focused, pointed, help };
                 let act = tasks.show(ui, place, &self.reading);
                 if let Some(act) = act {
                     self.carry_out(act);
@@ -598,7 +592,7 @@ impl Hub {
             }
             // A tool: the panes left are the tools'.
             _ => {
-                let place = Place { rect, scale, unit, keys: &self.keys, focused, pointed, help };
+                let place = Place { rect, keys: &self.keys, focused, pointed, help };
                 if let Some(tool) = self.panes.tool() {
                     tool.show(ui, place);
                 }
@@ -821,30 +815,25 @@ impl Hub {
     }
 
     /// The search box, the sort chips, and under them the applications as rows.
-    fn apps_card(&mut self, ui: &mut Ui, rect: egui::Rect, scale: f32, unit: f32, pointed: bool) {
+    fn apps_card(&mut self, ui: &mut Ui, rect: egui::Rect, pointed: bool) {
         let mut chips: Vec<_> =
             SORTS.iter().map(|&(sort, letter, _, label)| Chip::new(letter, label).on(sort == self.sort)).collect();
         chips.push(Chip::new(INVERT, "Invert").on(self.reverse));
         let has_keys = self.focus == Region::Apps;
-        let typed = has_keys && self.prompt.takes_text();
         let doing = hub::Doing::of(&self.prompt, has_keys, self.help);
         let hint = hub::search_hint(self.apps.len(), "application", "applications");
-        let prompt = &mut self.prompt;
-        let search = |ui: &mut Ui, room, font| {
-            prompt.search_box(ui, "hub", room, font, &hint, has_keys);
-        };
-        let (room, picked) = hub::apps_card(ui, rect, scale, doing, typed, &chips, &self.keys, search);
+        let search = ("hub", hint.as_str());
+        let (room, picked) = hub::apps_card(ui, rect, doing, &chips, &self.keys, &mut self.prompt, search, has_keys);
         if let Some(letter) = picked {
             self.pick_sort(letter);
             ui.ctx().request_repaint();
         }
         let results = self.results();
         let command = apps::command(&self.prompt.query).map(str::to_string);
-        let height = hub::row_height(unit);
-        let size = height / theme::metrics(ui.ctx()).row;
+        let size = hub::ROW / theme::metrics(ui.ctx()).row;
         let ctx = ui.ctx().clone();
         // Pixels of the largest icon drawn: sharper ones are rendered when it grows.
-        let px = (hub::ICON * unit * ctx.pixels_per_point()).ceil() as u32;
+        let px = (hub::ICON * ctx.pixels_per_point()).ceil() as u32;
         if px > self.icon_px {
             self.icon_px = px;
             self.textures.clear();
@@ -855,11 +844,11 @@ impl Hub {
         let lit = has_keys && prompt.item;
         let picked = items::list(&mut list, prompt, lit, pointed, results.len(), size, |ui, i, lit| {
             let Row::App(at) = results[i] else {
-                return hub::command_row(ui, unit, lit, command.as_deref().unwrap_or_default());
+                return hub::command_row(ui, lit, command.as_deref().unwrap_or_default());
             };
             let app = &apps[at];
             let icon = icon(&ctx, lookup, textures, *icon_px, app);
-            hub::app_row(ui, unit, lit, &app.name, &app.description, icon)
+            hub::app_row(ui, lit, &app.name, &app.description, icon)
         });
         if let Some(&row) = picked.and_then(|i| results.get(i)) {
             // Taken now: closing the search, just below, empties what was typed.

@@ -19,7 +19,7 @@ pub use model::{
 };
 
 use crate::{
-    card::{self, Letter},
+    card::{self, Letter, Rows},
     fields::Secret,
     input::{self, Pressed},
     keys::Keymap,
@@ -140,10 +140,8 @@ pub struct Networks {
     form: Option<Box<Form>>,
     /// What went wrong, until the next key.
     error: Option<String>,
-    /// The item the highlight was put on.
-    chosen: Option<Item>,
-    /// The verbs of the highlighted item were asked for.
-    wanted: bool,
+    /// The highlight goes with its item, whose verbs may be asked for.
+    rows: Rows<Item>,
     /// A list of networks has come, and with it whether the search stays open.
     settled: bool,
 }
@@ -170,8 +168,7 @@ impl Default for Networks {
             password: None,
             form: None,
             error: None,
-            chosen: None,
-            wanted: false,
+            rows: Rows::default(),
             settled: false,
         }
     }
@@ -367,7 +364,7 @@ impl Networks {
         if !self.verbs(&item).is_empty() {
             // Their letters are not typed into the search.
             self.prompt.leave_field();
-            self.chosen = Some(item.clone());
+            self.rows.choose(item.clone());
             self.asking = Some((item, false));
         }
     }
@@ -478,7 +475,8 @@ impl Networks {
         if !typing {
             self.prompt.close_search();
         }
-        (self.asking, self.chosen, self.error) = (None, None, None);
+        (self.asking, self.error) = (None, None);
+        self.rows.choose(None);
     }
 
     fn rescan(&mut self) -> Option<Act> {
@@ -554,10 +552,9 @@ impl Networks {
             self.switch(View::Wifi);
             return (None, false);
         }
-        match crate::hub::unsorted_event(keys, event, &mut self.prompt) {
+        match self.rows.key(keys, event, &mut self.prompt) {
             routing::Listed::Help => return (None, true),
-            routing::Listed::Options => self.wanted = self.prompt.item,
-            routing::Listed::Done | routing::Listed::Sort(_) => {}
+            routing::Listed::Options | routing::Listed::Done | routing::Listed::Sort(_) => {}
         }
         (None, false)
     }

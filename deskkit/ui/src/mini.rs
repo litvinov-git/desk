@@ -1,9 +1,9 @@
 //! The mini hub: a card the size of a large launcher, over the windows. A header of what is worth a glance (the time,
 //! the battery, the processors, the memory, the connection; or what the tool shown says about itself) over the card
-//! that takes the apps' place in the hub (`hub::apps_card`, `hub::card` and the tools'). Drafted in
+//! that takes the apps' place in the hub (`hub::apps_card`, `card::Card` and the tools'). Drafted in
 //! `deskkit/mockup/free/mini.html`; sizes and positions are the ones there. It has no wallpaper.
 
-use egui::{Color32, Pos2, Rect, Ui, Vec2, pos2, vec2};
+use egui::{Align, Align2, Color32, Layout, Pos2, Rect, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2};
 use fastframe_fonts::Weight;
 
 use crate::{
@@ -11,62 +11,75 @@ use crate::{
     hub,
     keys::Keymap,
     outputs::Change,
-    pen::{At, Pen},
     system::Reading,
-    text,
-    theme::oled,
+    text, widgets,
 };
 
-/// The card, at a scale of one.
+/// The card, in points.
 pub const SIZE: Vec2 = vec2(760.0, 580.0);
 /// The header's height; the rest is the list's card.
 const HEAD: f32 = 150.0;
 const RADIUS: f32 = 14.0;
 /// What the screen around the card is covered with, so that the card stands out from the windows.
 pub const DIM: Color32 = Color32::from_black_alpha(128);
-/// The list's rows are a little smaller than the hub's on a large screen.
-const LIST: f32 = 0.9;
 /// Where the header's figures begin, right of the clock.
 const BESIDE: f32 = 245.0;
 
 /// Where the card and its two parts are.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Areas {
-    /// The draft's unit here.
-    pub scale: f32,
     pub card: Rect,
     pub head: Rect,
-    /// What a `hub::card` is drawn in.
+    /// What a `card::Card` is drawn in.
     pub body: Rect,
 }
 
-/// The card as large as `rect` lets it be at its proportions, in the middle.
+/// The card in the middle of `rect`, smaller where `rect` is.
 pub fn areas(rect: Rect) -> Areas {
-    let scale = (rect.width() / SIZE.x).min(rect.height() / SIZE.y);
-    let card = Rect::from_center_size(rect.center(), SIZE * scale);
-    let split = card.top() + HEAD * scale;
+    let card = Rect::from_center_size(rect.center(), SIZE.min(rect.size()));
+    let split = card.top() + HEAD;
     let head = Rect::from_min_max(card.min, pos2(card.right(), split));
     let body = Rect::from_min_max(pos2(card.left(), split), card.max);
-    Areas { scale, card, head, body }
+    Areas { card, head, body }
 }
 
-/// The unit of what is listed in the body: that of the card, with the UI zoom.
-pub fn list_unit(areas: &Areas, ctx: &egui::Context) -> f32 {
-    areas.scale * ctx.zoom_factor() * LIST
-}
-
-/// Gives `ui` the hub's colours and paints the card: black with round corners and a thin border. Around it nothing is
-/// painted.
+/// Paints the card: the ground's colour with round corners and a thin border. Around it nothing is painted.
 pub fn frame(ui: &mut Ui, areas: &Areas) {
-    hub::colours(ui);
-    let pen = Pen::new(ui, areas.scale);
-    pen.plate(areas.card, RADIUS, oled::GROUND);
-    pen.border(areas.card, RADIUS, oled::LINE);
+    let line = Stroke::new(1.0, widgets::outline(ui));
+    ui.painter().rect(areas.card, RADIUS, widgets::ground(ui), line, StrokeKind::Inside);
 }
 
-/// The thin line under the header.
-fn split(pen: &Pen, areas: &Areas) {
-    pen.rule(areas.card, areas.head.bottom() - 0.5);
+/// A line of text of the header, its middle at `at` from the header's corner.
+#[allow(clippy::too_many_arguments)]
+fn says(
+    ui: &Ui,
+    areas: &Areas,
+    at: Pos2,
+    side: Align2,
+    text: &str,
+    size: f32,
+    weight: Weight,
+    color: Color32,
+    room: f32,
+) {
+    widgets::text(ui.painter(), areas.head.min + at.to_vec2(), side, text, size, weight, color, room);
+}
+
+/// The thin line under the header and the time and date at its left, whatever else it says.
+fn clock(ui: &Ui, areas: &Areas, time: &str, date: &str) {
+    let line = Stroke::new(1.0, widgets::outline(ui));
+    ui.painter().hline(areas.card.shrink(hub::INSET).x_range(), areas.head.bottom() - 0.5, line);
+    let (ink, dim, room) = (widgets::ink(ui), widgets::dim(ui), BESIDE - 35.0);
+    says(ui, areas, pos2(19.0, 62.0), Align2::LEFT_CENTER, time, 50.0, Weight::SemiBold, ink, room);
+    says(ui, areas, pos2(21.0, 104.0), Align2::LEFT_CENTER, date, 13.0, Weight::Regular, dim, room);
+}
+
+/// A name in small capitals and its figure under it, their middles at `lines` below `left` of the header.
+fn figure(ui: &Ui, areas: &Areas, left: Pos2, room: f32, name: &str, (value, color): (&str, Color32), lines: [f32; 2]) {
+    let at = |line: f32| pos2(left.x, left.y + line);
+    let (name, dim) = (name.to_uppercase(), widgets::dim(ui));
+    says(ui, areas, at(lines[0]), Align2::LEFT_CENTER, &name, 11.0, Weight::SemiBold, dim, room);
+    says(ui, areas, at(lines[1]), Align2::LEFT_CENTER, value, 19.0, Weight::SemiBold, color, room);
 }
 
 /// The network in use: its name, empty without one, and what kind it is ("Wi-Fi · -52 dBm", "Wired").
@@ -122,39 +135,23 @@ fn stats(brief: &Brief<'_>) -> Vec<Stat> {
 
 /// The header with the time and the machine in brief.
 pub fn brief(ui: &mut Ui, areas: &Areas, brief: Brief<'_>) {
-    let pen = Pen::new(ui, areas.scale);
-    split(&pen, areas);
-    clock(&pen, areas, brief.time, brief.date);
-    let at = |x: f32, y: f32| areas.head.min + vec2(x, y) * areas.scale;
-    let u = areas.scale;
+    clock(ui, areas, brief.time, brief.date);
     let stats = stats(&brief);
     let last = stats.len() - 1;
     for (i, stat) in stats.iter().enumerate() {
         let x = BESIDE + i as f32 * 125.0;
         // The last one, a name, has all the room that is left.
-        let width = if i == last { 739.0 - x } else { 104.0 };
-        let color = card::battery_color(stat.low, oled::INK);
-        figure(&pen, at(x, 0.0), width * u, stat.name, (&stat.value, color), [44.0, 68.0]);
-        pen.text(at(x, 95.0), At::Left, &stat.under, 12.5, Weight::Regular, oled::DIM, width * u);
+        let width = if i == last { areas.card.width() - 21.0 - x } else { 104.0 };
+        let color = card::battery_color(stat.low, widgets::ink(ui));
+        figure(ui, areas, pos2(x, 0.0), width, stat.name, (&stat.value, color), [44.0, 68.0]);
+        let dim = widgets::dim(ui);
+        says(ui, areas, pos2(x, 95.0), Align2::LEFT_CENTER, &stat.under, 12.5, Weight::Regular, dim, width);
         if let Some(share) = stat.share {
-            pen.bar_in(Rect::from_min_size(at(x, 112.0), vec2(width, 4.0) * u), share, color);
+            let rect = Rect::from_min_size(areas.head.min + vec2(x, 111.0), vec2(width, 6.0));
+            let mut bar = ui.new_child(UiBuilder::new().max_rect(rect));
+            widgets::bar(&mut bar, width, share, color);
         }
     }
-}
-
-/// The time and date at the header's left, whatever else it says.
-fn clock(pen: &Pen, areas: &Areas, time: &str, date: &str) {
-    let at = |x: f32, y: f32| areas.head.min + vec2(x, y) * areas.scale;
-    let room = (BESIDE - 35.0) * areas.scale;
-    pen.text(at(19.0, 62.0), At::Left, time, 50.0, Weight::SemiBold, oled::INK, room);
-    pen.text(at(21.0, 104.0), At::Left, date, 13.0, Weight::Regular, oled::DIM, room);
-}
-
-/// A name in small capitals and its figure under it, their middles at `lines` below `left`.
-fn figure(pen: &Pen, left: Pos2, room: f32, name: &str, (value, color): (&str, Color32), lines: [f32; 2]) {
-    let y = |line: f32| pos2(left.x, left.y + line * pen.unit);
-    pen.caps(y(lines[0]), name, room);
-    pen.text(y(lines[1]), At::Left, value, 19.0, Weight::SemiBold, color, room);
 }
 
 /// The most figures [`info`] shows, in two rows.
@@ -163,39 +160,31 @@ const MOST: usize = 8;
 /// The header with what a tool says about its subject beside the clock, as (name, value): up to three in a row, or four
 /// where there are more than six; two rows at most.
 pub fn info(ui: &mut Ui, areas: &Areas, time: &str, date: &str, pairs: &[(String, String)]) {
-    let pen = Pen::new(ui, areas.scale);
-    split(&pen, areas);
-    clock(&pen, areas, time, date);
-    let u = areas.scale;
+    clock(ui, areas, time, date);
     let pairs = &pairs[..pairs.len().min(MOST)];
     let across = match pairs.len() {
         0..=3 => pairs.len().max(1),
         4..=6 => 3,
         _ => 4,
     };
-    let width = (SIZE.x - 21.0 - BESIDE) / across as f32;
+    let width = (areas.card.width() - 21.0 - BESIDE) / across as f32;
     let two = pairs.len() > across;
     for (i, (name, value)) in pairs.iter().enumerate() {
         let (row, column) = (i / across, i % across);
-        let left = areas.head.min + vec2(BESIDE + column as f32 * width, row as f32 * 58.0) * u;
+        let left = pos2(BESIDE + column as f32 * width, row as f32 * 58.0);
         let lines = if two { [32.0, 55.0] } else { [44.0, 68.0] };
-        figure(&pen, left, (width - 16.0) * u, name, (value, oled::INK), lines);
+        let ink = widgets::ink(ui);
+        figure(ui, areas, left, width - 16.0, name, (value, ink), lines);
     }
 }
 
-/// The most processors whose figures are written under their bars.
-const NUMBERED: usize = 16;
-
 /// The header of the processes: the time, and each processor's load as a bar.
 pub fn cores(ui: &mut Ui, areas: &Areas, time: &str, date: &str, reading: &Reading) {
-    let pen = Pen::new(ui, areas.scale);
-    split(&pen, areas);
-    clock(&pen, areas, time, date);
-    let u = areas.scale;
-    let at = |x: f32, y: f32| areas.head.min + vec2(x, y) * u;
-    let right = SIZE.x - 21.0;
+    clock(ui, areas, time, date);
+    let right = areas.card.width() - 21.0;
+    let dim = widgets::dim(ui);
     let name = format!("CPU {:.0}%", reading.cpu * 100.0);
-    pen.text(at(BESIDE, 30.0), At::Left, &name, 11.0, Weight::SemiBold, oled::DIM, 160.0 * u);
+    says(ui, areas, pos2(BESIDE, 30.0), Align2::LEFT_CENTER, &name, 11.0, Weight::SemiBold, dim, 160.0);
     let mut said = Vec::new();
     if let Some(mhz) = reading.frequency {
         said.push(text::ghz(mhz));
@@ -207,31 +196,12 @@ pub fn cores(ui: &mut Ui, areas: &Areas, time: &str, date: &str, reading: &Readi
     if reading.uptime > 0 {
         said.push(format!("up {}", text::duration(reading.uptime)));
     }
-    pen.text(at(right, 30.0), At::Right, &said.join(" · "), 12.0, Weight::Regular, oled::DIM, 420.0 * u);
-    let count = reading.cores.len();
-    if count == 0 {
-        return;
-    }
-    let gap = if count > 32 { 1.0 } else { 4.0 };
-    let width = ((right - BESIDE - gap * (count - 1) as f32) / count as f32).min(80.0);
-    let numbered = count <= NUMBERED;
-    let (top, bottom) = (46.0, if numbered { 112.0 } else { 128.0 });
-    for (i, &load) in reading.cores.iter().enumerate() {
-        let x = BESIDE + i as f32 * (width + gap);
-        let room = Rect::from_min_max(at(x, top), at(x + width, bottom));
-        let round = (width / 3.0).min(3.0);
-        pen.plate(room, round, oled::RAISE);
-        let lit = room.height() * load.clamp(0.0, 1.0);
-        if lit >= 1.0 {
-            let bar = Rect::from_min_max(pos2(room.left(), room.bottom() - lit), room.max);
-            pen.plate(bar, round.min(lit / 2.0), oled::INK);
-        }
-        if numbered {
-            let number = format!("{:.0}", load * 100.0);
-            let middle = at(x + width / 2.0, 127.0);
-            pen.text(middle, At::Center, &number, 11.0, Weight::Regular, oled::DIM, (width + gap) * u);
-        }
-    }
+    let said = said.join(" · ");
+    says(ui, areas, pos2(right, 30.0), Align2::RIGHT_CENTER, &said, 12.0, Weight::Regular, dim, 420.0);
+    let size = vec2(right - BESIDE, 90.0);
+    let room = Rect::from_min_size(areas.head.min + vec2(BESIDE, 46.0), size);
+    let mut bars = ui.new_child(UiBuilder::new().max_rect(room));
+    widgets::cores(&mut bars, &reading.cores, size);
 }
 
 /// A device in use: its name, its level (0 to 1, more where amplified) and whether it is silenced.
@@ -243,7 +213,7 @@ pub struct Sound {
 }
 
 /// The header of the sound: the time, and the output and the input in use, each with its mute button and its volume's
-/// slider, level with the time and the date. Returns what one of them asks for, and whether of the input.
+/// slider. Returns what one of them asks for, and whether of the input.
 pub fn sound(
     ui: &mut Ui,
     areas: &Areas,
@@ -252,26 +222,26 @@ pub fn sound(
     output: Option<&Sound>,
     input: Option<&Sound>,
 ) -> Option<(bool, Change)> {
-    let pen = Pen::new(ui, areas.scale);
-    split(&pen, areas);
-    clock(&pen, areas, time, date);
-    let u = areas.scale;
-    let at = |x: f32, y: f32| areas.head.min + vec2(x, y) * u;
-    let right = SIZE.x - 21.0;
-    let left = BESIDE + 40.0;
+    clock(ui, areas, time, date);
+    let width = areas.card.width() - 21.0 - BESIDE;
     let mut asked = None;
-    for (is_input, device, top, none) in [(false, output, 49.0, "No output"), (true, input, 86.0, "No input")] {
-        let button = at(BESIDE + 14.0, top + 9.5);
+    for (is_input, device, top, none) in [(false, output, 38.0, "No output"), (true, input, 92.0, "No input")] {
         let id = ui.scope_id().with(("sound", is_input));
+        let line = Rect::from_min_size(areas.head.min + vec2(BESIDE, top + 10.0), vec2(width, 28.0));
+        let builder = UiBuilder::new().id_salt(id).max_rect(line).layout(Layout::left_to_right(Align::Center));
+        let mut row = ui.new_child(builder);
         let Some(Sound { name, level, muted }) = device else {
-            pen.round(button, 14.0, card::sound_glyph(is_input, true), false);
-            pen.text(at(left, top + 9.5), At::Left, none, 14.0, Weight::Regular, oled::DIM, (right - left) * u);
+            row.spacing_mut().item_spacing.x = 10.0;
+            widgets::round(&mut row, None, card::sound_glyph(is_input, true), false);
+            let dim = widgets::dim(&row);
+            widgets::label(&mut row, none, 14.0, Weight::Regular, dim);
             continue;
         };
-        pen.text(at(left, top), At::Left, name, 14.0, Weight::Medium, oled::INK, (right - left) * u);
+        let ink = widgets::ink(ui);
+        let at = pos2(BESIDE + 38.0, top);
+        says(ui, areas, at, Align2::LEFT_CENTER, name, 14.0, Weight::Medium, ink, width - 38.0);
         let control = Level { glyph: card::sound_glyph(is_input, *muted), level: *level, muted: *muted, mutes: true };
-        let track = Rect::from_min_max(at(left, top + 16.0), at(right - 56.0, top + 22.0));
-        if let Some(change) = control.show(ui, &pen, id, button, Some(track), at(right, top + 19.0)) {
+        if let Some(change) = control.show(&mut row, id, width) {
             asked = Some((is_input, change));
         }
     }
@@ -280,15 +250,16 @@ pub fn sound(
 
 /// The keybinds list over the whole card, in two columns: `hub::keys`' list for a card that is wide and not tall.
 pub fn keys(ui: &mut Ui, areas: &Areas, keys: &Keymap, sorts: &[(char, &str)], processes: bool) {
-    let u = areas.scale;
-    Pen::new(ui, u).title(areas.card, "Keys", "", false);
+    let dim = widgets::dim(ui);
+    let at = areas.card.min + vec2(21.0, 23.0);
+    widgets::text(ui.painter(), at, Align2::LEFT_CENTER, "KEYS", 12.0, Weight::SemiBold, dim, areas.card.width());
     let pairs = hub::key_list(keys, sorts, processes);
-    let top = areas.card.top() + 49.0 * u;
-    let width = (areas.card.width() - 42.0 * u - 24.0 * u) / 2.0;
+    let top = areas.card.top() + 49.0;
+    let width = (areas.card.width() - 42.0 - 24.0) / 2.0;
     for (i, column) in pairs.chunks(pairs.len().div_ceil(2).max(1)).enumerate() {
-        let left = areas.card.left() + 21.0 * u + i as f32 * (width + 24.0 * u);
-        let room = Rect::from_min_max(pos2(left, top), pos2(left + width, areas.card.bottom() - 17.0 * u));
-        hub::key_column(ui, room, if i == 0 { "keys" } else { "more keys" }, column, 13.0 * u);
+        let left = areas.card.left() + 21.0 + i as f32 * (width + 24.0);
+        let room = Rect::from_min_max(pos2(left, top), pos2(left + width, areas.card.bottom() - 17.0));
+        hub::key_column(ui, room, if i == 0 { "keys" } else { "more keys" }, column, 13.0);
     }
 }
 
@@ -301,10 +272,12 @@ mod tests {
     fn the_card_keeps_its_shape_in_any_room() {
         let room = |w, h| areas(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
         let full = room(760.0, 580.0);
-        assert_eq!((full.scale, full.card.size()), (1.0, SIZE));
+        assert_eq!(full.card.size(), SIZE);
         assert_eq!((full.head.bottom(), full.body.bottom()), (HEAD, SIZE.y));
         let small = room(380.0, 580.0);
-        assert_eq!((small.scale, small.card.center()), (0.5, pos2(190.0, 290.0)));
+        assert_eq!((small.card.size(), small.card.center()), (vec2(380.0, 580.0), pos2(190.0, 290.0)));
+        // A larger screen does not make it larger.
+        assert_eq!(room(1920.0, 1080.0).card.size(), SIZE);
         // About seven tenths of the card are the list's.
         assert!((full.body.height() / full.card.height() - 0.74).abs() < 0.05);
     }

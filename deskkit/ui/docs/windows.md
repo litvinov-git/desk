@@ -1,6 +1,6 @@
 # `windows`: the open windows
 
-The hub's `wrk`: a card (`hub::card`) with the open windows, searched by title and application id, each a row
+The hub's `wrk`: a card (`card::Card`) with the open windows, searched by title and application id, each a row
 (`hub::beside_row`) with its icon, title, application id and, where known, its workspace; the focused one says so.
 
 - Enter or a click: `Act::Focus`. The app ends the visit.

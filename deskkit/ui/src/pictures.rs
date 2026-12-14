@@ -7,8 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::{
     card::{self, Card, Chip, Say},
     grid,
-    hub::Place,
-    hub::{self, Pen},
+    hub::{self, Place},
     image::Picture,
     input, items,
     keys::Keymap,
@@ -16,9 +15,9 @@ use crate::{
     prompt::Prompt,
     routing::Listed,
     search::fuzzy,
-    theme::oled,
+    widgets,
 };
-use egui::{Event as Input, Key, Rect, TextureHandle, Ui, pos2, vec2};
+use egui::{Event as Input, Key, TextureHandle, Ui, vec2};
 
 /// The smallest a tile's picture is wide, and its height to its width.
 const TILE: f32 = 150.0;
@@ -198,9 +197,7 @@ impl Pictures {
             n if n > 0 && !self.listing => format!("Search {n} pictures in {}…", self.folder),
             _ => "Search pictures…".to_string(),
         };
-        let (room, _) = Card::new("pictures", &hint).show(ui, &place, &mut self.prompt);
-        let Place { rect, scale, unit, focused, pointed, .. } = place;
-        let pen = Pen::new(ui, scale);
+        let mut card = Card::new("pictures", &hint).show(ui, &place, &mut self.prompt);
         let say = match (&self.error, &self.note) {
             (Some(error), _) => Say::Error(error),
             _ if self.busy => Say::Plain("Setting…"),
@@ -211,8 +208,8 @@ impl Pictures {
         let folders: Vec<String> = self.folders().iter().map(|f| f.to_string()).collect();
         // The directories take the head's line while there is nothing to say.
         if folders.is_empty() || self.error.is_some() || self.note.is_some() || self.busy {
-            say.show(ui, &pen, rect, card::width(&pen, rect));
-        } else if let Some(at) = chips(ui, &pen, rect, &folders, self.shown) {
+            say.show(&mut card.head);
+        } else if let Some(at) = chips(&mut card.head, &folders, self.shown) {
             self.show_folder(at);
             ui.ctx().request_repaint();
         }
@@ -231,21 +228,19 @@ impl Pictures {
             } else {
                 format!("No jpg or png pictures in {}", self.folder)
             };
-            hub::nothing(&pen, room, &none);
+            hub::nothing(&mut card.body, &none);
         }
-        let mut area = hub::list_ui(ui, room, "pictures");
-        area.style_mut().text_styles.values_mut().for_each(|font| font.size = 13.0 * unit);
+        let area = &mut card.body;
         // A tile still without its picture shows on the black ground.
-        area.visuals_mut().faint_bg_color = oled::RAISE;
-        let gap = vec2(10.0, 8.0) * unit;
-        area.spacing_mut().item_spacing = gap;
-        let opts = grid::Opts { min_side: TILE * unit, aspect: SHAPE, text_h: 44.0 * unit };
-        let lit = focused && self.prompt.item;
+        area.visuals_mut().faint_bg_color = widgets::raise(area);
+        area.spacing_mut().item_spacing = vec2(10.0, 8.0);
+        let opts = grid::Opts { min_side: TILE, aspect: SHAPE, text_h: 44.0 };
+        let lit = place.focused && self.prompt.item;
         let pictures = &self.pictures;
         let current = self.current.as_deref();
         // In one directory its name says nothing on every tile.
         let cut = self.only().map_or(0, |folder| folder.len() + 1);
-        let picked = items::grid(&mut area, &mut self.prompt, lit, pointed, listed.len(), &opts, |ui, i, fit, lit| {
+        let picked = items::grid(area, &mut self.prompt, lit, place.pointed, listed.len(), &opts, |ui, i, fit, lit| {
             let picture = &pictures[listed[i]];
             let in_use = if Some(picture.path.as_path()) == current { "in use" } else { "" };
             let texture = thumbnail(&picture.path);
@@ -262,11 +257,11 @@ fn folder_of(name: &str) -> Option<&str> {
 
 /// "All" and the directories as chips on the head's line, the one shown filled. Where they do not fit, the first ones
 /// give way to it. Returns the place of one that was clicked.
-fn chips(ui: &mut Ui, pen: &Pen, card: Rect, folders: &[String], shown: usize) -> Option<usize> {
+fn chips(ui: &mut Ui, folders: &[String], shown: usize) -> Option<usize> {
     let names = std::iter::once("All").chain(folders.iter().map(String::as_str));
     let all: Vec<_> = names.enumerate().map(|(at, name)| Chip::new(at, name).on(at == shown)).collect();
-    let room = card.width() - 34.0 * pen.unit;
-    let fit = |part: &[Chip<usize>]| card::chips_width(pen, part) <= room;
+    let room = ui.available_width();
+    let fit = |part: &[Chip<usize>]| card::chips_width(ui, part) <= room;
     let mut first = 0;
     while first < shown && !fit(&all[first..=shown]) {
         first += 1;
@@ -275,8 +270,7 @@ fn chips(ui: &mut Ui, pen: &Pen, card: Rect, folders: &[String], shown: usize) -
     while end > shown + 1 && !fit(&all[first..end]) {
         end -= 1;
     }
-    let at = pos2(card.left() + 17.0 * pen.unit, hub::head_line(card, pen.unit));
-    card::chips(ui, pen, at, &all[first..end])
+    card::chips(ui, &all[first..end])
 }
 
 /// The head's line for apps whose own config keeps another wallpaper than the desktop's, `files` being those configs.
@@ -317,12 +311,12 @@ mod tests {
             pictures.event(event, &keys);
         }
         let mut act = None;
-        let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 400.0));
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 400.0));
         let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
         let mut output = ctx.run_ui(input, |ui| {
             act = pictures.show(
                 ui,
-                Place { rect: screen, scale: 1.0, unit: 1.0, keys: &keys, focused: true, pointed: false, help: false },
+                Place { rect: screen, keys: &keys, focused: true, pointed: false, help: false },
                 |_| None,
             );
         });

@@ -6,19 +6,19 @@
 //! the highlight and the text being typed are kept here.
 
 use crate::{
-    hub::{self, At, Pen},
+    hub,
     input::{self, arrow},
     items,
     keys::Keymap,
     nav::{Direction, Nav},
     prompt::Prompt,
     routing::{self, Command},
-    theme::{self, oled},
+    theme, widgets,
 };
-use egui::{Event, Key, Rect, Sense, Ui, pos2, vec2};
+use egui::{Align2, Event, FontId, Key, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use fastframe_fonts::Weight;
 
-/// The height of a row at the draft's scale.
+/// The height of a row.
 pub const ROW: f32 = 32.0;
 
 /// Text that is not to be read back: it is never printed, and its memory is overwritten when it is dropped. (The events
@@ -314,14 +314,13 @@ impl Fields {
         &mut self,
         ui: &mut Ui,
         room: Rect,
-        unit: f32,
         salt: &str,
         focused: bool,
         pointed: bool,
         rows: &[Row],
     ) -> Option<Change> {
         self.settle(rows, true);
-        let size = ROW * unit / theme::metrics(ui.ctx()).row;
+        let size = ROW / theme::metrics(ui.ctx()).row;
         let mut list = hub::list_ui(ui, room, salt);
         let lit = focused && self.prompt.item;
         let typing = self.editing.is_some();
@@ -331,7 +330,7 @@ impl Fields {
         let before = self.prompt.selected;
         let picked = items::list(&mut list, &mut self.prompt, lit, pointed, rows.len(), size, |ui, i, lit| {
             let edited = editing.as_ref().filter(|e| e.at == i);
-            draw(ui, unit, lit, &rows[i], edited)
+            draw(ui, lit, &rows[i], edited)
         });
         if self.prompt.selected != before && rows.get(self.prompt.selected).is_some_and(|r| r.value == Value::Heading) {
             self.prompt.selected = before;
@@ -349,105 +348,103 @@ impl Fields {
     }
 }
 
-fn draw(ui: &mut Ui, unit: f32, lit: bool, row: &Row, editing: Option<&Editing>) -> egui::Response {
+fn draw(ui: &mut Ui, lit: bool, row: &Row, editing: Option<&Editing>) -> egui::Response {
     let heading = row.value == Value::Heading;
     let sense = if heading { Sense::hover() } else { Sense::click() };
-    let (rect, mut response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW * unit), sense);
-    let pen = Pen::new(ui, unit);
+    let (rect, mut response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), sense);
+    let (ink, dim, soft) = (widgets::ink(ui), widgets::dim(ui), widgets::soft(ui));
     let y = rect.center().y;
-    let left = rect.left() + 12.0 * unit;
-    let right = rect.right() - 12.0 * unit;
+    let left = rect.left() + widgets::PAD;
+    let right = rect.right() - widgets::PAD;
+    let says = |x: f32, y: f32, text: &str, size: f32, weight: Weight, color, room: f32| {
+        widgets::text(ui.painter(), pos2(x, y), Align2::LEFT_CENTER, text, size, weight, color, room)
+    };
     if heading {
-        let low = rect.bottom() - 10.0 * unit;
-        let width = pen.caps(pos2(left, low), &row.name, right - left);
-        let from = left + width + 10.0 * unit;
+        let low = rect.bottom() - 10.0;
+        let name = row.name.to_uppercase();
+        let width = says(left, low, &name, 11.0, Weight::SemiBold, dim, right - left);
+        let from = left + width + 10.0;
         if from < right {
-            pen.line(pos2(from, low), pos2(right, low));
+            ui.painter().hline(from..=right, low, Stroke::new(1.0, widgets::outline(ui)));
         }
         // Not to be highlighted by the pointer.
         return ui.interact(Rect::NOTHING, response.id.with("heading"), Sense::hover());
     }
     if lit || editing.is_some() {
-        pen.plate(rect, 8.0, oled::RAISE);
+        widgets::plate(ui, rect, widgets::raise(ui));
     }
     if !matches!(row.value, Value::Info(_)) {
         response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     }
-    let split = rect.left() + (rect.width() * 0.36).min(200.0 * unit);
+    let split = rect.left() + (rect.width() * 0.36).min(200.0);
     let (color, weight) = match &row.value {
         _ if row.wrong => (ui.visuals().error_fg_color, Weight::Regular),
-        Value::Button(_) => (oled::INK, Weight::Medium),
-        _ => (oled::DIM, Weight::Regular),
+        Value::Button(_) => (ink, Weight::Medium),
+        _ => (dim, Weight::Regular),
     };
-    pen.text(pos2(left, y), At::Left, &row.name, 13.0, weight, color, split - left - 8.0 * unit);
+    says(left, y, &row.name, 13.0, weight, color, split - left - 8.0);
     let room = right - split;
     let text = |s: &str, color| {
-        pen.text(pos2(split, y), At::Left, s, 14.0, Weight::Regular, color, room);
+        says(split, y, s, 14.0, Weight::Regular, color, room);
     };
     if let Some(editing) = editing {
-        edit_box(&pen, Rect::from_min_max(pos2(split - 8.0 * unit, rect.top()), rect.max), editing);
+        edit_box(ui, Rect::from_min_max(pos2(split - 8.0, rect.top()), rect.max), editing);
         return response;
     }
     match &row.value {
-        Value::Text { text: value, hint } if value.is_empty() => text(hint, oled::DIM),
-        Value::Text { text: value, .. } => text(value, oled::INK),
-        Value::Secret { typed: 0, saved: true, .. } => text("••••••••  saved", oled::DIM),
-        Value::Secret { typed: 0, hint, .. } => text(hint, oled::DIM),
-        Value::Secret { typed, .. } => text(&"•".repeat((*typed).min(32)), oled::INK),
+        Value::Text { text: value, hint } if value.is_empty() => text(hint, dim),
+        Value::Text { text: value, .. } => text(value, ink),
+        Value::Secret { typed: 0, saved: true, .. } => text("••••••••  saved", dim),
+        Value::Secret { typed: 0, hint, .. } => text(hint, dim),
+        Value::Secret { typed, .. } => text(&"•".repeat((*typed).min(32)), ink),
         Value::Choice { options, at } => {
             let chosen = options.get(*at).map_or("", String::as_str);
-            let width =
-                pen.text(pos2(split, y), At::Left, chosen, 14.0, Weight::Regular, oled::INK, room - 40.0 * unit);
+            let width = says(split, y, chosen, 14.0, Weight::Regular, ink, room - 40.0);
             if lit {
-                let after = pos2(split + width + 12.0 * unit, y);
-                pen.text(after, At::Left, "‹ ›", 14.0, Weight::Regular, oled::DIM, room);
+                says(split + width + 12.0, y, "‹ ›", 14.0, Weight::Regular, dim, room);
             }
         }
         Value::Switch(on) => {
-            let track = Rect::from_min_size(pos2(split, y - 8.0 * unit), vec2(30.0, 16.0) * unit);
-            switch(&pen, track, *on);
+            switch(ui, Rect::from_min_size(pos2(split, y - 8.0), vec2(30.0, 16.0)), *on);
         }
-        Value::Info(value) => text(value, oled::SOFT),
-        Value::Button(note) => text(note, oled::DIM),
+        Value::Info(value) => text(value, soft),
+        Value::Button(note) => text(note, dim),
         Value::Heading => {}
     }
     response
 }
 
 /// A switch in `track`: filled with its knob at the right when on.
-pub(crate) fn switch(pen: &Pen, track: Rect, on: bool) {
-    let u = pen.unit;
+pub(crate) fn switch(ui: &Ui, track: Rect, on: bool) {
     if on {
-        pen.plate(track, 8.0, oled::INK);
+        ui.painter().rect_filled(track, 8.0, widgets::ink(ui));
     } else {
-        pen.border(track, 8.0, oled::LINE);
+        ui.painter().rect_stroke(track, 8.0, Stroke::new(1.0, widgets::outline(ui)), StrokeKind::Inside);
     }
-    let x = if on { track.right() - 8.0 * u } else { track.left() + 8.0 * u };
-    let knob = Rect::from_center_size(pos2(x, track.center().y), vec2(10.0, 10.0) * u);
-    pen.plate(knob, 5.0, if on { oled::GROUND } else { oled::DIM });
+    let x = if on { track.right() - 8.0 } else { track.left() + 8.0 };
+    let knob = Rect::from_center_size(pos2(x, track.center().y), vec2(10.0, 10.0));
+    ui.painter().rect_filled(knob, 5.0, if on { widgets::ground(ui) } else { widgets::dim(ui) });
 }
 
 /// The box a text is typed in, with its caret. Text longer than the box runs out at its left.
-fn edit_box(pen: &Pen, rect: Rect, editing: &Editing) {
-    let u = pen.unit;
-    let rect = rect.shrink2(vec2(0.0, 2.0 * u));
-    pen.plate(rect, 8.0, oled::GROUND);
-    pen.border(rect, 8.0, oled::ACCENT);
-    let inner = rect.shrink2(vec2(8.0 * u, 0.0));
+fn edit_box(ui: &Ui, rect: Rect, editing: &Editing) {
+    let ink = widgets::ink(ui);
+    let rect = rect.shrink2(vec2(0.0, 2.0));
+    widgets::plate(ui, rect, widgets::ground(ui));
+    let radius = theme::radius(ui.ctx());
+    ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, widgets::focus_line(ui)), StrokeKind::Inside);
+    let inner = rect.shrink2(vec2(8.0, 0.0));
     let shown = |s: &str| if editing.secret { "•".repeat(s.chars().count()) } else { s.to_string() };
-    let font = pen.font(14.0, Weight::Regular);
-    let width = |s: String| pen.painter.layout_no_wrap(s, font.clone(), oled::INK).size().x;
+    let font = FontId::proportional(14.0);
+    let width = |s: String| ui.painter().layout_no_wrap(s, font.clone(), ink).size().x;
     let caret = width(shown(&editing.text[..editing.cursor]));
     let shift = (caret - inner.width() + 2.0).max(0.0);
-    let painter = pen.painter.with_clip_rect(inner.expand(1.0).intersect(pen.painter.clip_rect()));
-    let galley = painter.layout_no_wrap(shown(&editing.text), font.clone(), oled::INK);
+    let painter = ui.painter().with_clip_rect(inner.expand(1.0).intersect(ui.painter().clip_rect()));
+    let galley = painter.layout_no_wrap(shown(&editing.text), font.clone(), ink);
     let at = pos2(inner.left() - shift, inner.center().y - galley.size().y / 2.0);
-    painter.galley(at, galley, oled::INK);
+    painter.galley(at, galley, ink);
     let x = inner.left() + caret - shift + 0.5;
-    painter.line_segment(
-        [pos2(x, inner.center().y - 8.0 * u), pos2(x, inner.center().y + 8.0 * u)],
-        egui::Stroke::new(1.0, oled::INK),
-    );
+    painter.line_segment([pos2(x, inner.center().y - 8.0), pos2(x, inner.center().y + 8.0)], Stroke::new(1.0, ink));
 }
 
 #[cfg(test)]

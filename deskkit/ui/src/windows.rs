@@ -3,9 +3,9 @@
 //! app does it and tells what came of it ([`Windows::got`]).
 
 use crate::{
-    card::{self, Card, Chip, Say},
+    card::{self, Card, Chip, Rows, Say},
     hub::Place,
-    hub::{self, Doing, Pen},
+    hub::{self, Doing},
     input,
     keys::Keymap,
     prompt::Prompt,
@@ -66,8 +66,8 @@ pub struct Windows {
     known: bool,
     /// What went wrong, until the next key.
     error: Option<String>,
-    /// The window the highlight was put on.
-    chosen: Option<u64>,
+    /// The highlight goes with its window.
+    rows: Rows<u64>,
     /// Closing the highlighted window was asked for.
     closing: bool,
 }
@@ -79,7 +79,7 @@ impl Default for Windows {
         prompt.open_search();
         prompt.top = true;
         let windows = Vec::new();
-        Self { prompt, windows, listing: true, known: false, error: None, chosen: None, closing: false }
+        Self { prompt, windows, listing: true, known: false, error: None, rows: Rows::default(), closing: false }
     }
 }
 
@@ -133,67 +133,52 @@ impl Windows {
     ) -> Option<Act> {
         let count = if self.known { self.windows.len() } else { 0 };
         let hint = hub::search_hint(count, "window", "windows");
-        let (room, doing) = Card::new("windows", &hint).show(ui, &place, &mut self.prompt);
-        let Place { rect, scale, unit, focused, pointed, .. } = place;
+        let mut card = Card::new("windows", &hint).show(ui, &place, &mut self.prompt);
         let listed = self.listed();
-        // The highlight goes with its window when a new list moves it.
-        self.prompt.keep_on(&mut self.chosen, |&c| listed.iter().position(|&i| self.windows[i].id == c));
+        let ids: Vec<u64> = listed.iter().map(|&i| self.windows[i].id).collect();
 
-        let pen = Pen::new(ui, scale);
         let say = match &self.error {
             Some(error) => Say::Error(error),
             None if self.listing => Say::Quiet("Listing…"),
             None => Say::Quiet("Window"),
         };
-        let mut wide = card::width(&pen, rect);
         let mut clicked = false;
         if self.error.is_none() && !listed.is_empty() {
-            let close = [Chip::new((), "Close").key((doing == Doing::Browsing).then_some(CLOSE))];
-            clicked = card::chips_end(ui, &pen, rect, &close).is_some();
-            wide -= card::chips_width(&pen, &close) + 8.0 * scale;
+            let close = [Chip::new((), "Close").key((card.doing == Doing::Browsing).then_some(CLOSE))];
+            clicked = card::ends(&mut card.head, &close, |ui| say.show(ui)).is_some();
+        } else {
+            say.show(&mut card.head);
         }
-        say.show(ui, &pen, rect, wide);
 
-        if listed.is_empty() && self.known {
-            let none = if self.prompt.searching() { "Nothing found" } else { "No windows" };
-            hub::nothing(&pen, room, none);
-        }
+        let empty = match self.known {
+            false => "",
+            true if self.prompt.searching() => "Nothing found",
+            true => "No windows",
+        };
         let windows = &self.windows;
         let ctx = ui.ctx().clone();
-        let before = self.prompt.selected;
-        let mut middle = None;
-        let len = listed.len();
-        let picked =
-            card::list(ui, room, "windows", &mut self.prompt, focused, pointed, len, ROW * unit, |ui, i, lit| {
-                let window = &windows[listed[i]];
-                let beside = match (window.workspace.as_str(), window.focused) {
-                    ("", false) => String::new(),
-                    ("", true) => "focused".into(),
-                    (name, false) => format!("workspace {name}"),
-                    (name, true) => format!("focused, workspace {name}"),
-                };
-                let picture = icon(&ctx, &window.app);
-                let app = if window.app.is_empty() { window.name() } else { &window.app };
-                let initial: String = app.chars().take(1).flat_map(char::to_uppercase).collect();
-                let row =
-                    hub::Entry { name: window.name(), about: &window.app, icon: picture.as_ref(), mark: &initial };
-                let response = hub::beside_row(ui, unit, ROW, lit, row, &beside, window.focused);
-                if response.middle_clicked() {
-                    middle = Some(i);
-                }
-                response
-            });
-        if self.prompt.selected != before {
-            self.chosen = listed.get(self.prompt.selected).map(|&i| self.windows[i].id);
-        }
-        let id = |at: usize| listed.get(at).map(|&i| self.windows[i].id);
+        let picks = self.rows.show(&mut card.body, &place, &mut self.prompt, &ids, ROW, empty, |ui, i, lit| {
+            let window = &windows[listed[i]];
+            let beside = match (window.workspace.as_str(), window.focused) {
+                ("", false) => String::new(),
+                ("", true) => "focused".into(),
+                (name, false) => format!("workspace {name}"),
+                (name, true) => format!("focused, workspace {name}"),
+            };
+            let picture = icon(&ctx, &window.app);
+            let app = if window.app.is_empty() { window.name() } else { &window.app };
+            let initial: String = app.chars().take(1).flat_map(char::to_uppercase).collect();
+            let mark = picture.as_ref().map_or(hub::Mark::Letters(&initial), hub::Mark::Icon);
+            let entry = hub::Entry { name: window.name(), about: &window.app, mark };
+            hub::beside_row(ui, ROW, lit, entry, &beside, window.focused)
+        });
         let close = std::mem::take(&mut self.closing) || clicked;
         let act = close
-            .then(|| id(self.prompt.selected))
+            .then_some(picks.current)
             .flatten()
-            .or_else(|| middle.and_then(id))
+            .or(picks.middle)
             .map(Act::Close)
-            .or_else(|| picked.and_then(id).map(Act::Focus));
+            .or_else(|| picks.picked.map(Act::Focus));
         if act.is_some() {
             ui.ctx().request_repaint();
         }
@@ -233,7 +218,7 @@ mod tests {
         let mut output = ctx.run_ui(input, |ui| {
             act = windows.show(
                 ui,
-                Place { rect: screen, scale: 1.0, unit: 1.0, keys: &keys, focused: true, pointed: false, help: false },
+                Place { rect: screen, keys: &keys, focused: true, pointed: false, help: false },
                 |_, _| None,
             );
         });

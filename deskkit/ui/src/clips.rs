@@ -8,18 +8,17 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     card::{self, Card, Chip, Say},
-    hub::Place,
-    hub::{self, At, Pen},
+    hub::{self, Place},
     input,
     keys::Keymap,
     prompt::Prompt,
     routing::Over,
     routing::{self, Listed},
-    text,
-    theme::oled,
+    text, widgets,
 };
 use egui::{
-    Align2, Color32, ColorImage, Event as Input, Key, Rect, TextureHandle, TextureOptions, Ui, pos2,
+    Align2, Color32, ColorImage, Event as Input, FontId, Key, Painter, Rect, Sense, Stroke, TextureHandle,
+    TextureOptions, Ui, pos2,
     text::{LayoutJob, TextWrapping},
     vec2,
 };
@@ -319,39 +318,34 @@ impl Clips {
     /// Draws the card in `rect`. Returns what Enter or a click asks for.
     pub fn show(&mut self, ui: &mut Ui, place: Place) -> Option<Act> {
         let hint = hub::search_hint(self.clips.len(), "entry", "entries");
-        let card = Card { taken: self.clearing, ..Card::new("clips", &hint) };
-        let (room, _) = card.show(ui, &place, &mut self.prompt);
-        let Place { rect, scale, unit, focused, pointed, help, .. } = place;
-        let pen = Pen::new(ui, scale);
+        let mut card = Card { taken: self.clearing, ..Card::new("clips", &hint) }.show(ui, &place, &mut self.prompt);
         // While the search is typed into, letters type: none is underlined.
-        let keyed = focused && !help && !self.prompt.takes_text();
-        let mut act = self.head(ui, &pen, rect, keyed);
+        let keyed = place.focused && !place.help && !self.prompt.takes_text();
+        let mut act = self.head(&mut card.head, keyed);
 
         let listed = self.listed();
+        let room = card.body.max_rect();
         // Nothing listed has nothing to show beside it.
-        let (list_room, preview) = if listed.is_empty() { (room, None) } else { split(&pen, room) };
+        let (list_room, preview) = if listed.is_empty() { (room, None) } else { split(ui, room) };
+        let mut list = hub::list_ui(ui, list_room, "clips list");
         if listed.is_empty() && !self.listing {
             let none = match () {
                 () if self.prompt.searching() => "Nothing found",
                 () if self.off.is_some() => "No history",
                 () => "Nothing copied yet",
             };
-            hub::nothing(&pen, list_room, none);
+            hub::nothing(&mut list, none);
         }
         let (clips, textures) = (&self.clips, &mut self.textures);
         let mut deleted = None;
-        let len = listed.len();
-        let picked = card::list(ui, list_room, "clips", &mut self.prompt, focused, pointed, len, ROW * unit, {
-            |ui, i, lit| {
-                let clip = &clips[listed[i]];
-                let texture = texture(ui, textures, clip);
-                let key = keyed.then_some(DELETE);
-                let (response, delete) = row(ui, unit, lit, clip, texture.as_ref(), key);
-                if delete {
-                    deleted = Some(clip.id);
-                }
-                response
+        let picked = card::list(&mut list, &mut self.prompt, &place, listed.len(), ROW, |ui, i, lit| {
+            let clip = &clips[listed[i]];
+            let texture = texture(ui, textures, clip);
+            let (response, delete) = row(ui, lit, clip, texture.as_ref(), keyed.then_some(DELETE));
+            if delete {
+                deleted = Some(clip.id);
             }
+            response
         });
         // Where the highlight is now, for the next list to keep it there.
         self.chosen = listed.get(self.prompt.selected).map(|&i| self.clips[i].id);
@@ -360,7 +354,7 @@ impl Clips {
         {
             let clip = &self.clips[i];
             let texture = texture(ui, &mut self.textures, clip);
-            show_preview(&Pen::new(ui, unit), area, clip, texture.as_ref());
+            show_preview(ui, area, clip, texture.as_ref());
         }
         if let Some(id) = deleted {
             act = self.delete(id).or(act);
@@ -374,13 +368,13 @@ impl Clips {
     }
 
     /// The line over the list: the question before dropping all, or what the list is and the chip that drops it.
-    fn head(&mut self, ui: &mut Ui, pen: &Pen, rect: Rect, keyed: bool) -> Option<Act> {
+    fn head(&mut self, ui: &mut Ui, keyed: bool) -> Option<Act> {
         if self.clearing {
             let says = match self.clips.len() {
                 1 => "Clear the only entry?".to_string(),
                 n => format!("Clear all {n} entries?"),
             };
-            let yes = card::confirm(ui, pen, rect, &says, ("Yes", Some(YES)), ("No", Some(NO)));
+            let yes = card::confirm(ui, &says, ("Yes", Some(YES)), ("No", Some(NO)));
             return yes.and_then(|yes| self.answer(yes));
         }
         let say = match &self.off {
@@ -390,9 +384,7 @@ impl Clips {
         };
         let clear = [Chip::new((), "Clear").key(keyed.then_some(CLEAR))];
         let clear = if self.clips.is_empty() { &[][..] } else { &clear[..] };
-        let room = card::width(pen, rect) - card::chips_width(pen, clear) - 8.0 * pen.unit;
-        say.show(ui, pen, rect, room);
-        if card::chips_end(ui, pen, rect, clear).is_some() {
+        if card::ends(ui, clear, |ui| say.show(ui)).is_some() {
             self.ask_clear();
             ui.ctx().request_repaint();
         }
@@ -401,17 +393,17 @@ impl Clips {
 }
 
 /// The list's part of `room` and the preview's, if there is room for one.
-fn split(pen: &Pen, room: Rect) -> (Rect, Option<Rect>) {
-    let u = pen.unit;
-    let gap = 8.0 * u;
-    if room.height() >= UNDER * u {
+fn split(ui: &Ui, room: Rect) -> (Rect, Option<Rect>) {
+    let gap = 8.0;
+    let line = Stroke::new(1.0, widgets::outline(ui));
+    if room.height() >= UNDER {
         let y = (room.bottom() - room.height() * 0.38).round();
-        pen.line(pos2(room.left(), y), pos2(room.right(), y));
+        ui.painter().hline(room.x_range(), y, line);
         let list = Rect::from_min_max(room.min, pos2(room.right(), y - gap));
         (list, Some(Rect::from_min_max(pos2(room.left(), y + gap), room.max)))
-    } else if room.width() >= BESIDE * u {
+    } else if room.width() >= BESIDE {
         let x = (room.left() + room.width() * 0.56).round();
-        pen.line(pos2(x, room.top()), pos2(x, room.bottom() - gap));
+        ui.painter().vline(x, room.top()..=room.bottom() - gap, line);
         let list = Rect::from_min_max(room.min, pos2(x - gap, room.bottom()));
         (list, Some(Rect::from_min_max(pos2(x + gap, room.top()), room.max)))
     } else {
@@ -426,75 +418,75 @@ fn texture(ui: &Ui, textures: &mut HashMap<u64, TextureHandle>, clip: &Clip) -> 
 }
 
 /// `texture` as large as `area` lets it be, but not larger than it is, at `area`'s left or centre.
-fn picture(pen: &Pen, area: Rect, texture: &TextureHandle, centred: bool) {
+fn picture(painter: &Painter, area: Rect, texture: &TextureHandle, centred: bool) {
     let size = texture.resolution_vec2();
     let size = size * (area.width() / size.x).min(area.height() / size.y).min(1.0);
     let at = if centred { area.center() - size / 2.0 } else { pos2(area.left(), area.center().y - size.y / 2.0) };
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    pen.painter.image(texture.id(), Rect::from_min_size(at, size), uv, Color32::WHITE);
+    painter.image(texture.id(), Rect::from_min_size(at, size), uv, Color32::WHITE);
 }
 
 /// One entry: its text, or the picture small; how big it is, or on the highlighted one the button that deletes it, with
 /// `key` underlined while the key would. Says whether that was clicked.
 fn row(
     ui: &mut Ui,
-    unit: f32,
     lit: bool,
     clip: &Clip,
     texture: Option<&TextureHandle>,
     key: Option<char>,
 ) -> (egui::Response, bool) {
-    let (row, response, pen) = card::row(ui, unit, ROW, lit);
-    let y = row.center().y;
-    let mut left = row.left() + 12.0 * unit;
-    let right = row.right() - 12.0 * unit;
     let mut deleted = false;
-    let end = if lit {
-        let key = key.map(|k| k.to_string());
-        let width = card::chip_width(&pen, "Delete", key.as_deref(), false);
-        let at = pos2(row.right() - 7.0 * unit - width, y);
-        deleted = card::chip(ui, &pen, at, "Delete", key.as_deref(), false).0;
-        at.x - 10.0 * unit
-    } else {
-        let about = clip.about(false);
-        let used = pen.text(pos2(right, y), At::Right, &about, 12.0, Weight::Regular, oled::DIM, row.width() * 0.4);
-        if about.is_empty() { right } else { right - used - 12.0 * unit }
-    };
-    if let Some(texture) = texture {
-        let area = Rect::from_min_max(pos2(left, row.top() + 4.0 * unit), pos2(left + 56.0 * unit, row.bottom()));
-        picture(&pen, area.with_max_y(row.bottom() - 4.0 * unit), texture, false);
-        left += 66.0 * unit;
-    }
-    pen.text(pos2(left, y), At::Left, &clip.line(), 14.0, Weight::Regular, oled::INK, end - left);
+    let response = widgets::item(ui, ROW, lit, |row| {
+        if lit {
+            let key = key.map(|k| k.to_string());
+            deleted = widgets::pill(row, "Delete", key.as_deref(), false).clicked();
+        } else {
+            let about = clip.about(false);
+            if !about.is_empty() {
+                let dim = widgets::dim(row);
+                widgets::label(row, about, 12.0, Weight::Regular, dim);
+            }
+        }
+        widgets::leading(row, |ui| {
+            if let Some(texture) = texture {
+                let (area, _) = ui.allocate_exact_size(vec2(56.0, ROW - 8.0), Sense::hover());
+                picture(ui.painter(), area, texture, false);
+            }
+            let ink = widgets::ink(ui);
+            widgets::label(ui, clip.line(), 14.0, Weight::Regular, ink);
+        });
+    });
     (response, deleted)
 }
 
 /// The highlighted entry whole, as far as `area` holds it, and how big it is at its foot.
-fn show_preview(pen: &Pen, area: Rect, clip: &Clip, texture: Option<&TextureHandle>) {
-    let u = pen.unit;
-    let inner = area.shrink2(vec2(10.0 * u, 2.0 * u));
-    let foot = inner.bottom() - 9.0 * u;
-    pen.text(pos2(inner.left(), foot), At::Left, &clip.about(true), 12.0, Weight::Regular, oled::DIM, inner.width());
-    let body = Rect::from_min_max(inner.min + vec2(0.0, 6.0 * u), pos2(inner.right(), foot - 14.0 * u));
+fn show_preview(ui: &Ui, area: Rect, clip: &Clip, texture: Option<&TextureHandle>) {
+    let painter = ui.painter();
+    let (soft, dim) = (widgets::soft(ui), widgets::dim(ui));
+    let inner = area.shrink2(vec2(10.0, 2.0));
+    let foot = pos2(inner.left(), inner.bottom() - 9.0);
+    let about = clip.about(true);
+    widgets::text(painter, foot, Align2::LEFT_CENTER, &about, 12.0, Weight::Regular, dim, inner.width());
+    let body = Rect::from_min_max(inner.min + vec2(0.0, 6.0), pos2(inner.right(), foot.y - 14.0));
     if body.height() <= 0.0 || body.width() <= 0.0 {
         return;
     }
     match (&clip.body, texture) {
         (Body::Text { text, .. }, _) => {
             let shown: String = text.chars().take(PREVIEWED).filter(|&c| c != '\r').collect();
-            let font = pen.font(13.0, Weight::Regular);
-            let line = pen.painter.text(body.min, Align2::LEFT_TOP, "", font.clone(), oled::SOFT).height();
-            let mut job = LayoutJob::simple(shown.replace('\t', "    "), font, oled::SOFT, body.width());
+            let font = FontId::proportional(13.0);
+            let line = painter.text(body.min, Align2::LEFT_TOP, "", font.clone(), soft).height();
+            let mut job = LayoutJob::simple(shown.replace('\t', "    "), font, soft, body.width());
             job.wrap = TextWrapping {
                 max_width: body.width(),
                 max_rows: (body.height() / line.max(1.0)).floor().max(1.0) as usize,
                 break_anywhere: false,
                 ..Default::default()
             };
-            let galley = pen.painter.layout_job(job);
-            pen.painter.galley(body.min, galley, oled::SOFT);
+            let galley = painter.layout_job(job);
+            painter.galley(body.min, galley, soft);
         }
-        (Body::Image { .. }, Some(texture)) => picture(pen, body, texture, true),
+        (Body::Image { .. }, Some(texture)) => picture(painter, body, texture, true),
         (Body::Image { .. }, None) => {}
     }
 }

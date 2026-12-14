@@ -3,14 +3,8 @@
 use super::*;
 
 /// The windows' list in `room` (a column, or the small area the mini view has), as `event` leaves it.
-pub(super) fn lone_windows(
-    ui: &mut Ui,
-    cx: &Ctx,
-    room: (egui::Rect, f32),
-    event: Option<WindowEvent>,
-    search_left: bool,
-) {
-    let (rect, scale) = room;
+pub(super) fn lone_windows(ui: &mut Ui, cx: &Ctx, room: egui::Rect, event: Option<WindowEvent>, search_left: bool) {
+    let rect = room;
     let mut windows = Windows::default();
     if let Some(event) = event {
         windows.got(event);
@@ -20,16 +14,16 @@ pub(super) fn lone_windows(
     }
     windows.show(
         ui,
-        Place { rect, scale, unit: scale, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false },
+        Place { rect, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false },
         |_, _| None,
     );
 }
 
 /// The area a mini view gives a card.
-pub(super) fn small_card(ui: &mut Ui) -> (egui::Rect, f32) {
+pub(super) fn small_card(ui: &mut Ui) -> egui::Rect {
     hub::look(ui, None);
     let room = ui.available_rect_before_wrap();
-    (egui::Rect::from_min_size(room.min + egui::vec2(24.0, 24.0), egui::vec2(700.0, 400.0)), 1.0)
+    egui::Rect::from_min_size(room.min + egui::vec2(24.0, 24.0), egui::vec2(700.0, 400.0))
 }
 
 pub(super) fn fake_windows() -> WindowEvent {

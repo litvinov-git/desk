@@ -65,19 +65,20 @@ keys for list behaviour. If it does, that belongs in deskkit.
 | Fuzzy search over several weighted texts | `search::weighted` |
 | Pointer takes the focus, arrows the app used | `focus::pointed`, `focus::follow_pointer`, `input::plain_arrow` |
 | Lock screen | `lock::draw` |
-| The hub's and the lock's plates, text, glyphs, key caps | `pen::Pen` |
+| Text, a pill, a row, a bar, a slider, a round button, core bars | `widgets::{label, pill, item, bar, slider, round, cores}`: the one set, no painting of your own |
 | Hub layout | `hub::columns`, `hub::apps_card`, `hub::app_row`, `hub::keys` |
 | Key hints at a card's foot, by what its list is doing | `hub::foot`, `hub::Doing`, `hub::hints` |
 | Line drawings (the hub's only) | `glyph::paint` |
 | Machine panel (time, CPU, memory, links, levels, disks) | `monitor::show` |
 | Processes: list, search, sort, end one | `tasks::Tasks` |
-| A tool in the hub's apps' place | `card::Card`, then `card::list` and `card::row`; see `actions`, `windows` |
-| Its head line: words, a choice, buttons | `card::Say`, `card::chips`, `card::chips_end` |
+| A tool in the hub's apps' place | `card::Card`, then `card::Rows` (or `card::list`) of `widgets::item`; see `windows`, `actions` |
+| Its head line: words, a choice, buttons | `card::Say`, `card::chips`, `card::ends` |
 | Verbs of an item; asking before something is lost | `card::verbs`, `card::confirm`, `card::letter` |
 | A volume or brightness control | `card::Level` |
 | A size, a rate, a clock rate, a duration | `text::size`, `text::rate`, `text::ghz`, `text::duration` |
 | Machine readings, battery | `system::Sampler`, `system::History`, `system::Status`, `system::battery` |
-| Password field, grant screen, no-GPU drawing | `password::draw`, `grant::draw`, `raster::Raster` |
+| A password, PIN or passkey being typed | `password::draw`, `password::under` (the lock's look, everywhere) |
+| Grant screen, no-GPU drawing | `grant::draw`, `raster::Raster` |
 | Overlay over a frozen screen (dim, frame, key guide bar) | `capture::draw`, `capture::entries`, `raster::shade` |
 | Keys of a client that reads Wayland itself | `input::key_event` |
 
@@ -87,7 +88,7 @@ keys for list behaviour. If it does, that belongs in deskkit.
 - An action or an object is named in **one word**, a verb or a noun ("Add", "Search", "Help"), not a phrase.
 - **No key guide for Esc, Enter, Space, the arrows or the motion keys** (`i j k l`, also with Shift): not on hint bars,
   caps, rows or prompts. Guides are for the keys one cannot guess. The `?` list is the reference and has all of them.
-- **A key hint is a pill** with the action's name and its key underlined in it (`widgets::guide`, `card::chip`); a
+- **A key hint is a pill** with the action's name and its key underlined in it (`widgets::guide`, `widgets::pill`); a
   key that is not the first letter is written before the name. No separate cap beside a label.
 
 ## Keyboard model
@@ -118,9 +119,9 @@ keys for list behaviour. If it does, that belongs in deskkit.
 
 ## Look
 - One look for every app: black ground and greys with no accent (`theme::oled`, the default `Palette`), round corners,
-  chosen by the user (`hub/docs/design.md`). The hub and the lock draw it with `pen::Pen`; the rest with egui and the
-  theme.
-- Colours only from `theme::Palette`, `ui.visuals()` or, in the hub and lock, `theme::oled`; sizes from `theme::Metrics`
+  chosen by the user (`hub/docs/design.md`). Every app draws it with egui, `widgets` and the theme, in points: nothing
+  scales itself with the screen.
+- Colours only from `theme::Palette`, `widgets::{ink, dim, soft, raise}` or `ui.visuals()`; sizes from `theme::Metrics`
   (`theme::metrics(ctx)`) and the body text style. A new token goes into `theme.rs` and the mockup (`kit.js` `DEFAULTS`,
   `kit.css`).
 - **Corners**: `theme::radius(ctx)` (8) for controls and rows, a little more for covers (`theme::rounder`), 6 for key pills
@@ -171,7 +172,6 @@ keys for list behaviour. If it does, that belongs in deskkit.
 - [ ] Say what could not be verified.
 
 ## Known gaps (do not copy; fix only if asked, and update this list)
-- The layout name and Caps Lock under the password field are laid out twice (`lock.rs`, `grant.rs`), differently.
 - The specimens added for existing screens (password field, pictures, notes, the detail and grant
   states, hub keys, hub actions, networks and outputs, capture window) have no mockup draft, so `compare` does not work for them.
 - Closing an empty search moves the highlight back to the first item (`Prompt::close_search`), though the list did not

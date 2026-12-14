@@ -1,6 +1,6 @@
 # `pictures`: the wallpapers
 
-The hub's `pic`: a card (`hub::card`) with a grid (`items::grid`, `grid::cell`) of the directory's pictures, searched
+The hub's `pic`: a card (`card::Card`) with a grid (`items::grid`, `grid::cell`) of the directory's pictures, searched
 by name; the one in use says "in use" and has the highlight when the grid opens. All four arrows move, also while
 typing.
 

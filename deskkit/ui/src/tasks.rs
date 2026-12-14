@@ -9,17 +9,15 @@
 use crate::{
     card::{self, Chip, Letter, Say},
     glyph::Glyph,
-    hub::Place,
-    hub::{self, At, Doing, Hint, Pen},
+    hub::{self, Doing, Hint, Place},
     keys::Keymap,
     prompt::{INVERT, Mode, Prompt},
     routing::{self, Listed},
     search::fuzzy,
     system::{Process, ProcessOrder, Reading, Split},
-    text,
-    theme::oled,
+    text, widgets,
 };
-use egui::{Rect, Sense, Ui, pos2, vec2};
+use egui::{Align, Layout, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 use fastframe_fonts::Weight;
 
 /// The sort letters of the processes' orders, and their names.
@@ -31,10 +29,11 @@ pub const LIBRARIES: char = 'l';
 /// The letters of what can be done to a process. Neither is a key that moves or searches.
 pub const ACTIONS: [(Signal, char, &str); 2] = [(Signal::Terminate, 't', "terminate"), (Signal::Kill, 'x', "kill")];
 
-/// A row's height, and where the columns end, from the row's right edge.
+/// A row's height, the widths of its columns, and where the line of their names is from the card's top.
 const ROW: f32 = 36.0;
-const CPU: f32 = 106.0;
-const MEMORY: f32 = 12.0;
+const CPU_WIDTH: f32 = 72.0;
+const MEMORY_WIDTH: f32 = 76.0;
+const HEAD: f32 = 89.0;
 
 /// How a process is asked to end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -248,19 +247,15 @@ impl Tasks {
         self.prompt.done_sorting();
     }
 
-    /// Draws the card in `rect`: `scale` is the draft's unit for the card, `unit` for what is listed. Returns what a
-    /// click on an action asks for.
+    /// Draws the card in `rect`. Returns what a click on an action asks for.
     pub fn show(&mut self, ui: &mut Ui, place: Place, reading: &Reading) -> Option<Act> {
-        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
-        let pen = Pen::new(ui, scale);
-        let typed = focused && self.prompt.takes_text();
-        let room = hub::search_frame(&pen, rect, typed);
-        let font = pen.font(14.0, Weight::Regular);
+        let Place { rect, keys, focused, help, .. } = place;
+        let search = hub::search_rect(rect);
         let hint = hub::search_hint(reading.tasks, "task", "tasks");
-        self.prompt.search_box(ui, "tasks", room, font, &hint, focused);
-        let act = self.head(ui, &pen, rect, unit, focused);
+        hub::search_field(ui, search, &mut self.prompt, "tasks", &hint, focused);
+        let act = self.head(ui, rect, focused);
 
-        let bottom = hub::hints(ui, &pen, rect, &self.foot(keys, focused, help));
+        let bottom = hub::hints(ui, rect, &self.foot(keys, focused, help));
 
         let all = &reading.processes;
         let listed = self.listed(all);
@@ -274,24 +269,20 @@ impl Tasks {
         let before = self.prompt.selected;
 
         // Under the columns' names.
-        let top = rect.top() + 113.0 * scale;
-        let room = Rect::from_min_max(
-            pos2(rect.left() + 17.0 * scale, top),
-            pos2(rect.right() - 17.0 * scale, bottom.max(top)),
-        );
+        let top = rect.top() + HEAD + 24.0;
+        let room = Rect::from_min_max(pos2(search.left(), top), pos2(search.right(), bottom.max(top)));
+        let mut list = hub::list_ui(ui, room, "tasks");
         let shared = self.shared.as_ref();
-        let picked = card::list(ui, room, "tasks", &mut self.prompt, focused, pointed, listed.len(), ROW * unit, {
-            |ui, i, lit| match listed[i] {
-                Row::Process(at) => {
-                    let p = &all[at];
-                    let memory = shared.and_then(|s| s.own.get(&(p.pid, p.started))).copied().unwrap_or(p.memory);
-                    row(ui, unit, lit, &p.name, Figures::Process(p.cpu), memory)
-                }
-                Row::Library(at) => {
-                    // Listed only while there are some.
-                    let Some(l) = shared.and_then(|s| s.libraries.get(at)) else { return ui.response() };
-                    row(ui, unit, lit, &l.name, Figures::Library(l.users), l.memory)
-                }
+        let picked = card::list(&mut list, &mut self.prompt, &place, listed.len(), ROW, |ui, i, lit| match listed[i] {
+            Row::Process(at) => {
+                let p = &all[at];
+                let memory = shared.and_then(|s| s.own.get(&(p.pid, p.started))).copied().unwrap_or(p.memory);
+                row(ui, lit, &p.name, Figures::Process(p.cpu), memory)
+            }
+            Row::Library(at) => {
+                // Listed only while there are some.
+                let Some(l) = shared.and_then(|s| s.libraries.get(at)) else { return ui.response() };
+                row(ui, lit, &l.name, Figures::Library(l.users), l.memory)
             }
         });
         if self.prompt.selected != before {
@@ -316,61 +307,78 @@ impl Tasks {
     }
 
     /// The line over the list: the columns' names, which order by a click, with their keys while the order is asked for
-    /// and the column has the keys;
-    /// or in its place the actions of a process, or what went wrong. The names stand over the list's columns, which are
-    /// laid out in the list's `unit`: it follows the UI zoom, the card does not.
-    fn head(&mut self, ui: &mut Ui, pen: &Pen, rect: Rect, unit: f32, focused: bool) -> Option<Act> {
-        let u = pen.unit;
-        let y = hub::head_line(rect, u);
-        let left = rect.left() + 17.0 * u + 12.0 * unit;
-        pen.rule(rect, y + 15.0 * u);
+    /// and the column has the keys; or in its place the actions of a process, or what went wrong. The names stand over
+    /// the list's columns.
+    fn head(&mut self, ui: &mut Ui, rect: Rect, focused: bool) -> Option<Act> {
+        let inner = rect.shrink2(vec2(hub::INSET, 0.0));
+        let line = Rect::from_min_max(
+            pos2(inner.left(), rect.top() + HEAD - 16.0),
+            pos2(inner.right(), rect.top() + HEAD + 16.0),
+        );
+        let builder = UiBuilder::new().scope_id(ui.scope_id().with("tasks head")).max_rect(line);
+        let mut head = ui.new_child(builder.layout(Layout::left_to_right(Align::Center)));
+        head.spacing_mut().item_spacing.x = 8.0;
+        ui.painter().hline(line.x_range(), line.bottom() - 1.0, Stroke::new(1.0, widgets::outline(ui)));
         if let Some(target) = self.asking.clone() {
             let names = ACTIONS.map(|(signal, letter, name)| (signal, letter, text::capitalized(name)));
             let chips =
                 names.each_ref().map(|(signal, letter, name)| Chip::new(*signal, name).key(focused.then_some(*letter)));
-            let picked = card::verbs(ui, pen, rect, &target.name, &target.pid.to_string(), &chips);
+            let picked = card::verbs(&mut head, &target.name, &target.pid.to_string(), &chips);
             return picked.and_then(|signal| self.act(signal));
         }
         if let Some(error) = &self.error {
-            Say::Error(error).show(ui, pen, rect, card::width(pen, rect));
+            Say::Error(error).show(&mut head);
             return None;
         }
         let choosing = focused && self.prompt.mode == Mode::Sort;
+        let dim = widgets::dim(&head);
         let mut picked = None;
-        if choosing {
-            let chips =
-                [(INVERT, "Invert"), (LIBRARIES, "Libs")].map(|(letter, name)| Chip::new(letter, name).key(letter));
-            picked = card::chips(ui, pen, pos2(left, y), &chips);
-        } else {
-            let name = if self.split && !self.has_shares() { "Name · reading libraries…" } else { "Name" };
-            pen.text(pos2(left, y), At::Left, name, 12.0, Weight::Regular, oled::DIM, rect.width() * 0.5);
-        }
-        for ((order, letter, _), (name, inset)) in SORTS.into_iter().zip([("CPU", CPU), ("Memory", MEMORY)]) {
-            let end = pos2(rect.right() - 17.0 * u - inset * unit, y);
-            let on = order == self.order;
-            let color = if on { oled::INK } else { oled::DIM };
-            // The name ends where the figures under it do, so the one listed by has the way it goes before it.
-            // Its key, where pressing it would change something: the order in use is picked again only to undo the invert.
-            let mut width = if choosing && (!on || self.reverse) {
-                let key = letter.to_uppercase().to_string();
-                let text = pen.marked(&key, name, 12.0, Weight::Regular);
-                let size = text.size();
-                pen.painter.galley(end - vec2(size.x, size.y / 2.0), text, color);
-                size.x
-            } else {
-                pen.text(end, At::Right, name, 12.0, Weight::Regular, color, rect.width())
-            };
-            if on {
-                let way = if self.reverse { Glyph::Up } else { Glyph::Down };
-                pen.glyph(way, end - vec2(width + 9.0 * u, 0.0), 11.0, color);
-                width += 14.0 * u;
+        // The columns from the line's end, as the rows have them.
+        let size = head.available_size();
+        head.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+            ui.set_min_size(size);
+            ui.spacing_mut().item_spacing.x = widgets::PAD;
+            ui.add_space(widgets::PAD);
+            for ((order, letter, name), width) in SORTS.into_iter().zip([CPU_WIDTH, MEMORY_WIDTH]).rev() {
+                let name = if name == "cpu" { "CPU".to_string() } else { text::capitalized(name) };
+                let on = order == self.order;
+                widgets::column(ui, width, |ui| {
+                    ui.spacing_mut().item_spacing.x = 3.0;
+                    let color = if on { widgets::ink(ui) } else { dim };
+                    // Its key, where pressing it would change something: the order in use is picked again only to undo
+                    // the invert.
+                    let response = if choosing && (!on || self.reverse) {
+                        let key = letter.to_uppercase().to_string();
+                        let font = egui::FontId::proportional(12.0);
+                        let job = widgets::marked(&key, &name, font, widgets::ink(ui), color, true);
+                        ui.add(egui::Label::new(job).selectable(false).sense(Sense::click()))
+                    } else {
+                        let text = widgets::rich(ui, name, 12.0, Weight::Regular, color);
+                        ui.add(egui::Label::new(text).selectable(false).sense(Sense::click()))
+                    };
+                    // The one listed by has the way it goes before it.
+                    if on {
+                        let way = if self.reverse { Glyph::Up } else { Glyph::Down };
+                        widgets::icon(ui, way, 11.0, color);
+                    }
+                    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        picked = Some(letter);
+                    }
+                });
             }
-            let area = Rect::from_min_max(end - vec2(70.0, 13.0) * u, end + vec2(4.0, 13.0) * u);
-            let response = ui.interact(area, ui.scope_id().with(("order", letter)), Sense::click());
-            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                picked = Some(letter);
-            }
-        }
+            widgets::leading(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.add_space(widgets::PAD);
+                if choosing {
+                    let chips = [(INVERT, "Invert"), (LIBRARIES, "Libs")]
+                        .map(|(letter, name)| Chip::new(letter, name).key(letter));
+                    picked = card::chips(ui, &chips).or(picked);
+                } else {
+                    let name = if self.split && !self.has_shares() { "Name · reading libraries…" } else { "Name" };
+                    widgets::label(ui, name, 12.0, Weight::Regular, dim);
+                }
+            });
+        });
         if let Some(letter) = picked {
             self.pick_sort(letter);
             ui.ctx().request_repaint();
@@ -388,33 +396,33 @@ enum Figures {
 }
 
 /// One row: its name, a process's share of the processors with a bar or a library's users, and its memory.
-fn row(ui: &mut Ui, unit: f32, lit: bool, name: &str, figures: Figures, memory: u64) -> egui::Response {
-    let (row, response, pen) = card::row(ui, unit, ROW, lit);
-    let y = row.center().y;
-    let right = |inset: f32| pos2(row.right() - inset * unit, y);
-    let left = row.left() + 12.0 * unit;
-    // A short bar next to the figures: the name has the rest.
-    let bar_left = row.right() - 224.0 * unit;
-    let name_room = bar_left - left - 12.0 * unit;
-    pen.text(pos2(left, y), At::Left, name, 14.0, Weight::Regular, oled::INK, name_room);
-    match figures {
-        Figures::Process(cpu) => {
-            if bar_left > left {
-                let max = pos2(bar_left + 56.0 * unit, y + 3.0 * unit);
-                // Loads are small shares of all the processors: the bar is full at a tenth.
-                pen.bar(Rect::from_min_max(pos2(bar_left, y - 3.0 * unit), max), cpu * 11.0);
+fn row(ui: &mut Ui, lit: bool, name: &str, figures: Figures, memory: u64) -> egui::Response {
+    widgets::item(ui, ROW, lit, |row| {
+        let (ink, dim, soft) = (widgets::ink(row), widgets::dim(row), widgets::soft(row));
+        widgets::column(row, MEMORY_WIDTH, |ui| {
+            widgets::label(ui, text::size(memory * 1024), 14.0, Weight::Regular, soft);
+        });
+        widgets::column(row, CPU_WIDTH, |ui| match figures {
+            Figures::Process(cpu) => {
+                widgets::label(ui, format!("{:.1}%", cpu * 100.0), 14.0, Weight::Regular, soft);
             }
-            let cpu = format!("{:.1}%", cpu * 100.0);
-            pen.text(right(CPU), At::Right, &cpu, 14.0, Weight::Regular, oled::SOFT, row.width());
-        }
-        Figures::Library(0) => {}
-        Figures::Library(users) => {
-            let users = format!("{users} process{}", if users == 1 { "" } else { "es" });
-            pen.text(right(CPU), At::Right, &users, 12.0, Weight::Regular, oled::DIM, row.width());
-        }
-    }
-    pen.text(right(MEMORY), At::Right, &text::size(memory * 1024), 14.0, Weight::Regular, oled::SOFT, row.width());
-    response
+            Figures::Library(0) => {}
+            Figures::Library(users) => {
+                let users = format!("{users} process{}", if users == 1 { "" } else { "es" });
+                widgets::label(ui, users, 12.0, Weight::Regular, dim);
+            }
+        });
+        // A short bar next to the figures: the name has the rest. Loads are small shares of all the processors: the bar
+        // is full at a tenth.
+        widgets::column(row, 56.0, |ui| {
+            if let Figures::Process(cpu) = figures {
+                widgets::bar(ui, 56.0, cpu * 11.0, ink);
+            }
+        });
+        widgets::leading(row, |ui| {
+            widgets::label(ui, name, 14.0, Weight::Regular, ink);
+        });
+    })
 }
 
 #[cfg(test)]
@@ -475,37 +483,33 @@ mod tests {
 
     #[test]
     fn the_columns_names_end_where_their_figures_do_at_any_zoom() {
-        for unit in [1.0, 1.25] {
+        for zoom in [1.0, 1.25] {
             let ctx = egui::Context::default();
+            ctx.set_zoom_factor(zoom);
             let card = Rect::from_min_size(pos2(0.0, 0.0), vec2(556.0, 800.0));
             let reading = Reading { processes: all(), ..Default::default() };
             let mut tasks = Tasks::default();
-            let input = egui::RawInput { screen_rect: Some(card), ..Default::default() };
+            // A screen that holds the whole card at any of the zooms.
+            let screen = Rect::from_min_size(card.min, card.size() * 2.0);
+            let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
             let mut output = ctx.run_ui(input, |ui| {
+                let keys = Keymap::default();
                 tasks.show(
                     ui,
-                    Place {
-                        rect: card,
-                        scale: 1.0,
-                        unit,
-                        keys: &Keymap::default(),
-                        focused: false,
-                        pointed: false,
-                        help: false,
-                    },
+                    Place { rect: card, keys: &keys, focused: false, pointed: false, help: false },
                     &reading,
                 );
             });
             output.textures_delta.clear();
             let right = |text: &str| {
                 let drawn = output.shapes.iter().find_map(|s| match &s.shape {
-                    egui::Shape::Text(t) if t.galley.text() == text => Some(t.pos.x + t.galley.size().x),
+                    egui::Shape::Text(t) if t.galley.text() == text => Some(t.pos.x + t.galley.rect.right()),
                     _ => None,
                 });
                 drawn.unwrap_or_else(|| panic!("{text} is not drawn"))
             };
-            assert!((right("CPU") - right("30.0%")).abs() < 1.0, "at {unit}");
-            assert!((right("Memory") - right(&text::size(900 * 1024))).abs() < 1.0, "at {unit}");
+            assert!((right("CPU") - right("30.0%")).abs() < 1.0, "at {zoom}");
+            assert!((right("Memory") - right(&text::size(900 * 1024))).abs() < 1.0, "at {zoom}");
         }
     }
 

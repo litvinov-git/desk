@@ -1,27 +1,27 @@
 //! The machine at a glance, in the hub's first column, a part for each thing, with no boxes around them: the time with
-//! the battery; the processors as a figure with their use and the memory's beside it; the network and the Bluetooth
-//! devices; the screen's brightness and the sound, as sliders; the disks, at the column's foot. Ported from
+//! the battery; the processors' load, with the use of all of them and the memory's beside it; the network and the
+//! Bluetooth devices; the screen's brightness and the sound, as sliders; the disks, at the column's foot. Ported from
 //! `deskkit/mockup/free/focus-box.html`.
 //!
 //! What the machine does not have is left out. This module asks ([`Set`]); the app changes the machine.
 
 use std::collections::VecDeque;
 
-use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Ui, pos2, vec2};
+use egui::{Align, Align2, Layout, Rect, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
 use fastframe_fonts::Weight;
 
 use crate::{
     card::{self, Level},
     glyph::Glyph,
-    hub::{At, Pen},
     outputs::Change,
     system::{self, History, Reading, Status, Volume},
-    text,
-    theme::oled,
+    text, widgets,
 };
 
 /// The room between two cards.
 const BETWEEN: f32 = 12.0;
+/// The room at a card's sides.
+const SIDE: f32 = 21.0;
 /// The most Bluetooth devices listed.
 const DEVICES: usize = 4;
 /// The least traffic that fills the network graphs, in bytes a second.
@@ -98,17 +98,34 @@ enum Card {
     Storage,
 }
 
-/// The height of a card at the draft's scale; 0 for one with nothing to show.
-fn height(card: Card, shown: Shown<'_>) -> f32 {
+/// The cards, from the top of the column down.
+const CARDS: [Card; 5] = [Card::Clock, Card::System, Card::Network, Card::Levels, Card::Storage];
+/// The same, the ones kept first: where not all fit, the sliders are worth more than what is only looked at.
+const KEPT: [Card; 5] = [Card::Clock, Card::Levels, Card::System, Card::Network, Card::Storage];
+
+/// The processors' bars' height, in a column with room and in a short one.
+fn bars(short: bool) -> f32 {
+    if short { 80.0 } else { 150.0 }
+}
+
+/// Whether a column `rect` is too short for everything in full.
+fn short(rect: Rect, shown: Shown<'_>) -> bool {
+    let high = CARDS.map(|card| height(card, shown, false));
+    let gaps = high.iter().filter(|&&h| h > 0.0).count().saturating_sub(1);
+    high.iter().sum::<f32>() + gaps as f32 * BETWEEN > rect.height() + 0.5
+}
+
+/// The height of a card; 0 for one with nothing to show. A `short` one says less: lower bars, no list of devices.
+fn height(card: Card, shown: Shown<'_>, short: bool) -> f32 {
     let status = shown.status;
     match card {
         Card::Clock => 129.0,
-        Card::System => 276.0,
+        Card::System => 50.0 + bars(short),
         Card::Network => {
             let wifi = if status.wifi.is_some() { 50.0 } else { 0.0 };
             let devices = status.bluetooth.as_ref().map_or(0, |b| b.devices.len().clamp(1, DEVICES));
-            let list = if devices > 0 { 20.0 + devices as f32 * 30.0 } else { 0.0 };
-            150.0 + wifi + list
+            let list = if devices > 0 && !short { 20.0 + devices as f32 * 30.0 } else { 0.0 };
+            128.0 + wifi + list
         }
         Card::Levels => match sliders(status).len() {
             0 => 0.0,
@@ -118,21 +135,28 @@ fn height(card: Card, shown: Shown<'_>) -> f32 {
     }
 }
 
-/// The cards in a column `rect`, where the draft's unit is `unit`; those that do not fit are left out from the foot up,
-/// and the disks stand at the foot.
-fn cards(rect: Rect, unit: f32, shown: Shown<'_>) -> Vec<(Card, Rect)> {
+/// The cards in a column `rect`, the disks at its foot. A column too short for all of them makes them [`short`], then
+/// leaves out what [`KEPT`] has last.
+fn cards(rect: Rect, shown: Shown<'_>) -> Vec<(Card, Rect)> {
+    let short = short(rect, shown);
+    let mut left = rect.height() + BETWEEN + 0.5;
+    let kept: Vec<Card> = KEPT
+        .into_iter()
+        .filter(|&card| {
+            let high = height(card, shown, short);
+            let fits = high > 0.0 && high + BETWEEN <= left;
+            if fits {
+                left -= high + BETWEEN;
+            }
+            fits
+        })
+        .collect();
     let mut top = rect.top();
     let mut placed = Vec::new();
-    for card in [Card::Clock, Card::System, Card::Network, Card::Levels, Card::Storage] {
-        let high = height(card, shown) * unit;
-        if high == 0.0 {
-            continue;
-        }
-        if top + high > rect.bottom() + 0.5 {
-            break;
-        }
+    for card in CARDS.into_iter().filter(|c| kept.contains(c)) {
+        let high = height(card, shown, short);
         placed.push((card, Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), high))));
-        top += high + BETWEEN * unit;
+        top += high + BETWEEN;
     }
     if let Some((Card::Storage, last)) = placed.last_mut() {
         *last = last.translate(vec2(0.0, rect.bottom() - last.bottom()));
@@ -140,188 +164,196 @@ fn cards(rect: Rect, unit: f32, shown: Shown<'_>) -> Vec<(Card, Rect)> {
     placed
 }
 
-/// Draws the column in `rect`, where the draft's unit is `unit`. Returns what a slider or its button asks for.
-pub fn show(ui: &mut Ui, rect: Rect, unit: f32, time: Time<'_>, shown: Shown<'_>) -> Option<Set> {
-    let pen = Pen::new(ui, unit);
+/// Draws the column in `rect`. Returns what a slider or its button asks for.
+pub fn show(ui: &mut Ui, rect: Rect, time: Time<'_>, shown: Shown<'_>) -> Option<Set> {
     let mut set = None;
-    for (card, rect) in cards(rect, unit, shown) {
+    let short = short(rect, shown);
+    for (card, rect) in cards(rect, shown) {
+        // Where the card's first line begins.
+        let top = match card {
+            Card::Clock => 0.0,
+            Card::Levels => 19.0,
+            _ => 13.0,
+        };
+        let inner = Rect::from_min_max(rect.min + vec2(SIDE, top), rect.max - vec2(SIDE, 0.0));
+        let builder = UiBuilder::new().id_salt(("machine", card as u8)).max_rect(inner);
+        let mut part = ui.new_child(builder.layout(Layout::top_down(Align::Min)));
+        part.spacing_mut().item_spacing = vec2(8.0, 0.0);
         match card {
-            Card::Clock => clock(&pen, rect, &time, shown.reading),
-            Card::System => processors(&pen, rect, shown.reading),
-            Card::Network => network(&pen, rect, shown),
-            Card::Levels => set = levels(ui, &pen, rect, shown.status),
-            Card::Storage => disks(&pen, rect, shown.reading),
+            Card::Clock => clock(&mut part, rect, &time, shown.reading),
+            Card::System => processors(&mut part, shown.reading, bars(short)),
+            Card::Network => network(&mut part, shown, short),
+            Card::Levels => set = levels(&mut part, shown.status),
+            Card::Storage => disks(&mut part, shown.reading),
         }
     }
     set
 }
 
-/// A point of a card: the draft's units from its top left corner.
-fn at(pen: &Pen, card: Rect, x: f32, y: f32) -> Pos2 {
-    card.min + vec2(x, y) * pen.unit
-}
-
-/// A point of a card, its `x` from the right edge.
-fn from_right(pen: &Pen, card: Rect, x: f32, y: f32) -> Pos2 {
-    pos2(card.right() - x * pen.unit, card.top() + y * pen.unit)
-}
-
-fn clock(pen: &Pen, card: Rect, time: &Time<'_>, r: &Reading) {
-    let (u, room) = (pen.unit, card.width());
-    pen.text(at(pen, card, 20.0, 44.0), At::Left, time.time, 68.0, Weight::SemiBold, oled::INK, room);
-    pen.text(at(pen, card, 21.0, 96.0), At::Left, time.date, 16.0, Weight::Regular, oled::DIM, room);
+/// The time, large, the date under it and the battery at its right: beside the date in a column too narrow for it beside
+/// the time.
+fn clock(ui: &mut Ui, card: Rect, time: &Time<'_>, r: &Reading) {
+    let (ink, dim, room) = (widgets::ink(ui), widgets::dim(ui), card.width());
+    let at = |x: f32, y: f32| card.min + vec2(x, y);
+    let painter = ui.painter();
+    widgets::text(painter, at(20.0, 44.0), Align2::LEFT_CENTER, time.time, 68.0, Weight::SemiBold, ink, room);
+    widgets::text(painter, at(21.0, 96.0), Align2::LEFT_CENTER, time.date, 16.0, Weight::Regular, dim, room);
     let Some(battery) = r.battery else { return };
-    let color = card::battery_color(battery.low(), oled::INK);
-    let right = from_right(pen, card, 21.0, 44.0);
-    let width = pen.text(right, At::Right, &battery.says(r.seconds_left), 13.0, Weight::Regular, color, room);
-    pen.glyph(Glyph::Battery(battery.percent), right - vec2(width + 17.0 * u, 0.0), 18.0, color);
+    let color = card::battery_color(battery.low(), ink);
+    let top = if room < 440.0 { 86.0 } else { 34.0 };
+    let line = Rect::from_min_max(at(SIDE, top), pos2(card.right() - SIDE, card.top() + top + 20.0));
+    let mut beside = ui.new_child(UiBuilder::new().max_rect(line).layout(Layout::right_to_left(Align::Center)));
+    widgets::label(&mut beside, battery.says(r.seconds_left), 13.0, Weight::Regular, color);
+    widgets::icon(&mut beside, Glyph::Battery(battery.percent), 18.0, color);
 }
 
-fn processors(pen: &Pen, card: Rect, r: &Reading) {
-    let mut beside = Vec::new();
+fn processors(ui: &mut Ui, r: &Reading, high: f32) {
+    let mut said = Vec::new();
     if let Some(degrees) = r.temperature {
-        beside.push(format!("{degrees:.0} °C"));
+        said.push(format!("{degrees:.0} °C"));
     }
     if let Some(mhz) = r.frequency {
-        beside.push(text::ghz(mhz));
+        said.push(text::ghz(mhz));
     }
     if r.uptime > 0 {
-        beside.push(format!("up {}", text::duration(r.uptime)));
+        said.push(format!("up {}", text::duration(r.uptime)));
     }
-    pen.title(card, "System", &beside.join(" · "), false);
-    // The draft's figure is 338 wide for the 346 of its own units.
-    cradle(&pen.painter, at(pen, card, 25.0, 30.0), 0.977 * pen.unit, &r.cores);
-    let values =
-        [(Glyph::Cpu, format!("{:.0}%", r.cpu * 100.0), 129.0), (Glyph::Memory, text::size(r.ram_used * 1024), 173.0)];
-    for (glyph, value, y) in values {
-        pen.glyph(glyph, from_right(pen, card, 125.0, y), 18.0, oled::DIM);
-        let right = from_right(pen, card, 21.0, y);
-        pen.text(right, At::Right, &value, 22.0, Weight::SemiBold, oled::INK, card.width());
-    }
+    widgets::heading(ui, "System", |ui| beside(ui, &said.join(" · ")));
+    ui.add_space(8.0);
+    let (ink, dim) = (widgets::ink(ui), widgets::dim(ui));
+    let values = [(Glyph::Cpu, format!("{:.0}%", r.cpu * 100.0)), (Glyph::Memory, text::size(r.ram_used * 1024))];
+    let size = vec2(ui.available_width(), high);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Min), |ui| {
+        widgets::cores(ui, &r.cores, vec2((size.x - 150.0).max(0.0), size.y));
+        ui.vertical(|ui| {
+            ui.add_space((high / 2.0 - 40.0).max(0.0));
+            for (glyph, value) in values {
+                let line = vec2(ui.available_width(), 40.0);
+                ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Center), |ui| {
+                    ui.set_min_size(line);
+                    widgets::label(ui, value, 22.0, Weight::SemiBold, ink);
+                    ui.add_space(8.0);
+                    widgets::icon(ui, glyph, 18.0, dim);
+                });
+            }
+        });
+    });
 }
 
-/// The processors as slabs standing in a tray, seen from a corner, each filled from the front to its load. However many
-/// there are, the tray keeps its size.
-fn cradle(painter: &Painter, origin: Pos2, scale: f32, cores: &[f32]) {
-    const LONG: f32 = 90.0;
-    const WIDE: f32 = 8.0 * 34.0;
-    let step = WIDE / cores.len().max(1) as f32;
-    let cos = 30f32.to_radians().cos();
-    let at = |x: f32, y: f32, z: f32| origin + vec2(93.0 + (x - y) * cos, 30.0 + (x + y) / 2.0 - z) * scale;
-    let face = |points: [Pos2; 4], fill: Color32, edge: Color32| {
-        painter.add(Shape::convex_polygon(points.to_vec(), fill, Stroke::new(scale, edge)));
-    };
-    // A box: its corner, its sizes, and the colours of its top, its two sides and its edges.
-    let prism = |[x, y, z]: [f32; 3], [w, d, h]: [f32; 3], [top, front, side, edge]: [Color32; 4]| {
-        let t = z + h;
-        face([at(x, y + d, z), at(x + w, y + d, z), at(x + w, y + d, t), at(x, y + d, t)], front, edge);
-        face([at(x + w, y, z), at(x + w, y + d, z), at(x + w, y + d, t), at(x + w, y, t)], side, edge);
-        face([at(x, y, t), at(x + w, y, t), at(x + w, y + d, t), at(x, y + d, t)], top, edge);
-    };
-    let empty = [oled::GROUND, oled::GROUND, oled::GROUND, oled::EDGE];
-    let full = [oled::INK, oled::ACCENT, Color32::from_rgb(0x57, 0x55, 0x5a), oled::GROUND];
-    prism([-10.0, -8.0, -12.0], [WIDE + 10.0, LONG + 16.0, 8.0], empty);
-    let wide = step * 26.0 / 34.0;
-    for (i, load) in cores.iter().enumerate() {
-        let x = i as f32 * step;
-        let filled = load.clamp(0.03, 1.0);
-        prism([x, 0.0, 0.0], [wide, LONG, 22.0], empty);
-        prism([x, LONG * (1.0 - filled), 0.0], [wide, LONG * filled, 22.0], full);
-    }
+/// The words at the right of a heading.
+fn beside(ui: &mut Ui, says: &str) {
+    let dim = widgets::dim(ui);
+    widgets::label(ui, says, 12.0, Weight::Medium, dim);
 }
 
 /// The network with what goes through it, and under it the Bluetooth devices.
-fn network(pen: &Pen, card: Rect, shown: Shown<'_>) {
-    let u = pen.unit;
-    let room = card.width() - 42.0 * u;
-    let mut beside = Vec::new();
+fn network(ui: &mut Ui, shown: Shown<'_>, short: bool) {
+    let mut said = Vec::new();
     if let Some(wifi) = shown.status.wifi.as_ref().filter(|w| w.on && w.network.is_some()) {
         if let Some(signal) = wifi.signal {
-            beside.push(format!("−{} dBm", signal.unsigned_abs()));
+            said.push(format!("−{} dBm", signal.unsigned_abs()));
         }
         if let Some(mhz) = wifi.frequency {
-            beside.push(text::ghz(mhz));
+            said.push(text::ghz(mhz));
         }
     }
-    pen.title(card, "Network", &beside.join(" · "), false);
-    let mut top = 41.0;
+    widgets::heading(ui, "Network", |ui| beside(ui, &said.join(" · ")));
+    ui.add_space(8.0);
+    let (ink, dim) = (widgets::ink(ui), widgets::dim(ui));
     if let Some(wifi) = &shown.status.wifi {
         let joined = wifi.on && wifi.network.is_some();
-        let centre = at(pen, card, 38.0, 61.0);
-        pen.round(centre, 17.0, Glyph::Wifi, joined);
         let name = wifi.network.as_deref().filter(|_| wifi.on).unwrap_or("Wi-Fi");
         let state = match &wifi.network {
             _ if !wifi.on => "Off",
             None => "Not connected",
             Some(_) => "Connected",
         };
-        pen.text(at(pen, card, 67.0, 53.0), At::Left, name, 15.0, Weight::Medium, oled::INK, room - 46.0 * u);
-        pen.text(at(pen, card, 67.0, 71.0), At::Left, state, 12.5, Weight::Regular, oled::DIM, room);
-        top += 50.0;
+        line(ui, 42.0, |ui| {
+            widgets::round(ui, None, Glyph::Wifi, joined);
+            ui.add_space(4.0);
+            widgets::named(ui, name, state);
+        });
+        ui.add_space(8.0);
     }
-    let wide = (card.width() - 52.0 * u) / 2.0;
     let traffic = [
         (Glyph::Down, "Download", shown.reading.net_down, &shown.history.down),
         (Glyph::Up, "Upload", shown.reading.net_up, &shown.history.up),
     ];
-    for (i, (glyph, name, now, past)) in traffic.into_iter().enumerate() {
-        let min = at(pen, card, 21.0, top) + vec2(i as f32 * (wide + 10.0 * u), 0.0);
-        let inner = |x: f32, y: f32| min + vec2(x, y) * u;
-        pen.glyph(glyph, inner(8.0, 21.0), 16.0, oled::DIM);
-        pen.text(inner(24.0, 20.0), At::Left, name, 14.0, Weight::Regular, oled::DIM, wide);
-        let (value, scale) = text::rate_parts(now);
-        let width = pen.text(inner(0.0, 49.0), At::Left, &value, 22.0, Weight::SemiBold, oled::INK, wide);
-        let after = inner(6.0, 52.0) + vec2(width, 0.0);
-        pen.text(after, At::Left, &scale, 13.0, Weight::Medium, oled::DIM, wide);
-        let graph_room = Rect::from_min_size(inner(0.0, 70.0), vec2(wide, 26.0 * u));
-        graph(&pen.painter, graph_room, past, u);
-    }
-    let Some(bluetooth) = &shown.status.bluetooth else { return };
-    top += 117.0;
-    pen.line(at(pen, card, 21.0, top), from_right(pen, card, 21.0, top));
-    let row = |i: usize| top + 18.0 + i as f32 * 30.0;
+    ui.columns(2, |columns| {
+        for (ui, (glyph, name, now, past)) in columns.iter_mut().zip(traffic) {
+            line(ui, 22.0, |ui| {
+                widgets::icon(ui, glyph, 16.0, dim);
+                widgets::label(ui, name, 14.0, Weight::Regular, dim);
+            });
+            let (value, scale) = text::rate_parts(now);
+            line(ui, 30.0, |ui| {
+                widgets::label(ui, value, 22.0, Weight::SemiBold, ink);
+                widgets::label(ui, scale, 13.0, Weight::Medium, dim);
+            });
+            graph(ui, past);
+        }
+    });
+    let Some(bluetooth) = shown.status.bluetooth.as_ref().filter(|_| !short) else { return };
+    ui.add_space(8.0);
+    ui.add(egui::Separator::default().spacing(8.0));
     if !bluetooth.on || bluetooth.devices.is_empty() {
-        pen.glyph(Glyph::Bluetooth, at(pen, card, 30.0, row(0)), 17.0, oled::DIM);
         let says = if bluetooth.on { "No Bluetooth device connected" } else { "Bluetooth is off" };
-        pen.text(at(pen, card, 51.0, row(0)), At::Left, says, 14.0, Weight::Regular, oled::DIM, room);
+        line(ui, 30.0, |ui| {
+            widgets::icon(ui, Glyph::Bluetooth, 17.0, dim);
+            widgets::label(ui, says, 14.0, Weight::Regular, dim);
+        });
         return;
     }
     let more = bluetooth.devices.len().saturating_sub(DEVICES);
     for (i, device) in bluetooth.devices.iter().take(DEVICES).enumerate() {
-        let y = row(i);
-        pen.glyph(device.kind.glyph(), at(pen, card, 30.0, y), 17.0, oled::DIM);
-        let right = from_right(pen, card, 21.0, y);
-        let taken = match device.battery {
-            Some(charge) => {
-                let reads = format!("{charge}%");
-                let color = card::battery_color(charge <= system::LOW, oled::INK);
-                pen.text(right, At::Right, &reads, 14.0, Weight::Regular, color, room);
-                let end = from_right(pen, card, 71.0, y);
-                let bar = Rect::from_min_max(end - vec2(64.0, 3.0) * u, end + vec2(0.0, 3.0 * u));
-                pen.bar_in(bar, f32::from(charge) / 100.0, color);
-                150.0 * u
+        let size = vec2(ui.available_width(), 30.0);
+        ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+            ui.set_min_size(size);
+            match device.battery {
+                Some(charge) => {
+                    let color = card::battery_color(charge <= system::LOW, ink);
+                    widgets::column(ui, 40.0, |ui| {
+                        widgets::label(ui, format!("{charge}%"), 14.0, Weight::Regular, color);
+                    });
+                    widgets::bar(ui, 62.0, f32::from(charge) / 100.0, color);
+                }
+                None => {
+                    widgets::label(ui, "Connected", 14.0, Weight::Regular, dim);
+                }
             }
-            None => pen.text(right, At::Right, "Connected", 14.0, Weight::Regular, oled::DIM, room) + 16.0 * u,
-        };
-        let name =
-            if more > 0 && i + 1 == DEVICES { format!("{} and {more} more", device.name) } else { device.name.clone() };
-        let room = room - 30.0 * u - taken;
-        pen.text(at(pen, card, 51.0, y), At::Left, &name, 14.0, Weight::Regular, oled::INK, room);
+            widgets::leading(ui, |ui| {
+                widgets::icon(ui, device.kind.glyph(), 17.0, dim);
+                ui.add_space(4.0);
+                let name = if more > 0 && i + 1 == DEVICES {
+                    format!("{} and {more} more", device.name)
+                } else {
+                    device.name.clone()
+                };
+                widgets::label(ui, name, 14.0, Weight::Regular, ink);
+            });
+        });
     }
+}
+
+/// A line of a card, `height` high, filled from its left.
+fn line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
+    let size = vec2(ui.available_width(), height);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_size(size);
+        add(ui);
+    });
 }
 
 /// The screen's brightness, the sound and the microphone, each a slider; the button of the sound and the microphone
 /// mutes.
-fn levels(ui: &mut Ui, pen: &Pen, card: Rect, status: &Status) -> Option<Set> {
+fn levels(ui: &mut Ui, status: &Status) -> Option<Set> {
     let mut set = None;
+    ui.spacing_mut().item_spacing.y = 15.0;
     for (i, slider) in sliders(status).into_iter().enumerate() {
-        let y = 33.0 + i as f32 * 43.0;
         let id = ui.scope_id().with(("level", i));
-        let button = at(pen, card, 38.0, y);
-        let track = Rect::from_min_max(at(pen, card, 62.0, y - 3.0), from_right(pen, card, 77.0, y + 3.0));
         let control =
             Level { glyph: slider.glyph, level: Some(slider.level), muted: slider.muted, mutes: slider.mute.is_some() };
-        match control.show(ui, pen, id, button, Some(track), from_right(pen, card, 21.0, y)) {
+        match control.show(ui, id, ui.available_width()) {
             Some(Change::Mute) => set = slider.mute,
             Some(Change::Level(level)) => set = Some((slider.set)(level)),
             None => {}
@@ -331,28 +363,44 @@ fn levels(ui: &mut Ui, pen: &Pen, card: Rect, status: &Status) -> Option<Set> {
 }
 
 /// How full the disks are, and what they read and write.
-fn disks(pen: &Pen, card: Rect, r: &Reading) {
-    let u = pen.unit;
-    pen.title(card, "Storage", "", false);
-    let beside = from_right(pen, card, 21.0, 23.0);
-    pen.traffic(beside, &text::rate(r.disk_read), &text::rate(r.disk_write), 12.0, oled::DIM);
-    for (i, disk) in r.disks.iter().enumerate() {
-        let y = 50.0 + i as f32 * 28.0;
-        let fraction = if disk.total == 0 { 0.0 } else { disk.used as f32 / disk.total as f32 };
-        let reads = format!("{} / {} GB", gigabytes(disk.used), gigabytes(disk.total));
-        let right = from_right(pen, card, 21.0, y);
-        let width = pen.text(right, At::Right, &reads, 14.0, Weight::Regular, oled::DIM, card.width());
-        pen.text(at(pen, card, 21.0, y), At::Left, &disk.mount, 14.0, Weight::Regular, oled::INK, 56.0 * u);
-        let bar = Rect::from_min_max(
-            at(pen, card, 85.0, y - 3.0),
-            pos2(right.x - width.max(92.0 * u) - 12.0 * u, card.top() + (y + 3.0) * u),
-        );
-        pen.bar(bar, fraction);
+fn disks(ui: &mut Ui, r: &Reading) {
+    let (ink, dim) = (widgets::ink(ui), widgets::dim(ui));
+    widgets::heading(ui, "Storage", |ui| {
+        for (mark, bytes) in [(Glyph::Up, r.disk_write), (Glyph::Down, r.disk_read)] {
+            widgets::label(ui, text::rate(bytes), 12.0, Weight::Medium, dim);
+            widgets::icon(ui, mark, 12.0, dim);
+        }
+    });
+    ui.add_space(3.0);
+    for disk in &r.disks {
+        let size = vec2(ui.available_width(), 28.0);
+        ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+            ui.set_min_size(size);
+            let fraction = if disk.total == 0 { 0.0 } else { disk.used as f32 / disk.total as f32 };
+            line_column(ui, 56.0, |ui| {
+                widgets::label(ui, &disk.mount, 14.0, Weight::Regular, ink);
+            });
+            widgets::bar(ui, (size.x - 56.0 - 100.0 - 16.0).max(0.0), fraction, ink);
+            let reads = format!("{} / {} GB", gigabytes(disk.used), gigabytes(disk.total));
+            widgets::column(ui, ui.available_width(), |ui| {
+                widgets::label(ui, reads, 14.0, Weight::Regular, dim);
+            });
+        });
     }
 }
 
+/// A column of a line filled from its left: `width` wide, what is in it at its left.
+fn line_column(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
+    let size = vec2(width, ui.available_height());
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_size(size);
+        add(ui);
+    });
+}
+
 /// The past as a line, the newest at the right, scaled to its own largest.
-fn graph(painter: &Painter, rect: Rect, past: &VecDeque<u64>, unit: f32) {
+fn graph(ui: &mut Ui, past: &VecDeque<u64>) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
     let top = past.iter().copied().max().unwrap_or(0).max(NET_FLOOR) as f32;
     let step = rect.width() / (system::HISTORY - 1) as f32;
     let empty = system::HISTORY.saturating_sub(past.len());
@@ -360,7 +408,7 @@ fn graph(painter: &Painter, rect: Rect, past: &VecDeque<u64>, unit: f32) {
         .iter()
         .enumerate()
         .map(|(i, &v)| pos2(rect.left() + (empty + i) as f32 * step, rect.bottom() - rect.height() * v as f32 / top));
-    painter.add(Shape::line(points.collect(), Stroke::new(1.6 * unit, oled::INK)));
+    ui.painter().add(Shape::line(points.collect(), Stroke::new(1.6, widgets::ink(ui))));
 }
 
 /// A size in kibibytes as gigabytes, without the unit.
@@ -373,6 +421,7 @@ fn gigabytes(kib: u64) -> String {
 mod tests {
     use super::*;
     use crate::system::Disk;
+    use egui::Pos2;
 
     fn status() -> Status {
         Status {
@@ -390,16 +439,19 @@ mod tests {
         let (history, status) = (History::default(), status());
         let shown = Shown { reading: &reading, history: &history, status: &status };
         let column = Rect::from_min_size(pos2(24.0, 24.0), vec2(556.0, 1032.0));
-        let placed = cards(column, 1.0, shown);
+        let placed = cards(column, shown);
         assert_eq!(placed.len(), 5);
         assert_eq!(placed[1].1.top(), placed[0].1.bottom() + BETWEEN);
         assert_eq!(placed[4].1.bottom(), column.bottom());
-        // Nothing to set: no card for it. A low column loses the last ones.
+        // Nothing to set: no card for it.
         let bare = Status::default();
-        let shown = Shown { status: &bare, ..shown };
-        assert!(cards(column, 1.0, shown).iter().all(|c| c.0 != Card::Levels));
-        let low = Rect::from_min_size(Pos2::ZERO, vec2(556.0, 450.0));
-        assert_eq!(cards(low, 1.0, shown).len(), 2);
+        let without = Shown { status: &bare, ..shown };
+        assert!(cards(column, without).iter().all(|c| c.0 != Card::Levels));
+        // A low column shortens the cards, and keeps the sliders before what is only looked at.
+        let lower = Rect::from_min_size(Pos2::ZERO, vec2(556.0, 450.0));
+        let kept: Vec<_> = cards(lower, shown).iter().map(|c| c.0).collect();
+        assert_eq!(kept, [Card::Clock, Card::System, Card::Levels]);
+        assert!(cards(lower, shown)[1].1.height() < placed[1].1.height());
     }
 
     /// What a click at `at` asks for.
@@ -419,7 +471,7 @@ mod tests {
             let mut output = ctx.run_ui(input, |ui| {
                 let shown = Shown { reading: &reading, history: &history, status };
                 let column = Rect::from_min_size(Pos2::ZERO, vec2(556.0, 1032.0));
-                set = set.or(show(ui, column, 1.0, Time { time: "", date: "" }, shown));
+                set = set.or(show(ui, column, Time { time: "", date: "" }, shown));
             });
             output.textures_delta.clear();
         }
@@ -431,13 +483,13 @@ mod tests {
         let status = status();
         let shown = Shown { reading: &Reading::default(), history: &History::default(), status: &status };
         let column = Rect::from_min_size(Pos2::ZERO, vec2(556.0, 1032.0));
-        let card = cards(column, 1.0, shown).into_iter().find(|c| c.0 == Card::Levels).unwrap().1;
-        // The middle of each track, then the sound's button.
-        let middle = (card.left() + 62.0 + card.right() - 77.0) / 2.0;
+        let card = cards(column, shown).into_iter().find(|c| c.0 == Card::Levels).unwrap().1;
+        // The middle of each track (after the button, before the figure), then the sound's button.
+        let middle = (card.left() + 59.0 + card.right() - 89.0) / 2.0;
         let line = |i: f32| card.top() + 33.0 + i * 43.0;
         assert_eq!(click(&status, pos2(middle, line(0.0))), Some(Set::Brightness(0.5)));
         assert_eq!(click(&status, pos2(middle, line(1.0))), Some(Set::Output(0.5)));
-        assert_eq!(click(&status, pos2(card.left() + 38.0, line(1.0))), Some(Set::MuteOutput));
-        assert_eq!(click(&status, pos2(card.left() + 38.0, line(0.0))), None);
+        assert_eq!(click(&status, pos2(card.left() + 35.0, line(1.0))), Some(Set::MuteOutput));
+        assert_eq!(click(&status, pos2(card.left() + 35.0, line(0.0))), None);
     }
 }

@@ -39,7 +39,7 @@ pub(super) fn bluetooth_on() -> bluetooth::Event {
 pub(super) fn bluetooth_in(
     ui: &mut Ui,
     cx: &Ctx,
-    (rect, scale): (egui::Rect, f32),
+    rect: egui::Rect,
     events: Vec<bluetooth::Event>,
     then: impl FnOnce(&mut Devices),
 ) {
@@ -49,15 +49,12 @@ pub(super) fn bluetooth_in(
         devices.got(event);
     }
     then(&mut devices);
-    devices.show(
-        ui,
-        Place { rect, scale, unit: scale, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false },
-    );
+    devices.show(ui, Place { rect, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false });
 }
 
 pub(super) fn lone_bluetooth(ui: &mut Ui, cx: &Ctx, events: Vec<bluetooth::Event>, then: impl FnOnce(&mut Devices)) {
-    let place = lone_column(ui);
-    bluetooth_in(ui, cx, place, events, then);
+    let rect = lone_column(ui);
+    bluetooth_in(ui, cx, rect, events, then);
 }
 
 /// A card as small as a mini view's.
@@ -65,7 +62,7 @@ pub(super) fn small_bluetooth(ui: &mut Ui, cx: &Ctx, events: Vec<bluetooth::Even
     hub::look(ui, None);
     let min = ui.available_rect_before_wrap().min;
     let rect = egui::Rect::from_min_size(min, egui::vec2(700.0, 400.0));
-    bluetooth_in(ui, cx, (rect, 1.0), events, |_| {});
+    bluetooth_in(ui, cx, rect, events, |_| {});
 }
 
 pub(super) fn bluetooth_asked(asked: Asked) -> bluetooth::Event {

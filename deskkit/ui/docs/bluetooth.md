@@ -1,6 +1,6 @@
 # `deskkit/ui/src/bluetooth.rs`
 
-The Bluetooth devices in the apps' place, on `hub::card`: the saved ones and those a scan finds. `Devices` is the state
+The Bluetooth devices in the apps' place, on `card::Card`: the saved ones and those a scan finds. `Devices` is the state
 and the drawing; it asks (`Act`) and is told what came of it (`Event`), as `networks` is. The hub's side is
 `hub/docs/bluetooth.md`.
 

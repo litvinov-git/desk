@@ -99,17 +99,16 @@ pub(super) fn fake_status() -> Status {
 
 /// The machine's cards on the fake machine with these links.
 pub(super) fn fake_panel(ui: &mut Ui, reading: &Reading, history: &History, status: &Status) {
-    let (rect, scale) = lone_column(ui);
-    monitor::show(ui, rect, scale, FAKE_TIME, monitor::Shown { reading, history, status });
+    let rect = lone_column(ui);
+    monitor::show(ui, rect, FAKE_TIME, monitor::Shown { reading, history, status });
 }
 
-/// One column of the hub, alone at the left of the specimen, and the draft's unit in it.
-pub(super) fn lone_column(ui: &mut Ui) -> (egui::Rect, f32) {
+/// One column of the hub, alone at the left of the specimen.
+pub(super) fn lone_column(ui: &mut Ui) -> egui::Rect {
     hub::look(ui, None);
     let room = ui.available_rect_before_wrap();
-    let scale = (room.height() / 1032.0).min((room.width() - 48.0) / 556.0);
-    let size = egui::vec2(556.0, 1032.0) * scale;
-    (egui::Rect::from_min_size(room.min + egui::vec2(24.0, 0.0), size), scale)
+    let size = egui::vec2(556.0_f32.min(room.width() - 48.0), room.height().min(1032.0));
+    egui::Rect::from_min_size(room.min + egui::vec2(24.0, 0.0), size)
 }
 
 /// The hub's panel alone: the clock and the machine.
@@ -136,6 +135,15 @@ pub(super) fn system_stats_bare(ui: &mut Ui, _: &mut State, _: &Ctx) {
         brightness: None,
     };
     fake_panel(ui, &reading, &history, &status);
+}
+
+/// The panel on a low screen: its parts say less, and what is only looked at goes first.
+pub(super) fn system_stats_low(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let (reading, history) = fake_machine();
+    let status = fake_status();
+    let mut rect = lone_column(ui);
+    rect.set_height(rect.height().min(720.0));
+    monitor::show(ui, rect, FAKE_TIME, monitor::Shown { reading: &reading, history: &history, status: &status });
 }
 
 /// The panel with nothing connected over Bluetooth and a single disk.
@@ -175,11 +183,11 @@ pub(super) fn fake_tasks() -> [Tasks; 7] {
 
 pub(super) fn lone_tasks(ui: &mut Ui, st: &mut State, cx: &Ctx, state: usize) {
     let (reading, _) = fake_machine();
-    let (rect, scale) = lone_column(ui);
+    let rect = lone_column(ui);
     // With the keys, or its states would all show the hints of a column that is looked at from the other.
     st.tasks[state].show(
         ui,
-        Place { rect, scale, unit: scale, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false },
+        Place { rect, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false },
         &reading,
     );
 }

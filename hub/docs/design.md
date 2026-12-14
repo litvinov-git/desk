@@ -21,7 +21,7 @@ aside on purpose. The keys stayed.
   the foot does not repeat it. The search boxes carry no key, and there is no separate "Sort" pill (the user's choice).
 - The processes' column is off by default (`processes = true` brings it); the apps stay in the middle. The action `top`
   shows the processes in the apps' place either way.
-- The processors are the tray of slabs from the earlier design, not rings.
+- The processors are upright bars, the mini hub's, not rings (the user's choice; before, a tray of slabs).
 - No CPU / memory switch over the processes: the columns' names order them.
 - Sliders for brightness, volume and microphone; search boxes; sort chips.
 - A wallpaper may replace the black (the user's choice), dimmed and blurred as `theme.toml` or `hub.toml` says; nothing else changes.

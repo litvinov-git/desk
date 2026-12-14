@@ -128,8 +128,7 @@ mod tests {
                 }
                 let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(700.0, 400.0));
                 let keys = Keymap::default();
-                let place =
-                    Place { rect, scale: 1.0, unit: 1.0, keys: &keys, focused: true, pointed: false, help: false };
+                let place = Place { rect, keys: &keys, focused: true, pointed: false, help: false };
                 clp.show(ui, place);
             });
             output.textures_delta.clear();

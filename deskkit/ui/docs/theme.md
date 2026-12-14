@@ -21,5 +21,5 @@ restyle live).
 - `install(ctx, theme)` sets the fonts and calls `apply`; `apply(ctx, theme)` alone restyles a running app (colours,
   shape, metrics; not the fonts).
 - A theme file (`file.rs`, `deskkit/ui/docs/file.md`) and the gallery's tweak panel feed `apply`.
-- **The hub's and lock's colours**: `oled` ( those of the OLED Firefox theme; not part of the theme file). It draws with
-  the interface font at the weights `weighted(ctx, weight)` names.
+- `oled`: the colours of the OLED Firefox theme, which `Palette::desk()` is made of; the lock's black ground is its
+  `GROUND`. Weights of the interface font are named by `weighted(ctx, weight)`.

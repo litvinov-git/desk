@@ -1,10 +1,15 @@
-//! The pieces that look and behave alike wherever they appear: the key guide (the sort list, the options' actions), the
-//! rows of a list (the queue, an item's details, the keybinds) and the inline text field (search, a new playlist).
+//! The one set of widgets of every app: the pill (a key hint, a choice, a button), the rows of a list, one line of text,
+//! a bar, a slider, a round button, a line drawing, the processors' load, the key guide (the sort list, the options'
+//! actions) and the inline text field. Sizes are in points, so Ctrl +/- zooms all of them together; colours are the
+//! theme's.
 
-use crate::theme::{self, metrics};
+use crate::{
+    glyph::{self, Glyph},
+    theme::{self, metrics},
+};
 use egui::{
-    Align, Align2, Color32, FontId, Id, Layout, Rect, Response, RichText, Sense, Stroke, TextFormat, TextStyle, Ui,
-    UiBuilder, epaint::RectShape, text::LayoutJob, vec2,
+    Align, Align2, Color32, FontId, Id, Label, Layout, Painter, Pos2, Rect, Response, RichText, Sense, Stroke,
+    TextFormat, TextStyle, Ui, UiBuilder, Vec2, epaint::RectShape, pos2, text::LayoutJob, vec2,
 };
 use fastframe_fonts::Weight;
 use fastframe_ui::{Input, VirtualList, input_styles};
@@ -30,9 +35,269 @@ pub fn paint_text(ui: &Ui, rect: Rect, text: &str, size: f32, color: Color32) {
     ui.painter().galley(at, galley, color);
 }
 
-/// How far a guide entry's pill reaches past its text, sideways and in height, as multiples of the text size. The pills
-/// sit in the gaps between the entries, so they take no room of their own.
-const PILL: (f32, f32) = (0.6, 1.8);
+/// How far a pill reaches past its text at each side, and its height, as multiples of the text size.
+const PILL: (f32, f32) = (0.75, 2.0);
+
+/// The room between a row's ends and what is in it.
+pub const PAD: f32 = 12.0;
+/// The height of the radius of a round button.
+const ROUND: f32 = 14.0;
+
+/// The text's colour.
+pub fn ink(ui: &Ui) -> Color32 {
+    ui.visuals().text_color()
+}
+
+/// The colour of what is secondary.
+pub fn dim(ui: &Ui) -> Color32 {
+    ui.visuals().weak_text_color()
+}
+
+/// The colour of a plate: under the highlighted row, a field, the unlit part of a bar.
+pub fn raise(ui: &Ui) -> Color32 {
+    ui.visuals().widgets.active.bg_fill
+}
+
+/// The colour behind everything.
+pub fn ground(ui: &Ui) -> Color32 {
+    ui.visuals().panel_fill
+}
+
+fn font(ctx: &egui::Context, size: f32, weight: Weight) -> FontId {
+    FontId::new(size, theme::weighted(ctx, weight))
+}
+
+/// Text of a size, weight and colour.
+pub fn rich(ui: &Ui, text: impl Into<String>, size: f32, weight: Weight, color: Color32) -> RichText {
+    RichText::new(text).font(font(ui.ctx(), size, weight)).color(color)
+}
+
+/// One line, cut with "…" where the room ends.
+pub fn label(ui: &mut Ui, text: impl Into<String>, size: f32, weight: Weight, color: Color32) -> Response {
+    let text = rich(ui, text, size, weight, color);
+    ui.add(Label::new(text).truncate().selectable(false).show_tooltip_when_elided(false))
+}
+
+/// A name in small capitals, over what it names.
+pub fn caps(ui: &mut Ui, name: &str) -> Response {
+    let color = dim(ui);
+    label(ui, name.to_uppercase(), 11.0, Weight::SemiBold, color)
+}
+
+/// The line that heads a part of a panel: its title in small capitals, and `beside` at its right.
+pub fn heading(ui: &mut Ui, title: &str, beside: impl FnOnce(&mut Ui)) {
+    let size = vec2(ui.available_width(), 20.0);
+    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+        ui.set_min_size(size);
+        beside(ui);
+        leading(ui, |ui| {
+            let color = dim(ui);
+            label(ui, title.to_uppercase(), 12.0, Weight::SemiBold, color);
+        });
+    });
+}
+
+/// [`label`] painted, for a widget that paints itself and a screen without a `Ui`. Returns its width.
+#[allow(clippy::too_many_arguments)]
+pub fn text(
+    painter: &Painter,
+    at: Pos2,
+    side: Align2,
+    text: &str,
+    size: f32,
+    weight: Weight,
+    color: Color32,
+    room: f32,
+) -> f32 {
+    let mut job = LayoutJob::simple_singleline(text.into(), font(painter.ctx(), size, weight), color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
+    let galley = painter.layout_job(job);
+    let size = galley.size();
+    painter.galley(side.anchor_size(at, size).min, galley, color);
+    size.x
+}
+
+/// A pill's text: the name, with `key` underlined in it or written before it.
+fn pill_job(ui: &Ui, name: &str, key: Option<&str>, on: bool) -> LayoutJob {
+    let size = TextStyle::Body.resolve(ui.style()).size;
+    let font_id = font(ui.ctx(), size, if on { Weight::SemiBold } else { Weight::Regular });
+    let (bright, plain) = if on { (ground(ui), ground(ui)) } else { (ink(ui), dim(ui)) };
+    let Some(key) = key else { return LayoutJob::simple_singleline(name.into(), font_id, plain) };
+    // A letter is written as on its key; a longer name of a key as it is.
+    let key = if key.chars().count() == 1 { key.to_uppercase() } else { key.into() };
+    marked(&key, name, font_id, bright, plain, true)
+}
+
+/// The pill itself: filled while `on`, else an outline, brighter under the pointer.
+fn paint_pill(ui: &Ui, rect: Rect, hovered: bool, on: bool) {
+    // A little tighter than the rows' corners: they are small.
+    let radius = theme::radius(ui.ctx()) * 0.75;
+    if on {
+        ui.painter().rect_filled(rect, radius, ink(ui));
+    } else {
+        let line = if hovered { focus_line(ui) } else { outline(ui) };
+        // The ground under it, to be read over a picture.
+        ui.painter().rect_filled(rect, radius, ground(ui));
+        ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, line), egui::StrokeKind::Inside);
+    }
+}
+
+fn pill_size(ui: &Ui) -> (f32, f32) {
+    let size = TextStyle::Body.resolve(ui.style()).size;
+    (PILL.0 * size, PILL.1 * size)
+}
+
+/// A pill with a name: the one look of a choice, of a button with a name and of a key hint. `key` (given only while it
+/// would do something) is underlined in the name; the one in use is filled (`on`).
+pub fn pill(ui: &mut Ui, name: &str, key: Option<&str>, on: bool) -> Response {
+    let galley = ui.painter().layout_job(pill_job(ui, name, key, on));
+    let (pad, height) = pill_size(ui);
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 2.0 * pad, height), Sense::click());
+    paint_pill(ui, rect, response.hovered(), on);
+    let at = pos2(rect.left() + pad, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(at, galley, dim(ui));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// How wide [`pill`] is.
+pub fn pill_width(ui: &Ui, name: &str, key: Option<&str>, on: bool) -> f32 {
+    ui.painter().layout_job(pill_job(ui, name, key, on)).size().x + 2.0 * pill_size(ui).0
+}
+
+/// A plate with the theme's corners.
+pub fn plate(ui: &Ui, rect: Rect, fill: Color32) {
+    ui.painter().rect_filled(rect, theme::radius(ui.ctx()), fill);
+}
+
+/// A row of a list: all the width, `height` high, clickable, with a plate behind it while `lit`. `add` fills it from
+/// the right: what stands at the end first, then the rest in [`leading`].
+pub fn item(ui: &mut Ui, height: f32, lit: bool, add: impl FnOnce(&mut Ui)) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+    if lit {
+        plate(ui, rect, raise(ui));
+    }
+    let inner = rect.shrink2(vec2(PAD, 0.0));
+    let builder = UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(Align::Center));
+    let mut row = ui.new_child(builder);
+    row.spacing_mut().item_spacing.x = PAD;
+    add(&mut row);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// What is left of a row filled from its right, filled from its left.
+pub fn leading(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.with_layout(Layout::left_to_right(Align::Center), add);
+}
+
+/// A column of a row: `width` wide, what is in it ending at its right.
+pub fn column(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
+    let size = vec2(width, ui.available_height());
+    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+        ui.set_min_size(size);
+        add(ui);
+    });
+}
+
+/// A name and under it a muted line about it (left out if empty), as one block in a row.
+pub fn named(ui: &mut Ui, name: &str, about: &str) {
+    let (ink, dim) = (ink(ui), dim(ui));
+    if about.is_empty() {
+        label(ui, name, 15.0, Weight::Medium, ink);
+        return;
+    }
+    let size = vec2(ui.available_width(), 34.0);
+    ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        label(ui, name, 15.0, Weight::Medium, ink);
+        label(ui, about, 12.5, Weight::Regular, dim);
+    });
+}
+
+/// A line drawing, `size` square.
+pub fn icon(ui: &mut Ui, glyph: Glyph, size: f32, color: Color32) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    glyph::paint(ui.painter(), glyph, rect.center(), size, color);
+    response
+}
+
+fn paint_bar(ui: &Ui, rect: Rect, fraction: f32, color: Color32) {
+    let radius = rect.height() / 2.0;
+    ui.painter().rect_filled(rect, radius, raise(ui));
+    let lit = rect.width() * fraction.clamp(0.0, 1.0);
+    if lit >= 1.0 {
+        let lit = Rect::from_min_size(rect.min, vec2(lit.max(rect.height()), rect.height()));
+        ui.painter().rect_filled(lit, radius, color);
+    }
+}
+
+/// A bar with round ends, `fraction` of it lit in `color`.
+pub fn bar(ui: &mut Ui, width: f32, fraction: f32, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
+    paint_bar(ui, rect, fraction, color);
+}
+
+/// A bar with a knob, dimmer while not `on`. Returns the level a click or a drag asks for.
+pub fn slider(ui: &mut Ui, id: Id, width: f32, level: f32, on: bool) -> Option<f32> {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 2.0 * ROUND), Sense::hover());
+    let track = Rect::from_center_size(rect.center(), vec2(width, 6.0));
+    let response = ui.interact(rect, id, Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let mut level = level.clamp(0.0, 1.0);
+    let mut asked = None;
+    if (response.clicked() || response.dragged())
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        level = ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0);
+        asked = Some(level);
+    }
+    // Under a lit row the empty track would be the row's colour.
+    ui.painter().rect_filled(track, 3.0, ground(ui));
+    paint_bar(ui, track, level, ink(ui));
+    let at = pos2(track.left() + track.width() * level, track.center().y);
+    ui.painter().circle_filled(at, 10.0, ground(ui));
+    ui.painter().circle_filled(at, 7.0, if on { ink(ui) } else { focus_line(ui) });
+    asked
+}
+
+/// A round button with a drawing, filled while `on`. Without `id` it only shows: nothing to click.
+pub fn round(ui: &mut Ui, id: Option<Id>, glyph: Glyph, on: bool) -> bool {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(2.0 * ROUND), Sense::hover());
+    let (fill, color) = if on { (ink(ui), ground(ui)) } else { (raise(ui), dim(ui)) };
+    ui.painter().circle_filled(rect.center(), ROUND, fill);
+    glyph::paint(ui.painter(), glyph, rect.center(), ROUND + 1.0, color);
+    id.is_some_and(|id| ui.interact(rect, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked())
+}
+
+/// Up to this many processors are numbered under their bars.
+const NUMBERED: usize = 16;
+
+/// The load of every processor as a bar, 0 to 1, in a room of `size`, each with its figure under it while they are few.
+pub fn cores(ui: &mut Ui, loads: &[f32], size: Vec2) {
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let count = loads.len();
+    if count == 0 {
+        return;
+    }
+    let gap = if count > 32 { 1.0 } else { 4.0 };
+    let width = ((rect.width() - gap * (count - 1) as f32) / count as f32).min(80.0);
+    let numbered = count <= NUMBERED;
+    let bottom = rect.bottom() - if numbered { 16.0 } else { 0.0 };
+    for (i, &load) in loads.iter().enumerate() {
+        let x = rect.left() + i as f32 * (width + gap);
+        let room = Rect::from_min_max(pos2(x, rect.top()), pos2(x + width, bottom));
+        let round = (width / 3.0).min(3.0);
+        ui.painter().rect_filled(room, round, raise(ui));
+        let lit = room.height() * load.clamp(0.0, 1.0);
+        if lit >= 1.0 {
+            let bar = Rect::from_min_max(pos2(room.left(), room.bottom() - lit), room.max);
+            ui.painter().rect_filled(bar, round.min(lit / 2.0), ink(ui));
+        }
+        if numbered {
+            let number = format!("{:.0}", load * 100.0);
+            let at = pos2(x + width / 2.0, bottom + 9.0);
+            text(ui.painter(), at, Align2::CENTER_CENTER, &number, 11.0, Weight::Regular, dim(ui), width + gap);
+        }
+    }
+}
 
 /// A guide's entry as text, with its key underlined in place: the first letter of the name. A key that is not that
 /// letter (a playlist's digit) is written before the name. The key is bright and the rest of the name dimmed; a `current`
@@ -150,18 +415,8 @@ pub(crate) fn guide_bounds(ui: &mut Ui, entries: &[Entry], choice: bool) -> (Opt
             let pill = Rect::from_center_size(pill.center(), vec2(pill.width(), PILL.1 * size));
             let response = ui.interact(pill, ui.scope_id().with(("guide", n)), Sense::click());
             let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-            let visuals = ui.visuals();
-            // A little tighter than the rows' corners: they are small.
-            let radius = theme::radius(ui.ctx()) * 0.75;
             covered = covered.union(pill);
-            if entries[n].2 {
-                ui.painter().rect_filled(pill, radius, visuals.text_color());
-            } else {
-                let line = if response.hovered() { visuals.weak_text_color() } else { outline(ui) };
-                // The ground under it, to be read over a picture.
-                ui.painter().rect_filled(pill, radius, visuals.panel_fill);
-                ui.painter().rect_stroke(pill, radius, Stroke::new(1.0, line), egui::StrokeKind::Inside);
-            }
+            paint_pill(ui, pill, response.hovered(), entries[n].2);
             let layout = Layout::left_to_right(Align::Center);
             let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(layout));
             child.add(egui::Label::new(jobs[n].clone()).truncate().selectable(false));

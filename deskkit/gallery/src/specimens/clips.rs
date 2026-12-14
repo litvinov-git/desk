@@ -27,7 +27,7 @@ pub(super) fn fake_clips() -> Vec<Clip> {
 pub(super) fn show_clips<F: FnOnce(&mut Clips)>(
     ui: &mut Ui,
     cx: &Ctx,
-    (rect, scale, unit): (egui::Rect, f32, f32),
+    rect: egui::Rect,
     events: Vec<ClipEvent>,
     then: F,
 ) {
@@ -40,15 +40,12 @@ pub(super) fn show_clips<F: FnOnce(&mut Clips)>(
         then(&mut clips);
         clips
     });
-    clips.show(
-        ui,
-        Place { rect, scale, unit, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false },
-    );
+    clips.show(ui, Place { rect, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false });
 }
 
 pub(super) fn lone_clips(ui: &mut Ui, cx: &Ctx, events: Vec<ClipEvent>, then: impl FnOnce(&mut Clips)) {
-    let (rect, scale) = lone_column(ui);
-    show_clips(ui, cx, (rect, scale, scale), events, then);
+    let rect = lone_column(ui);
+    show_clips(ui, cx, rect, events, then);
 }
 
 pub(super) fn hub_clips(ui: &mut Ui, _: &mut State, cx: &Ctx) {
@@ -88,7 +85,5 @@ pub(super) fn hub_clips_off(ui: &mut Ui, _: &mut State, cx: &Ctx) {
 /// The history in the mini hub's small card, which has no header over it, the preview beside the list.
 pub(super) fn hub_mini_clips(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     let areas = mini_card(ui);
-    let unit = mini::list_unit(&areas, ui.ctx());
-    let at = (areas.card, areas.scale, unit);
-    show_clips(ui, cx, at, vec![ClipEvent::Listed(fake_clips())], |c| c.prompt.leave_field());
+    show_clips(ui, cx, areas.card, vec![ClipEvent::Listed(fake_clips())], |c| c.prompt.leave_field());
 }

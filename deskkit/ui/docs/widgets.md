@@ -1,6 +1,16 @@
 # `deskkit/ui/src/widgets.rs`
 
-The pieces that look and behave alike wherever they appear. Use these rather than laying out another one.
+The pieces that look and behave alike wherever they appear: the one widget set of every app. Use these rather than
+laying out another one. All are plain egui, in points.
+
+- Colours of the theme: `ink`, `dim`, `soft`, `raise`, `ground`, `outline`, `focus_line`.
+- Text: `label` (one line, cut with "…"), `caps` and `heading(ui, title, beside)` (a part's name in small capitals),
+  `text` (painted at a point, for a drawing), `rich`, `marked` (a letter underlined).
+- `pill(ui, name, key, on)`, `pill_width`: a choice, a named button, a key hint.
+- `item(ui, height, lit, add)`: a list's row, a round plate while lit. It is filled from the right: `column(ui, width,
+  add)` for what ends at a place, then `leading(ui, add)` for the rest from the left.
+- `named` (a name and a muted line), `icon`, `bar`, `slider`, `round` (a round button), `plate`.
+- `cores(ui, loads, size)`: each processor's load as a bar, numbered up to 16.
 
 - `guide(ui, entries, choice) -> Option<usize>`: a key guide on a centred line of pills, with no heading and no keycaps:
   each name has its key underlined, its first letter (a key that is not, a playlist's digit, is written before the

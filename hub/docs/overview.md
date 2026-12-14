@@ -60,8 +60,8 @@ EGL. Source in `hub/src/`:
   resident memory. `s` then `l` lists the shared libraries apart (`deskkit/ui/docs/tasks.md`).
   Enter or a click, then `t` (SIGTERM) or `x` (SIGKILL). The signal is sent only if the pid still has the start time it
   had when asked, never to pid 1 or a group; a refusal is shown in the column's head.
-- Ctrl `+`, `-` and `0` zoom (egui's zoom factor on top of the output's scale); it is remembered. The zoom changes the
-  lists and the keybinds, not the columns or the machine: those are sized to the screen.
+- Ctrl `+`, `-` and `0` zoom (egui's zoom factor on top of the output's scale); it is remembered. The zoom grows
+  everything alike; the columns are a fixed size in points, narrowed and then left out as the screen gets narrower.
 - Bluetooth lists the connected devices only; with none it says "none connected". Paired devices are not shown.
 - The clock is looked at once a second and redraws on the minute. The machine is read every 2 s, and only when a frame
   callback comes: the hub asks for one when a reading is due, so nothing is read while the compositor does not draw it

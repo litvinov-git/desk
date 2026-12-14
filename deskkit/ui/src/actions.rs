@@ -253,9 +253,8 @@ impl Menu {
 
     /// Draws the card in `rect`. Returns the action picked by Enter or a click, or by what has just been typed.
     pub fn show(&mut self, ui: &mut Ui, place: Place) -> Option<Action> {
-        let (room, _) =
-            Card { head: false, ..Card::new("actions", "Search actions…") }.show(ui, &place, &mut self.prompt);
-        let Place { unit, focused, pointed, .. } = place;
+        let card = Card { head: false, ..Card::new("actions", "Search actions…") };
+        let mut parts = card.show(ui, &place, &mut self.prompt);
         if self.seen != self.prompt.query {
             self.seen.clone_from(&self.prompt.query);
             if let Some(at) = self.settled() {
@@ -267,12 +266,9 @@ impl Menu {
             }
         }
         let listed = self.listed();
-        let height = hub::row_height(unit);
-        let picked = card::list(ui, room, "actions", &mut self.prompt, focused, pointed, listed.len(), height, {
-            |ui, i, lit| {
-                let (_, name, about, glyph) = ACTIONS[listed[i]];
-                hub::action_row(ui, unit, lit, name, about, glyph)
-            }
+        let picked = card::list(&mut parts.body, &mut self.prompt, &place, listed.len(), hub::ROW, |ui, i, lit| {
+            let (_, name, about, glyph) = ACTIONS[listed[i]];
+            hub::action_row(ui, lit, name, about, glyph)
         });
         picked.and_then(|i| listed.get(i)).map(|&at| ACTIONS[at].0)
     }

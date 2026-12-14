@@ -1,17 +1,21 @@
 use super::*;
-use deskkit::{system::ProcessOrder, theme::oled};
+use deskkit::{system::ProcessOrder, widgets};
 use egui::{Event, Key, Pos2, RawInput, Rect, Shape, vec2};
 
 /// One frame of a 1920x1080 screen; says where the highlight is marked in the apps' column and in the processes'.
 fn marks(ctx: &Context, hub: &mut Hub, events: Vec<Event>) -> (Option<Pos2>, Option<Pos2>) {
     let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1080.0)));
     let input = RawInput { screen_rect, events, ..Default::default() };
-    let mut output = ctx.run_ui(input, |ui| hub.show(ui));
+    let mut raise = egui::Color32::TRANSPARENT;
+    let mut output = ctx.run_ui(input, |ui| {
+        raise = widgets::raise(ui);
+        hub.show(ui);
+    });
     output.textures_delta.clear();
     // A highlighted row is told from the other raised things by its height.
     let mark = |height: f32| {
         output.shapes.iter().find_map(|s| match &s.shape {
-            Shape::Rect(r) if r.fill == oled::RAISE && (r.rect.height() - height).abs() < 0.5 => Some(r.rect.min),
+            Shape::Rect(r) if r.fill == raise && (r.rect.height() - height).abs() < 0.5 => Some(r.rect.min),
             _ => None,
         })
     };
@@ -198,7 +202,11 @@ fn shift_moves_between_the_columns_and_each_has_its_own_search_and_sort() {
 fn texts(ctx: &Context, hub: &mut Hub, events: Vec<Event>) -> Vec<String> {
     let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1080.0)));
     let input = RawInput { screen_rect, events, ..Default::default() };
-    let mut output = ctx.run_ui(input, |ui| hub.show(ui));
+    let mut raise = egui::Color32::TRANSPARENT;
+    let mut output = ctx.run_ui(input, |ui| {
+        raise = widgets::raise(ui);
+        hub.show(ui);
+    });
     output.textures_delta.clear();
     let text = |s: &egui::epaint::ClippedShape| match &s.shape {
         Shape::Text(t) => Some(t.galley.text().to_string()),
@@ -231,7 +239,11 @@ fn a_key_hint_does_on_a_click_what_its_key_does() {
     let click = |hub: &mut Hub, name: &str| {
         let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1080.0)));
         let input = RawInput { screen_rect, ..Default::default() };
-        let mut output = ctx.run_ui(input, |ui| hub.show(ui));
+        let mut raise = egui::Color32::TRANSPARENT;
+        let mut output = ctx.run_ui(input, |ui| {
+            raise = widgets::raise(ui);
+            hub.show(ui);
+        });
         output.textures_delta.clear();
         let at = output.shapes.iter().find_map(|s| match &s.shape {
             Shape::Text(t) if t.galley.text() == name => Some(t.pos + t.galley.size() / 2.0),
@@ -292,7 +304,7 @@ fn a_click_on_a_process_takes_the_focus_and_opens_its_actions() {
     let (ctx, (mut hub, mut child)) = (Context::default(), hub_with_a_child());
     frame(&ctx, &mut hub, Vec::new());
     // The first row of the third column.
-    let at = egui::pos2(1400.0, 173.0);
+    let at = egui::pos2(1400.0, 155.0);
     let button = |pressed| Event::PointerButton {
         pos: at,
         button: egui::PointerButton::Primary,
@@ -321,7 +333,11 @@ fn the_apps_and_the_processes_scroll_apart() {
     let firsts = |hub: &mut Hub, events| {
         let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1080.0)));
         let input = RawInput { screen_rect, events, ..Default::default() };
-        let mut output = ctx.run_ui(input, |ui| hub.show(ui));
+        let mut raise = egui::Color32::TRANSPARENT;
+        let mut output = ctx.run_ui(input, |ui| {
+            raise = widgets::raise(ui);
+            hub.show(ui);
+        });
         output.textures_delta.clear();
         let drawn =
             |text: &str| output.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(t) if t.galley.text() == text));
@@ -595,7 +611,11 @@ fn top_puts_the_processes_in_the_apps_place_with_or_without_their_column() {
 fn card(ctx: &Context, hub: &mut Hub, events: Vec<Event>) -> Vec<String> {
     let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, deskkit::mini::SIZE));
     let input = RawInput { screen_rect, events, ..Default::default() };
-    let mut output = ctx.run_ui(input, |ui| hub.show(ui));
+    let mut raise = egui::Color32::TRANSPARENT;
+    let mut output = ctx.run_ui(input, |ui| {
+        raise = widgets::raise(ui);
+        hub.show(ui);
+    });
     output.textures_delta.clear();
     let text = |s: &egui::epaint::ClippedShape| match &s.shape {
         Shape::Text(t) => Some(t.galley.text().to_string()),

@@ -16,16 +16,13 @@ pub(super) fn fake_networks() -> Vec<Network> {
 
 /// The networks' list, brought into a state by what the machine reports and by `then`, built anew each frame.
 pub(super) fn lone_networks(ui: &mut Ui, cx: &Ctx, events: Vec<NetworkEvent>, then: impl FnOnce(&mut Networks)) {
-    let (rect, scale) = lone_column(ui);
+    let rect = lone_column(ui);
     let mut networks = Networks::default();
     for event in events {
         networks.got(event);
     }
     then(&mut networks);
-    networks.show(
-        ui,
-        Place { rect, scale, unit: scale, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false },
-    );
+    networks.show(ui, Place { rect, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false });
 }
 
 pub(super) fn networks_listed() -> NetworkEvent {
@@ -169,18 +166,7 @@ pub(super) fn small_networks(ui: &mut Ui, cx: &Ctx, events: Vec<NetworkEvent>, t
         networks.got(event);
     }
     then(&mut networks);
-    networks.show(
-        ui,
-        Place {
-            rect,
-            scale: 1.0,
-            unit: 0.9,
-            keys: &Default::default(),
-            focused: true,
-            pointed: cx.pointed,
-            help: false,
-        },
-    );
+    networks.show(ui, Place { rect, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false });
 }
 
 pub(super) fn hub_networks_mini(ui: &mut Ui, _: &mut State, cx: &Ctx) {

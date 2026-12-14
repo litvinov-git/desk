@@ -6,19 +6,20 @@
 //! This module asks ([`Act`]); the app does it and tells what came of it ([`Devices::got`]).
 
 use crate::{
-    card::{self, Card, Chip, Letter, Say},
+    card::{self, Card, Chip, Letter, Rows, Say},
     glyph::Glyph,
-    hub::Place,
-    hub::{self, At, Doing, Pen},
+    hub::{self, Doing, Place},
     input,
     keys::Keymap,
+    password,
     prompt::Prompt,
     routing::Listed,
     search::fuzzy,
     system,
-    theme::oled,
+    theme::Palette,
+    widgets,
 };
-use egui::{Event as Input, Key, Rect, Ui, pos2};
+use egui::{Align, Event as Input, Key, Layout, Rect, Ui, vec2};
 
 pub use crate::system::DeviceKind as Kind;
 use fastframe_fonts::Weight;
@@ -236,10 +237,8 @@ pub struct Devices {
     typed: String,
     /// What went wrong, until the next key.
     error: Option<String>,
-    /// The device the highlight is on.
-    chosen: Option<String>,
-    /// The verbs of the highlighted device were asked for.
-    wanted: bool,
+    /// The highlight goes with its device, whose verbs may be asked for.
+    rows: Rows<String>,
 }
 
 impl Default for Devices {
@@ -258,8 +257,7 @@ impl Default for Devices {
             question: None,
             typed: String::new(),
             error: None,
-            chosen: None,
-            wanted: false,
+            rows: Rows::default(),
         }
     }
 }
@@ -378,12 +376,8 @@ impl Devices {
                 _ => {}
             }
         }
-        match hub::unsorted_event(keys, event, &mut self.prompt) {
-            Listed::Help => return (None, true),
-            Listed::Options => self.wanted = self.prompt.item,
-            Listed::Done | Listed::Sort(_) => {}
-        }
-        (None, false)
+        let help = self.rows.key(keys, event, &mut self.prompt) == Listed::Help;
+        (None, help)
     }
 
     fn answer_key(&mut self, event: &Input) -> Option<Act> {
@@ -506,7 +500,7 @@ impl Devices {
             // Their letters are not typed into the search.
             self.prompt.leave_field();
             self.open = Some(Open::Verbs(id.to_string()));
-            self.chosen = Some(id.to_string());
+            self.rows.choose(id.to_string());
         }
     }
 
@@ -535,62 +529,46 @@ impl Devices {
         // With a question or a device's verbs open, the list's keys do nothing: none are shown.
         let taken = self.question.is_some() || self.open.is_some();
         let card = Card { taken, covered: code, ..Card::new("bluetooth", &hint) };
-        let (room, doing) = card.show(ui, &place, &mut self.prompt);
-        let Place { rect, scale, unit, focused, pointed, .. } = place;
-        let pen = Pen::new(ui, scale);
+        let mut card = card.show(ui, &place, &mut self.prompt);
         if let Some(question) = self.question.clone() {
             if code {
-                self.code_field(&pen, rect);
+                self.code_field(ui, place.rect);
             }
-            return self.head(ui, &pen, rect, false).or(self.question_panel(ui, &pen, room, &question));
+            let act = self.head(&mut card.head, false);
+            return act.or(self.question_panel(&mut card.body, &question));
         }
-        let mut act = self.head(ui, &pen, rect, focused && doing == Doing::Browsing);
+        let act = self.head(&mut card.head, place.focused && card.doing == Doing::Browsing);
 
         let listed = self.listed();
-        // The highlight goes with its device when a new list orders them differently.
-        self.prompt.keep_on(&mut self.chosen, |c| listed.iter().position(|&i| &self.devices[i].id == c));
-        if listed.is_empty() {
-            let none = match self.adapter {
-                _ if self.listing => "",
-                Adapter::Missing => "No Bluetooth adapter",
-                Adapter::NoService => "The Bluetooth service is not running",
-                _ if self.prompt.searching() => "Nothing found",
-                _ if self.scanning => "No devices yet",
-                _ => "No devices",
-            };
-            hub::nothing(&pen, room, none);
-        }
+        let ids: Vec<String> = listed.iter().map(|&i| self.devices[i].id.clone()).collect();
+        let empty = match self.adapter {
+            _ if self.listing => "",
+            Adapter::Missing => "No Bluetooth adapter",
+            Adapter::NoService => "The Bluetooth service is not running",
+            _ if self.prompt.searching() => "Nothing found",
+            _ if self.scanning => "No devices yet",
+            _ => "No devices",
+        };
         let devices = &self.devices;
-        let mut other = None;
-        let len = listed.len();
-        let picked = card::list(ui, room, "bluetooth", &mut self.prompt, focused, pointed, len, ROW * unit, {
-            |ui, i, lit| {
-                let response = row(ui, unit, lit, &devices[listed[i]]);
-                if response.secondary_clicked() {
-                    other = Some(i);
-                }
-                response
-            }
+        let picks = self.rows.show(&mut card.body, &place, &mut self.prompt, &ids, ROW, empty, |ui, i, lit| {
+            row(ui, lit, &devices[listed[i]])
         });
-        self.chosen = listed.get(self.prompt.selected).map(|&i| self.devices[i].id.clone());
-        let wanted = std::mem::take(&mut self.wanted).then_some(self.prompt.selected).or(other);
-        if let Some(&i) = wanted.and_then(|at| listed.get(at)) {
-            let id = self.devices[i].id.clone();
+        self.rows.choose(picks.current);
+        if let Some(id) = picks.wanted {
             self.ask(&id);
             ui.ctx().request_repaint();
-        } else if let Some(&i) = picked.and_then(|at| listed.get(at)) {
-            act = self.pick(i).or(act);
+        } else if let Some(at) = picks.picked.and_then(|id| self.devices.iter().position(|d| d.id == id)) {
             ui.ctx().request_repaint();
+            return self.pick(at).or(act);
         }
         act
     }
 
     /// The line over the list: the verbs of a device, the question whether to forget one, what went wrong or is being
     /// done, else the column's name; with what turns the scan and the adapter on and off at its end.
-    fn head(&mut self, ui: &mut Ui, pen: &Pen, rect: Rect, keyed: bool) -> Option<Act> {
+    fn head(&mut self, ui: &mut Ui, keyed: bool) -> Option<Act> {
         if let Some(question) = &self.question {
-            let says = format!("Pairing with {}", question.name);
-            Say::Plain(&says).show(ui, pen, rect, card::width(pen, rect));
+            Say::Plain(&format!("Pairing with {}", question.name)).show(ui);
             return None;
         }
         match &self.open {
@@ -603,13 +581,13 @@ impl Devices {
                     .filter(|v| offered.contains(&v.0))
                     .map(|&(verb, key, name)| Chip::new(verb, name).key(key).on(verb == Verb::Trust && trusted))
                     .collect();
-                let picked = card::verbs(ui, pen, rect, &self.name(&id), "", &chips);
+                let picked = card::verbs(ui, &self.name(&id), "", &chips);
                 return picked.and_then(|verb| self.carry(verb, id));
             }
             Some(Open::Forget(id)) => {
                 let id = id.clone();
                 let says = format!("Forget {}?", self.name(&id));
-                return match card::confirm(ui, pen, rect, &says, ("Forget", Some('x')), ("Cancel", None)) {
+                return match card::confirm(ui, &says, ("Forget", Some('x')), ("Cancel", None)) {
                     Some(true) => self.forget(id),
                     Some(false) => {
                         self.open = None;
@@ -652,8 +630,7 @@ impl Devices {
                 _ => Say::Quiet("Device"),
             },
         };
-        say.show(ui, pen, rect, card::width(pen, rect) - card::chips_width(pen, &chips) - 12.0 * pen.unit);
-        match card::chips_end(ui, pen, rect, &chips)? {
+        match card::ends(ui, &chips, |ui| say.show(ui))? {
             Head::Cancel => pairing.map(Act::CancelPairing),
             Head::Power => self.power(),
             Head::Scan => self.scan(),
@@ -661,33 +638,17 @@ impl Devices {
     }
 
     /// The PIN or number being typed, in the search's place.
-    fn code_field(&self, pen: &Pen, rect: Rect) {
-        let u = pen.unit;
-        let area = hub::search_rect(rect, u);
-        // Over the card's search box and its glass.
-        pen.plate(area, 10.0, oled::RAISE);
-        pen.border(area, 10.0, oled::ACCENT);
-        let at = pos2(area.left() + 16.0 * u, area.center().y);
-        if self.typed.is_empty() {
-            let hint = match self.question.as_ref().map(|q| &q.asked) {
-                Some(Asked::Passkey) => "Passkey",
-                _ => "PIN",
-            };
-            pen.text(at, At::Left, hint, 14.0, Weight::Regular, oled::DIM, area.width() - 32.0 * u);
-        } else {
-            let width = pen.text(at, At::Left, &self.typed, 16.0, Weight::Medium, oled::INK, area.width() - 32.0 * u);
-            let x = at.x + width + 2.0 * u;
-            pen.line(pos2(x, at.y - 9.0 * u), pos2(x, at.y + 9.0 * u));
-        }
+    fn code_field(&self, ui: &Ui, rect: Rect) {
+        let hint = match self.question.as_ref().map(|q| &q.asked) {
+            Some(Asked::Passkey) => "Passkey",
+            _ => "PIN",
+        };
+        let field = password::Field { shown: Some(&self.typed), hint: Some(hint), ..Default::default() };
+        password::draw(ui.painter(), hub::search_rect(rect), field, &Palette::default());
     }
 
     /// The question, where the list was.
-    fn question_panel(&mut self, ui: &mut Ui, pen: &Pen, room: Rect, question: &Question) -> Option<Act> {
-        let u = pen.unit;
-        let (x, width) = (room.center().x, room.width() - 24.0 * u);
-        let line = |y: f32, text: &str, size: f32, weight: Weight, color| {
-            pen.text(pos2(x, room.top() + y * u), At::Center, text, size, weight, color, width);
-        };
+    fn question_panel(&mut self, ui: &mut Ui, question: &Question) -> Option<Act> {
         let name = &question.name;
         let (title, code, note) = match &question.asked {
             Asked::Pin => (format!("Type the PIN of {name}"), None, "Often 0000 or 1234".to_string()),
@@ -702,20 +663,31 @@ impl Devices {
             Asked::Allow => (format!("Allow {name} to pair?"), None, String::new()),
             Asked::Service(service) => (format!("Allow {name} to connect?"), None, format!("Service {service}")),
         };
-        line(24.0, &title, 14.0, Weight::Medium, oled::INK);
-        if let Some(code) = &code {
-            line(64.0, code, 34.0, Weight::SemiBold, oled::INK);
-        }
-        line(if code.is_some() { 100.0 } else { 52.0 }, &note, 12.5, Weight::Regular, oled::DIM);
         let chips = match question.asked {
             Asked::Confirm(_) | Asked::Allow | Asked::Service(_) => {
                 vec![Chip::new(true, "Yes").key(YES), Chip::new(false, "No").key(NO)]
             }
             _ => vec![Chip::new(false, "Cancel")],
         };
-        let left = x - card::chips_width(pen, &chips) / 2.0;
-        let y = room.top() + if code.is_some() { 132.0 } else { 88.0 } * u;
-        match (card::chips(ui, pen, pos2(left, y), &chips)?, &question.asked) {
+        let (ink, dim) = (widgets::ink(ui), widgets::dim(ui));
+        let mut picked = None;
+        ui.vertical_centered(|ui| {
+            ui.add_space(14.0);
+            widgets::label(ui, title, 14.0, Weight::Medium, ink);
+            if let Some(code) = &code {
+                ui.add_space(10.0);
+                widgets::label(ui, code, 34.0, Weight::SemiBold, ink);
+            }
+            ui.add_space(10.0);
+            widgets::label(ui, note, 12.5, Weight::Regular, dim);
+            ui.add_space(14.0);
+            let width = card::chips_width(ui, &chips);
+            ui.allocate_ui_with_layout(vec2(width, 26.0), Layout::left_to_right(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                picked = card::chips(ui, &chips);
+            });
+        });
+        match (picked?, &question.asked) {
             (true, _) => self.answer(Reply::Yes),
             (false, Asked::Show { .. }) => Some(self.call_off(question.device.clone())),
             (false, _) => self.answer(Reply::No),
@@ -732,34 +704,36 @@ fn spaced(code: &str) -> String {
 }
 
 /// One device: what it is, its name, whether it is connected, saved or new, and its battery or how well a scan hears it.
-fn row(ui: &mut Ui, unit: f32, lit: bool, d: &Device) -> egui::Response {
-    let (row, response, pen) = card::row(ui, unit, ROW, lit);
-    let y = row.center().y;
-    let right = |inset: f32| pos2(row.right() - inset * unit, y);
-    pen.glyph(d.kind.glyph(), pos2(row.left() + 22.0 * unit, y), 16.0, if d.connected { oled::INK } else { oled::DIM });
-    let left = row.left() + 42.0 * unit;
-    let weight = if d.connected { Weight::SemiBold } else { Weight::Regular };
-    pen.text(pos2(left, y), At::Left, &d.name, 14.0, weight, oled::INK, row.right() - 196.0 * unit - left);
-    let state = match d.group() {
-        0 => "connected",
-        1 => "saved",
-        _ => "new",
-    };
-    let color = if d.connected { oled::INK } else { oled::DIM };
-    pen.text(right(112.0), At::Right, state, 12.0, Weight::Regular, color, row.width());
-    if let Some(battery) = d.battery {
-        let color = card::battery_color(battery <= system::LOW, oled::SOFT);
-        pen.glyph(Glyph::Battery(battery), right(70.0), 17.0, color);
-        pen.text(right(12.0), At::Right, &format!("{battery}%"), 14.0, Weight::Regular, color, row.width());
-    } else if let Some(rssi) = d.rssi.filter(|_| !d.connected) {
-        let bar = Rect::from_min_max(
-            pos2(row.right() - 68.0 * unit, y - 3.0 * unit),
-            pos2(row.right() - 12.0 * unit, y + 3.0 * unit),
-        );
-        // -90 dBm is barely heard, -40 is next to the adapter.
-        pen.bar(bar, (f32::from(rssi) + 90.0) / 50.0);
-    }
-    response
+fn row(ui: &mut Ui, lit: bool, d: &Device) -> egui::Response {
+    widgets::item(ui, ROW, lit, |row| {
+        let (ink, dim) = (widgets::ink(row), widgets::dim(row));
+        if let Some(battery) = d.battery {
+            let color = card::battery_color(battery <= system::LOW, widgets::soft(row));
+            widgets::column(row, 36.0, |ui| {
+                widgets::label(ui, format!("{battery}%"), 14.0, Weight::Regular, color);
+            });
+            widgets::column(row, 34.0, |ui| {
+                widgets::icon(ui, Glyph::Battery(battery), 17.0, color);
+            });
+        } else if let Some(rssi) = d.rssi.filter(|_| !d.connected) {
+            // -90 dBm is barely heard, -40 is next to the adapter.
+            widgets::column(row, 82.0, |ui| widgets::bar(ui, 56.0, (f32::from(rssi) + 90.0) / 50.0, ink));
+        } else {
+            row.add_space(82.0 + widgets::PAD);
+        }
+        let state = match d.group() {
+            0 => "connected",
+            1 => "saved",
+            _ => "new",
+        };
+        widgets::label(row, state, 12.0, Weight::Regular, if d.connected { ink } else { dim });
+        widgets::leading(row, |ui| {
+            widgets::icon(ui, d.kind.glyph(), 16.0, if d.connected { ink } else { dim });
+            ui.add_space(4.0);
+            let weight = if d.connected { Weight::SemiBold } else { Weight::Regular };
+            widgets::label(ui, &d.name, 14.0, weight, ink);
+        });
+    })
 }
 
 #[cfg(test)]

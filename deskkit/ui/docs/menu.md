@@ -1,6 +1,6 @@
 # `actions`, `networks`, `outputs`: what takes the apps' place in the hub
 
-Space in the hub. Each is a card (`hub::card`) with a searched list and its own state; it asks and the app does
+Space in the hub. Each is a card (`card::Card`) with a searched list and its own state; it asks and the app does
 (`hub/hub/src/menu.rs`), as `tasks` does. The actions' search is open and being typed when they are shown; the sound's
 devices start with none, so that the motion keys move (the networks': `networks.md`).
 

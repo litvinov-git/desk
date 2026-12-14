@@ -16,7 +16,7 @@ the focus (Esc leaves it, for `s` and the motion letters).
   library is a row with how many processes have it, the small ones one row together, and no process's memory has them.
   While `split` is set the app reads with the libraries apart; until that arrives the head says it is being read. Nothing
   can be done to a library's row. It stays through `reset`.
-- `show(ui, rect, scale, unit, keys, reading, focused, pointed, help) -> Option<Act>`: the card:
+- `show(ui, place, reading) -> Option<Act>`: the card:
   the search box, which says while empty how many tasks there are (the uptime is in the monitor's "System" title and the
   mini hub's `cores` header), the columns' names (a click on CPU or Memory orders by it; the one in use has an
   arrow), the list with each process's load as a bar (full at a tenth of all processors), and the keys that work now at its foot

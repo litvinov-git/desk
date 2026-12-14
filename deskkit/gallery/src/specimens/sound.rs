@@ -3,13 +3,10 @@
 use super::*;
 
 pub(super) fn lone_outputs(ui: &mut Ui, cx: &Ctx, event: OutputEvent) {
-    let (rect, scale) = lone_column(ui);
+    let rect = lone_column(ui);
     let mut outputs = Outputs::default();
     outputs.got(event);
-    outputs.show(
-        ui,
-        Place { rect, scale, unit: scale, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false },
-    );
+    outputs.show(ui, Place { rect, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false });
 }
 
 pub(super) fn hub_outputs(ui: &mut Ui, _: &mut State, cx: &Ctx) {
@@ -46,13 +43,10 @@ pub(super) fn hub_inputs(ui: &mut Ui, _: &mut State, cx: &Ctx) {
         level: Some(0.8),
         muted: false,
     };
-    let (rect, scale) = lone_column(ui);
+    let rect = lone_column(ui);
     let mut outputs = Outputs::default();
     let inputs = vec![input("Internal Microphone", true), input("USB Camera Analog Mono", false)];
     outputs.got(OutputEvent::Listed(inputs));
     outputs.panel(deskkit::nav::Direction::Right);
-    outputs.show(
-        ui,
-        Place { rect, scale, unit: scale, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false },
-    );
+    outputs.show(ui, Place { rect, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false });
 }

@@ -58,8 +58,7 @@ pub(super) fn hub_mini(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     let (reading, _) = fake_machine();
     let connection = mini::Connection { name: "Homelab 5G".into(), detail: "Wi-Fi · -52 dBm".into() };
     mini_brief(ui, &areas, &reading, &connection);
-    let unit = mini::list_unit(&areas, ui.ctx());
-    hub_apps(ui, st, cx, areas.body, areas.scale, unit);
+    hub_apps(ui, st, cx, areas.body);
 }
 
 /// The mini hub on a machine without a battery and with no network, on its actions.
@@ -68,18 +67,9 @@ pub(super) fn hub_mini_bare(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     let (mut reading, _) = fake_machine();
     (reading.battery, reading.seconds_left, reading.temperature) = (None, None, None);
     mini_brief(ui, &areas, &reading, &Default::default());
-    let unit = mini::list_unit(&areas, ui.ctx());
     Menu::default().show(
         ui,
-        Place {
-            rect: areas.body,
-            scale: areas.scale,
-            unit,
-            keys: &Default::default(),
-            focused: true,
-            pointed: cx.pointed,
-            help: false,
-        },
+        Place { rect: areas.body, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false },
     );
 }
 
@@ -88,21 +78,12 @@ pub(super) fn hub_mini_info(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     let areas = mini_card(ui);
     let said = pairs(&[("Network", "Homelab 5G"), ("Signal", "-52 dBm"), ("Band", "5.2 GHz")]);
     mini::info(ui, &areas, FAKE_TIME.time, FAKE_TIME.date, &said);
-    let unit = mini::list_unit(&areas, ui.ctx());
     let mut networks = Networks::default();
     networks.got(networks_listed());
     networks.prompt.leave_field();
     networks.show(
         ui,
-        Place {
-            rect: areas.body,
-            scale: areas.scale,
-            unit,
-            keys: &Default::default(),
-            focused: true,
-            pointed: cx.pointed,
-            help: false,
-        },
+        Place { rect: areas.body, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false },
     );
 }
 
@@ -118,20 +99,11 @@ pub(super) fn hub_mini_info_long(ui: &mut Ui, _: &mut State, cx: &Ctx) {
         ("Format", "s32le"),
     ]);
     mini::info(ui, &areas, FAKE_TIME.time, FAKE_TIME.date, &said);
-    let unit = mini::list_unit(&areas, ui.ctx());
     let mut outputs = Outputs::default();
     outputs.got(OutputEvent::Listed(Vec::new()));
     outputs.show(
         ui,
-        Place {
-            rect: areas.body,
-            scale: areas.scale,
-            unit,
-            keys: &Default::default(),
-            focused: true,
-            pointed: cx.pointed,
-            help: false,
-        },
+        Place { rect: areas.body, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false },
     );
 }
 

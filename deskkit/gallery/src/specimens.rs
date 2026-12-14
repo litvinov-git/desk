@@ -254,6 +254,7 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "system stats", show: system_stats, keys: None },
     Specimen { name: "system stats bare", show: system_stats_bare, keys: None },
     Specimen { name: "system stats idle", show: system_stats_idle, keys: None },
+    Specimen { name: "system stats low", show: system_stats_low, keys: None },
     Specimen { name: "hub", show: hub_page, keys: Some(APPS_KEYS) },
     Specimen { name: "hub command", show: hub_command, keys: None },
     Specimen { name: "hub processes", show: hub_with_processes, keys: None },

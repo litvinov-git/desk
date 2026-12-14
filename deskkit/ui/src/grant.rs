@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use egui::{Align2, Color32, FontId, Galley, Painter, Rect, pos2};
+use egui::{Align2, Color32, FontId, Galley, Painter, Rect, pos2, vec2};
 
 use crate::{password, theme::Palette};
 
@@ -15,8 +15,8 @@ const TITLE: f32 = 28.0;
 const TEXT: f32 = 16.0;
 const ROW_GAP: f32 = 12.0;
 const SECTION_GAP: f32 = 28.0;
-/// Under the field: the line of the layout and Caps Lock, and the error.
-const UNDER: f32 = 72.0;
+/// Under the field's pills: the error.
+const ERROR: f32 = 40.0;
 
 /// Everything the prompt shows.
 #[derive(Clone, Default, PartialEq)]
@@ -48,7 +48,7 @@ pub fn draw(painter: &Painter, screen: Rect, content: &Content, palette: &Palett
         .collect();
     let height_of = |(label, value): &(Arc<Galley>, Arc<Galley>)| label.size().y.max(value.size().y);
     let rows_height: f32 = rows.iter().map(|row| height_of(row) + ROW_GAP).sum();
-    let height = TITLE + SECTION_GAP + rows_height + SECTION_GAP + password::SIZE.y + UNDER;
+    let height = TITLE + SECTION_GAP + rows_height + SECTION_GAP + password::SIZE.y + password::UNDER + ERROR;
 
     let center = screen.center().x;
     let left = center - WIDTH / 2.0;
@@ -68,16 +68,23 @@ pub fn draw(painter: &Painter, screen: Rect, content: &Content, palette: &Palett
     }
     y += SECTION_GAP;
 
-    let field = Rect::from_min_size(pos2(center - password::SIZE.x / 2.0, y), password::SIZE);
-    let state = password::Field { typed: content.typed, checking: content.checking, failed: content.message.is_some() };
+    let width = password::SIZE.x.min(screen.width() - 32.0);
+    let field = Rect::from_min_size(pos2(center - width / 2.0, y), vec2(width, password::SIZE.y));
+    let state = password::Field {
+        typed: content.typed,
+        checking: content.checking,
+        failed: content.message.is_some(),
+        ..Default::default()
+    };
     password::draw(painter, field, state, palette);
-
-    let below = field.bottom() + 16.0;
-    label(pos2(field.left(), below), Align2::LEFT_TOP, TEXT, palette.secondary, &content.layout);
-    if content.caps_lock {
-        label(pos2(field.right(), below), Align2::RIGHT_TOP, TEXT, palette.text, "Caps Lock");
-    }
+    password::under(painter, field, &content.layout, content.caps_lock, None, palette);
     if let Some(message) = &content.message {
-        label(pos2(center, below + 32.0), Align2::CENTER_TOP, TEXT, password::ERROR, message);
+        label(
+            pos2(center, field.bottom() + password::UNDER + 16.0),
+            Align2::CENTER_TOP,
+            TEXT,
+            password::ERROR,
+            message,
+        );
     }
 }

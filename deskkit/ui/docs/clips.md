@@ -1,6 +1,6 @@
 # `deskkit/ui/src/clips.rs`
 
-The clipboard's history, the hub's `clp`: a card in the apps' place (`hub::card`), with its own state; it asks and the
+The clipboard's history, the hub's `clp`: a card in the apps' place (`card::Card`), with its own state; it asks and the
 app does (`hub/hub/src/tools/clp.rs` over `hub/hub/src/clips.rs`, which holds the history).
 
 ## What is shown

@@ -23,5 +23,5 @@ connections first). The app builds the `Row`s from its data every frame and gets
   stored (`saved`). The text also passes through egui's events, which are not wiped.
 - `Row::wrong` draws the name in the error colour.
 
-`event` acts on keys by itself; `show` draws the rows into a rectangle and returns what a click changed. Sizes are the
-hub's (`pen`), with no mockup draft yet. The gallery's `hub connection …` specimens show the states.
+`event` acts on keys by itself; `show` draws the rows into a rectangle and returns what a click changed. It has no mockup draft
+yet. The gallery's `hub connection …` specimens show the states.

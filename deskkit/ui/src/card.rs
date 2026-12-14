@@ -1,33 +1,30 @@
-//! What the cards in the apps' place are made of, so that each tool says only what is its own: the card with its search,
-//! the line over the list (what it says, its chips, an item's verbs, a question), the list with its rows and a level's
-//! control. The card's frame is `hub`'s.
+//! What the tools in the apps' place are made of, so that each says only what is its own: the card with its search, the
+//! line over the list (what it says, its chips, an item's verbs, a question), the list of rows that the highlight stays
+//! on, and a level's control.
 
-use egui::{Id, Pos2, Rect, Response, Sense, Ui, pos2, vec2};
+use egui::{Align, Id, Layout, Rect, Response, Stroke, Ui, UiBuilder, pos2, vec2};
 use fastframe_fonts::Weight;
 
 use crate::{
     glyph::Glyph,
-    hub::{self, At, Doing, Hint, Pen, Place},
+    hub::{self, Doing, Hint, Place},
     input, items,
     keys::Keymap,
     outputs::Change,
     password,
-    pen::KEY_RADIUS,
     prompt::Prompt,
-    routing::{self, Over},
-    theme::{self, oled},
-    widgets,
+    routing::{self, Listed, Over},
+    theme, widgets,
 };
 
-/// Where the line over the list begins, and ends, from the card's sides.
-const TEXT: f32 = 29.0;
-const END: f32 = 17.0;
+/// The height of the line over the list, and where it and the list under it start, from the card's top.
+const HEAD: f32 = 32.0;
+const HEAD_TOP: f32 = 73.0;
+const BODY_TOP: f32 = 113.0;
 /// The room between two chips.
 const BETWEEN: f32 = 8.0;
-/// A chip's height, its text's size and the room at its sides.
-const CHIP: f32 = 26.0;
-const CHIP_TEXT: f32 = 12.5;
-const CHIP_PAD: f32 = 10.0;
+/// The width of a level's figure.
+const FIGURE: f32 = 48.0;
 
 /// A card with a searched list, as a tool has it.
 pub struct Card<'a> {
@@ -45,22 +42,50 @@ pub struct Card<'a> {
     pub more: &'a [Hint<'a>],
 }
 
+/// A card's parts, to be filled.
+pub struct Parts {
+    /// The line over the list, filled from its left.
+    pub head: Ui,
+    /// The list's room.
+    pub body: Ui,
+    /// What the list is doing.
+    pub doing: Doing,
+}
+
 impl<'a> Card<'a> {
     pub fn new(salt: &'a str, hint: &'a str) -> Self {
         Self { salt, hint, taken: false, covered: false, head: true, more: &[] }
     }
 
-    /// Draws the card's search and foot. Returns the room for the list, and what the list is doing.
-    pub fn show(self, ui: &mut Ui, place: &Place, prompt: &mut Prompt) -> (Rect, Doing) {
-        let Place { rect, scale, keys, focused, help, .. } = *place;
+    /// Draws the card's search, the line under its head and its foot.
+    pub fn show<T>(self, ui: &mut Ui, place: &Place, prompt: &mut Prompt<T>) -> Parts {
+        let Place { rect, keys, focused, help, .. } = *place;
         let doing = if self.taken && focused && !help { Doing::Typing } else { Doing::of(prompt, focused, help) };
-        let typed = focused && (prompt.takes_text() || self.covered);
-        let room = hub::card(ui, rect, scale, doing, typed, self.head, keys, self.more, |ui, room, font| {
-            if !self.covered {
-                prompt.search_box(ui, self.salt, room, font, self.hint, focused);
-            }
-        });
-        (room, doing)
+        let search = hub::search_rect(rect);
+        if !self.covered {
+            hub::search_field(ui, search, prompt, self.salt, self.hint, focused);
+        }
+        let mut shown: Vec<_> = hub::foot(keys, doing).into_iter().filter(|h| h.0 != keys.sort).collect();
+        // The list's own keys, while they would work, before the help's.
+        if doing == Doing::Browsing {
+            let at = shown.len().saturating_sub(1);
+            shown.splice(at..at, self.more.iter().cloned());
+        }
+        let bottom = hub::hints(ui, rect, &shown);
+        let (left, right) = (search.left(), search.right());
+        let line = Rect::from_min_max(pos2(left, rect.top() + HEAD_TOP), pos2(right, rect.top() + HEAD_TOP + HEAD));
+        let builder = UiBuilder::new()
+            .scope_id(ui.scope_id().with((self.salt, "head")))
+            .max_rect(line)
+            .layout(Layout::left_to_right(Align::Center));
+        let mut head = ui.new_child(builder);
+        head.spacing_mut().item_spacing.x = BETWEEN;
+        if self.head {
+            ui.painter().hline(left..=right, line.bottom() - 1.0, Stroke::new(1.0, widgets::outline(ui)));
+        }
+        let top = rect.top() + if self.head { BODY_TOP } else { HEAD_TOP };
+        let room = Rect::from_min_max(pos2(left, top), pos2(right, bottom.max(top)));
+        Parts { head, body: hub::list_ui(ui, room, self.salt), doing }
     }
 }
 
@@ -76,60 +101,15 @@ pub enum Say<'a> {
 }
 
 impl Say<'_> {
-    /// Says it on the line over the list of `card`, cut at `room` points. Returns its width.
-    pub fn show(self, ui: &Ui, pen: &Pen, card: Rect, room: f32) -> f32 {
+    pub fn show(self, ui: &mut Ui) {
         let (says, color) = match self {
-            Self::Quiet(says) => (says, oled::DIM),
-            Self::Plain(says) => (says, oled::INK),
+            Self::Quiet(says) => (says, widgets::dim(ui)),
+            Self::Plain(says) => (says, widgets::ink(ui)),
             Self::Error(says) => (says, ui.visuals().error_fg_color),
         };
-        pen.text(at(pen, card), At::Left, says, 12.0, Weight::Regular, color, room)
+        ui.add_space(widgets::PAD);
+        widgets::label(ui, says, 12.0, Weight::Regular, color);
     }
-}
-
-/// The start of the line over the list.
-pub fn at(pen: &Pen, card: Rect) -> Pos2 {
-    pos2(card.left() + TEXT * pen.unit, hub::head_line(card, pen.unit))
-}
-
-/// How wide that line is.
-pub fn width(pen: &Pen, card: Rect) -> f32 {
-    card.width() - (TEXT + END) * pen.unit
-}
-
-/// A chip's text: the name with `key` underlined in it, or before it.
-fn chip_text(pen: &Pen, name: &str, key: Option<&str>, on: bool) -> std::sync::Arc<egui::Galley> {
-    let font = pen.font(CHIP_TEXT, if on { Weight::SemiBold } else { Weight::Regular });
-    let color = if on { oled::GROUND } else { oled::DIM };
-    let Some(key) = key else { return pen.painter.layout_no_wrap(name.into(), font, color) };
-    // A letter is written as on its key; a longer name of a key as it is.
-    let key = if key.chars().count() == 1 { key.to_uppercase() } else { key.into() };
-    let strong = if on { oled::GROUND } else { oled::INK };
-    pen.painter.layout_job(widgets::marked(&key, name, font, strong, color, true))
-}
-
-/// A chip from `left`, centred on its height: a pill with a name, `key` underlined in it (given only while that key would
-/// do something); a key that is not the name's first letter is written before it. The one in use is filled (`on`). It is
-/// the one look of a choice, of a button with a name and of a key hint. Returns whether it was clicked, and its width.
-pub fn chip(ui: &mut Ui, pen: &Pen, left: Pos2, name: &str, key: Option<&str>, on: bool) -> (bool, f32) {
-    let u = pen.unit;
-    let text = chip_text(pen, name, key, on);
-    let width = text.size().x + 2.0 * CHIP_PAD * u;
-    let rect = Rect::from_min_size(pos2(left.x, left.y - CHIP / 2.0 * u), vec2(width, CHIP * u));
-    let response = ui.interact(rect, ui.scope_id().with(("chip", name, left.x.to_bits())), Sense::click());
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    if on {
-        pen.plate(rect, KEY_RADIUS, oled::INK);
-    } else {
-        pen.border(rect, KEY_RADIUS, if response.hovered() { oled::ACCENT } else { oled::LINE });
-    }
-    pen.painter.galley(pos2(rect.left() + CHIP_PAD * u, left.y - text.size().y / 2.0), text, oled::DIM);
-    (response.clicked(), width)
-}
-
-/// How wide [`chip`] draws a chip.
-pub fn chip_width(pen: &Pen, name: &str, key: Option<&str>, on: bool) -> f32 {
-    chip_text(pen, name, key, on).size().x + 2.0 * CHIP_PAD * pen.unit
 }
 
 /// A chip of a row of chips.
@@ -144,7 +124,7 @@ pub struct Chip<'a, T> {
     pub on: bool,
 }
 
-impl<'a, T> Chip<'a, T> {
+impl<'a, T: Copy> Chip<'a, T> {
     pub fn new(what: T, name: &'a str) -> Self {
         Self { what, name, key: None, on: false }
     }
@@ -158,71 +138,73 @@ impl<'a, T> Chip<'a, T> {
         self.on = on;
         self
     }
-}
 
-/// How wide `chips` will be with the room between them.
-pub fn chips_width<T>(pen: &Pen, chips: &[Chip<T>]) -> f32 {
-    let width = |c: &Chip<T>| chip_width(pen, c.name, c.key.map(|k| k.to_string()).as_deref(), c.on);
-    chips.iter().map(width).sum::<f32>() + BETWEEN * pen.unit * chips.len().saturating_sub(1) as f32
-}
-
-/// Chips from `left`, centred on its height. Returns what the one clicked picks.
-pub fn chips<T: Copy>(ui: &mut Ui, pen: &Pen, left: Pos2, chips: &[Chip<T>]) -> Option<T> {
-    let mut x = left.x;
-    let mut picked = None;
-    for c in chips {
-        let key = c.key.map(|k| k.to_string());
-        let (clicked, width) = chip(ui, pen, pos2(x, left.y), c.name, key.as_deref(), c.on);
-        x += width + BETWEEN * pen.unit;
-        if clicked {
-            picked = Some(c.what);
-        }
+    fn show(&self, ui: &mut Ui) -> Option<T> {
+        let key = self.key.map(|k| k.to_string());
+        widgets::pill(ui, self.name, key.as_deref(), self.on).clicked().then_some(self.what)
     }
-    picked
+
+    fn width(&self, ui: &Ui) -> f32 {
+        let key = self.key.map(|k| k.to_string());
+        widgets::pill_width(ui, self.name, key.as_deref(), self.on)
+    }
 }
 
-/// [`chips`] that end where the line over the list of `card` does.
-pub fn chips_end<T: Copy>(ui: &mut Ui, pen: &Pen, card: Rect, all: &[Chip<T>]) -> Option<T> {
-    let left = card.right() - END * pen.unit - chips_width(pen, all);
-    chips(ui, pen, pos2(left, hub::head_line(card, pen.unit)), all)
+/// Chips, one after another. Returns what the one clicked picks.
+pub fn chips<T: Copy>(ui: &mut Ui, all: &[Chip<T>]) -> Option<T> {
+    all.iter().fold(None, |picked, chip| chip.show(ui).or(picked))
+}
+
+/// How wide [`chips`] are with the room between them.
+pub fn chips_width<T: Copy>(ui: &Ui, all: &[Chip<T>]) -> f32 {
+    all.iter().map(|c| c.width(ui)).sum::<f32>() + BETWEEN * all.len().saturating_sub(1) as f32
+}
+
+/// [`chips`] at the line's end, then `rest` in what is left of it.
+pub fn ends<T: Copy>(ui: &mut Ui, all: &[Chip<T>], rest: impl FnOnce(&mut Ui)) -> Option<T> {
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let picked = all.iter().rev().fold(None, |picked, chip| chip.show(ui).or(picked));
+        widgets::leading(ui, rest);
+        picked
+    })
+    .inner
 }
 
 /// The line over the list while an item's verbs are open: its name, a muted `detail` after it (may be empty), and the
 /// verbs. The name gives way to them.
-pub fn verbs<T: Copy>(ui: &mut Ui, pen: &Pen, card: Rect, name: &str, detail: &str, all: &[Chip<T>]) -> Option<T> {
-    let u = pen.unit;
-    let start = at(pen, card);
-    let room = width(pen, card);
-    let detail_width = if detail.is_empty() {
+pub fn verbs<T: Copy>(ui: &mut Ui, name: &str, detail: &str, all: &[Chip<T>]) -> Option<T> {
+    ui.add_space(widgets::PAD);
+    let room = ui.available_width();
+    let beside = if detail.is_empty() {
         0.0
     } else {
-        let font = pen.font(14.0, Weight::Regular);
-        pen.painter.layout_no_wrap(detail.into(), font, oled::DIM).size().x + 8.0 * u
+        let font = egui::FontId::proportional(14.0);
+        ui.painter().layout_no_wrap(detail.into(), font, widgets::dim(ui)).size().x + BETWEEN
     };
-    let left = (room - chips_width(pen, all) - detail_width - 16.0 * u).max(room * 0.2);
-    let mut x = start.x + pen.text(start, At::Left, name, 14.0, Weight::Medium, oled::INK, left);
+    let left = (room - chips_width(ui, all) - beside - 16.0).max(room * 0.2);
+    ui.scope(|ui| {
+        ui.set_max_width(left);
+        let ink = widgets::ink(ui);
+        widgets::label(ui, name, 14.0, Weight::Medium, ink);
+    });
     if !detail.is_empty() {
-        x += 8.0 * u;
-        x += pen.text(pos2(x, start.y), At::Left, detail, 14.0, Weight::Regular, oled::DIM, room);
+        let dim = widgets::dim(ui);
+        widgets::label(ui, detail, 14.0, Weight::Regular, dim);
     }
-    chips(ui, pen, pos2(x + 16.0 * u, start.y), all)
+    ui.add_space(8.0);
+    chips(ui, all)
 }
 
 /// A question on the line over the list, with its two answers at the line's end: `yes`, which does it, then `no`, at the
 /// very end, where the chip that asked may have been, so that a second click in place does nothing. Each answer is its
 /// name and key. Returns the one clicked.
-pub fn confirm(
-    ui: &mut Ui,
-    pen: &Pen,
-    card: Rect,
-    question: &str,
-    yes: (&str, Option<char>),
-    no: (&str, Option<char>),
-) -> Option<bool> {
+pub fn confirm(ui: &mut Ui, question: &str, yes: (&str, Option<char>), no: (&str, Option<char>)) -> Option<bool> {
     let all = [Chip::new(true, yes.0).key(yes.1), Chip::new(false, no.0).key(no.1)];
-    let room = width(pen, card) - chips_width(pen, &all) - 12.0 * pen.unit;
-    pen.text(at(pen, card), At::Left, question, 14.0, Weight::Medium, oled::INK, room);
-    chips_end(ui, pen, card, &all)
+    ends(ui, &all, |ui| {
+        ui.add_space(widgets::PAD);
+        let ink = widgets::ink(ui);
+        widgets::label(ui, question, 14.0, Weight::Medium, ink);
+    })
 }
 
 /// What a key is to an item whose verbs, or whose question, are open.
@@ -260,35 +242,102 @@ pub(crate) fn letters(of: impl IntoIterator<Item = char>) -> String {
     of.into_iter().map(|c| c.to_ascii_uppercase().to_string()).collect::<Vec<_>>().join(" ")
 }
 
-/// The scrolling list of a card in `room`: `len` rows, `height` points high, with the highlight of `prompt`, lit while
-/// the card is `focused`. Returns the row picked.
-#[allow(clippy::too_many_arguments)]
+/// The scrolling list of a card: `len` rows, `height` high, with the highlight of `prompt`, lit while the card is
+/// `focused`. Returns the row picked.
 pub fn list<T>(
     ui: &mut Ui,
-    room: Rect,
-    salt: &str,
     prompt: &mut Prompt<T>,
-    focused: bool,
-    pointed: bool,
+    place: &Place,
     len: usize,
     height: f32,
     row: impl FnMut(&mut Ui, usize, bool) -> Response,
 ) -> Option<usize> {
     let size = height / theme::metrics(ui.ctx()).row;
-    let mut area = hub::list_ui(ui, room, salt);
-    let lit = focused && prompt.item;
-    items::list(&mut area, prompt, lit, pointed, len, size, row)
+    let lit = place.focused && prompt.item;
+    items::list(ui, prompt, lit, place.pointed, len, size, row)
 }
 
-/// A row of such a list, `height` high at the draft's scale: clickable, with a plate behind it while `lit`. Returns where
-/// it is, its response and what it is drawn with.
-pub fn row(ui: &mut Ui, unit: f32, height: f32, lit: bool) -> (Rect, Response, Pen) {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height * unit), Sense::click());
-    let pen = Pen::new(ui, unit);
-    if lit {
-        pen.plate(rect, 8.0, oled::RAISE);
+/// What a list of things that are told apart (by a `K`) keeps beside its search: what the highlight was put on, so that
+/// it goes with it when a new list orders them differently, and whether that one's verbs were asked for.
+pub struct Rows<K> {
+    chosen: Option<K>,
+    wanted: bool,
+}
+
+impl<K> Default for Rows<K> {
+    fn default() -> Self {
+        Self { chosen: None, wanted: false }
     }
-    (rect, response.on_hover_cursor(egui::CursorIcon::PointingHand), pen)
+}
+
+/// What was done to a list's rows in a frame.
+pub struct Picks<K> {
+    /// Enter or a click.
+    pub picked: Option<K>,
+    /// The options key or a right click: its verbs.
+    pub wanted: Option<K>,
+    /// A middle click.
+    pub middle: Option<K>,
+    /// What the highlight is on.
+    pub current: Option<K>,
+}
+
+impl<K: Clone + PartialEq> Rows<K> {
+    /// Puts the highlight on `what`, or on nothing in particular.
+    pub fn choose(&mut self, what: impl Into<Option<K>>) {
+        self.chosen = what.into();
+    }
+
+    /// The desktop's keys for a list without orders, after the tool's own. The options key asks for the verbs of the
+    /// highlighted row.
+    pub fn key<T>(&mut self, keys: &Keymap, event: &egui::Event, prompt: &mut Prompt<T>) -> Listed {
+        let listed = hub::unsorted_event(keys, event, prompt);
+        if listed == Listed::Options {
+            self.wanted = prompt.item;
+        }
+        listed
+    }
+
+    /// Draws the rows, one for each of `what`, `height` high; `empty` is said when there are none (nothing without it).
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        place: &Place,
+        prompt: &mut Prompt,
+        what: &[K],
+        height: f32,
+        empty: &str,
+        mut row: impl FnMut(&mut Ui, usize, bool) -> Response,
+    ) -> Picks<K> {
+        prompt.keep_on(&mut self.chosen, |c| what.iter().position(|w| w == c));
+        if what.is_empty() && !empty.is_empty() {
+            hub::nothing(ui, empty);
+        }
+        let before = prompt.selected;
+        let (mut other, mut middle) = (None, None);
+        let picked = list(ui, prompt, place, what.len(), height, |ui, i, lit| {
+            let response = row(ui, i, lit);
+            if response.secondary_clicked() {
+                other = Some(i);
+            }
+            if response.middle_clicked() {
+                middle = Some(i);
+            }
+            response
+        });
+        let at = |i: usize| what.get(i).cloned();
+        if prompt.selected != before {
+            self.chosen = at(prompt.selected);
+        }
+        let asked = std::mem::take(&mut self.wanted).then_some(prompt.selected).or(other);
+        Picks {
+            picked: picked.and_then(at),
+            wanted: asked.and_then(at),
+            middle: middle.and_then(at),
+            current: at(prompt.selected),
+        }
+    }
 }
 
 /// A level to show and set: the screen's brightness, a sound's volume.
@@ -313,34 +362,29 @@ pub fn sound_glyph(input: bool, muted: bool) -> Glyph {
 }
 
 impl Level {
-    /// The control: its round button at `button`, the slider along `track` (left out where there is no room for one) and
-    /// the figure ending at `figure`. Returns what a click or a drag asks for.
-    pub fn show(
-        self,
-        ui: &mut Ui,
-        pen: &Pen,
-        id: Id,
-        button: Pos2,
-        track: Option<Rect>,
-        figure: Pos2,
-    ) -> Option<Change> {
-        const BUTTON: f32 = 14.0;
+    /// The control, `width` wide: its round button, the slider (left out where there is no room for one) and the figure.
+    /// Returns what a click or a drag asks for.
+    pub fn show(self, ui: &mut Ui, id: Id, width: f32) -> Option<Change> {
         let Self { glyph, level, muted, mutes } = self;
         let mut asked = None;
-        if !mutes {
-            pen.round(button, BUTTON, glyph, !muted);
-        } else if pen.toggle(ui, id.with("mute"), button, BUTTON, glyph, !muted) {
-            asked = Some(Change::Mute);
-        }
-        let level = level?;
-        if let Some(track) = track
-            && let Some(level) = pen.slider(ui, id, track, level, !muted, 7.0)
-        {
-            asked = Some(Change::Level(level));
-        }
-        let reads = if muted { "Muted".into() } else { format!("{:.0}%", level * 100.0) };
-        let color = if muted { oled::DIM } else { oled::INK };
-        pen.text(figure, At::Right, &reads, 13.0, Weight::Regular, color, 48.0 * pen.unit);
+        ui.allocate_ui_with_layout(vec2(width, 28.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            if widgets::round(ui, mutes.then(|| id.with("mute")), glyph, !muted) {
+                asked = Some(Change::Mute);
+            }
+            let Some(level) = level else { return };
+            let track = width - 28.0 - FIGURE - 30.0;
+            if track >= 60.0
+                && let Some(level) = widgets::slider(ui, id, track, level, !muted)
+            {
+                asked = Some(Change::Level(level));
+            }
+            let reads = if muted { "Muted".into() } else { format!("{:.0}%", level * 100.0) };
+            let color = if muted { widgets::dim(ui) } else { widgets::ink(ui) };
+            widgets::column(ui, FIGURE, |ui| {
+                widgets::label(ui, reads, 13.0, Weight::Regular, color);
+            });
+        });
         asked
     }
 }

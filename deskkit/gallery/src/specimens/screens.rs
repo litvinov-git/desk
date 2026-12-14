@@ -94,18 +94,26 @@ pub(super) fn lock_failed(ui: &mut Ui, _: &mut State, _: &Ctx) {
 /// The password field in each of its states.
 pub(super) fn password_fields(ui: &mut Ui, _: &mut State, _: &Ctx) {
     let palette = deskkit::theme::Palette::desk();
-    let field = |typed, checking, failed| password::Field { typed, checking, failed };
+    let field = |typed, checking, failed| password::Field { typed, checking, failed, ..Default::default() };
     for (name, state) in [
         ("empty", field(0, false, false)),
         ("typing", field(6, false, false)),
         ("more than fit", field(40, false, false)),
         ("checking", field(6, true, false)),
         ("wrong", field(0, false, true)),
+        ("a code, shown", password::Field { shown: Some("4821"), hint: Some("PIN"), ..Default::default() }),
+        ("a code to type", password::Field { hint: Some("Passkey"), ..Default::default() }),
     ] {
         ui.weak(name);
         let (rect, _) = ui.allocate_exact_size(password::SIZE, Sense::hover());
         password::draw(ui.painter(), rect, state, &palette);
     }
+    ui.weak("under it");
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(password::SIZE.x, password::UNDER), Sense::hover());
+    let above = rect.translate(egui::vec2(0.0, -password::SIZE.y));
+    let above = egui::Rect::from_min_size(above.min, password::SIZE);
+    let low = Some(Battery { percent: 8, plugged: false });
+    password::under(ui.painter(), above, "English (US)", true, low, &palette);
 }
 
 /// The overlay choosing one of several windows on one of several monitors.

@@ -5,17 +5,16 @@
 
 use crate::{
     card::{self, Card, Chip, Level, Say},
-    hub::Place,
-    hub::{self, At, Pen},
+    hub::{self, Place},
     input::{self, Pressed},
     keys::{Bind, Keymap},
     nav::Direction,
     prompt::Prompt,
     routing::Listed,
     search::fuzzy,
-    theme::oled,
+    widgets,
 };
-use egui::{Key, Rect, Ui, pos2};
+use egui::{Key, Ui};
 use fastframe_fonts::Weight;
 
 const ROW: f32 = 36.0;
@@ -23,8 +22,8 @@ const ROW: f32 = 36.0;
 pub const MUTE: &str = "m";
 /// What one press of an arrow changes a volume by.
 const STEP: f32 = 0.05;
-/// A row narrower than this, in its units, has no slider.
-const SLIDER_FROM: f32 = 420.0;
+/// A row with less room than this has no slider.
+const SLIDER_FROM: f32 = 390.0;
 
 /// A device sound can go to.
 #[derive(Clone, Debug, PartialEq)]
@@ -215,12 +214,7 @@ impl Outputs {
         let (one, many) = if self.inputs { ("input", "inputs") } else { ("output", "outputs") };
         let hint = hub::search_hint(count, one, many);
         let more: Vec<hub::Hint> = mute_bind().map(|bind| (bind, "Mute")).into_iter().collect();
-        let card = Card { head: false, more: &more, ..Card::new("outputs", &hint) };
-        let (mut room, _) = card.show(ui, &place, &mut self.prompt);
-        let Place { rect, scale, unit, focused, pointed, .. } = place;
-        // Under the chips, as the applications' rows are: no line.
-        room.min.y = (rect.top() + 113.0 * scale).min(room.max.y);
-        let pen = Pen::new(ui, scale);
+        let mut card = Card { more: &more, ..Card::new("outputs", &hint) }.show(ui, &place, &mut self.prompt);
         let said = match &self.error {
             Some(error) => Some(Say::Error(error)),
             None if self.busy => Some(Say::Plain("Switching…")),
@@ -228,12 +222,11 @@ impl Outputs {
             None => None,
         };
         if let Some(say) = said {
-            say.show(ui, &pen, rect, card::width(&pen, rect));
+            say.show(&mut card.head);
         } else {
             let sides = [(false, "Outputs"), (true, "Inputs")]
                 .map(|(inputs, name)| Chip::new(inputs, name).on(inputs == self.inputs));
-            let at = pos2(rect.left() + 17.0 * scale, hub::head_line(rect, scale));
-            if let Some(inputs) = card::chips(ui, &pen, at, &sides) {
+            if let Some(inputs) = card::chips(&mut card.head, &sides) {
                 self.side(inputs);
                 ui.ctx().request_repaint();
             }
@@ -246,17 +239,14 @@ impl Outputs {
                 (false, false) => "No outputs",
                 (false, true) => "No inputs",
             };
-            hub::nothing(&pen, room, none);
+            hub::nothing(&mut card.body, none);
         }
         let outputs = &self.outputs;
         let mut turned = None;
-        let len = listed.len();
-        let picked = card::list(ui, room, "outputs", &mut self.prompt, focused, pointed, len, ROW * unit, {
-            |ui, i, lit| {
-                let (response, change) = row(ui, unit, lit, &outputs[listed[i]]);
-                turned = change.map(|change| (listed[i], change)).or(turned);
-                response
-            }
+        let picked = card::list(&mut card.body, &mut self.prompt, &place, listed.len(), ROW, |ui, i, lit| {
+            let (response, change) = row(ui, lit, &outputs[listed[i]]);
+            turned = change.map(|change| (listed[i], change)).or(turned);
+            response
         });
         if let Some((at, change)) = turned {
             ui.ctx().request_repaint();
@@ -272,34 +262,27 @@ fn mute_bind() -> Option<Bind> {
 
 /// One device: what it is, that it is the default, its volume's slider and the button that mutes it. Returns the row's
 /// response, for making it the default, and what the slider or the button asks for.
-fn row(ui: &mut Ui, unit: f32, lit: bool, o: &Output) -> (egui::Response, Option<Change>) {
-    let (row, response, pen) = card::row(ui, unit, ROW, lit);
-    let y = row.center().y;
-    let left = row.left() + 12.0 * unit;
-    let right = |inset: f32| row.right() - inset * unit;
+fn row(ui: &mut Ui, lit: bool, o: &Output) -> (egui::Response, Option<Change>) {
     let mut change = None;
-    let mut end = right(12.0);
-    if let Some(level) = o.level {
-        let id = ui.scope_id().with(("volume", &o.name, o.input));
-        let wide = row.width() >= SLIDER_FROM * unit;
-        let track =
-            wide.then(|| Rect::from_min_max(pos2(right(240.0), y - 3.0 * unit), pos2(right(68.0), y + 3.0 * unit)));
-        // The row under it is lit the colour of an empty track.
-        if let Some(track) = track.filter(|_| lit) {
-            pen.plate(track, 3.0, oled::GROUND);
+    let id = ui.scope_id().with(("volume", &o.name, o.input));
+    let response = widgets::item(ui, ROW, lit, |row| {
+        if let Some(level) = o.level {
+            // Without room for a slider there are only the button and the figure.
+            let width = if row.available_width() >= SLIDER_FROM { 264.0 } else { 86.0 };
+            let control =
+                Level { glyph: card::sound_glyph(o.input, o.muted), level: Some(level), muted: o.muted, mutes: true };
+            change = control.show(row, id, width);
         }
-        let button = pos2(right(if wide { 264.0 } else { 74.0 }), y);
-        let control =
-            Level { glyph: card::sound_glyph(o.input, o.muted), level: Some(level), muted: o.muted, mutes: true };
-        change = control.show(ui, &pen, id, button, track, pos2(right(12.0), y));
-        end = button.x - 22.0 * unit;
-    }
-    if o.default {
-        let at = pos2(end, y);
-        end -= pen.text(at, At::Right, "default", 12.0, Weight::Regular, oled::DIM, row.width()) + 12.0 * unit;
-    }
-    let weight = if o.default { Weight::SemiBold } else { Weight::Regular };
-    pen.text(pos2(left, y), At::Left, &o.description, 14.0, weight, oled::INK, end - left);
+        if o.default {
+            let dim = widgets::dim(row);
+            widgets::label(row, "default", 12.0, Weight::Regular, dim);
+        }
+        widgets::leading(row, |ui| {
+            let weight = if o.default { Weight::SemiBold } else { Weight::Regular };
+            let ink = widgets::ink(ui);
+            widgets::label(ui, &o.description, 14.0, weight, ink);
+        });
+    });
     (response, change)
 }
 

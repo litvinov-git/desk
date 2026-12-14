@@ -25,11 +25,11 @@ pub(super) fn lone_pictures(
     st: &mut State,
     cx: &Ctx,
     name: &'static str,
-    room: (egui::Rect, f32),
+    room: egui::Rect,
     events: Vec<PictureEvent>,
     then: impl FnOnce(&mut Pictures),
 ) {
-    let (rect, scale) = room;
+    let rect = room;
     let pictures = st.cards.entry(name).or_insert_with(|| {
         let mut pictures = Pictures::default();
         events.into_iter().for_each(|event| pictures.got(event));
@@ -43,7 +43,7 @@ pub(super) fn lone_pictures(
     };
     pictures.show(
         ui,
-        Place { rect, scale, unit: scale, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false },
+        Place { rect, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false },
         thumbnail,
     );
 }
