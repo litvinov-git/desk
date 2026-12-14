@@ -54,7 +54,9 @@ the battery or layout changes). The layout names are read from the keymap the co
 Decided, with the user: a picture may be behind the lock screen, blurred and dimmed, worked out once ever rather than at
 every locking.
 
-It is set in `~/.config/desk/lock.toml` (`$XDG_CONFIG_HOME`), every key optional:
+It is set in `~/.config/desk/theme.toml` (`$XDG_CONFIG_HOME`), for the whole desktop (top-level keys, before any
+`[section]`), and `lock.toml` beside it overrides it for the lock key by key (`wallpaper = ""`: none). Every key is
+optional:
 
     wallpaper = "~/Pictures/picture.jpg"   # jpeg or png; without it the screen is black
     blur = 24                              # radius in pixels on a monitor 1080 high; 0 keeps it sharp

@@ -31,9 +31,12 @@ pub fn load(path: &Path) -> Result<Theme, String> {
     }
 }
 
-/// Writes a theme file, creating its folder.
+/// Writes a theme file, creating its folder. Keys of the file that are not the theme's (the wallpaper's) are kept.
 pub fn save(path: &Path, theme: &Theme) -> Result<(), String> {
-    let text = toml::to_string_pretty(theme).map_err(|e| e.to_string())?;
+    let mut table: toml::Table =
+        std::fs::read_to_string(path).ok().and_then(|text| toml::from_str(&text).ok()).unwrap_or_default();
+    table.extend(toml::Table::try_from(theme).map_err(|e| e.to_string())?);
+    let text = toml::to_string_pretty(&table).map_err(|e| e.to_string())?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -92,6 +95,18 @@ mod tests {
         let text = toml::to_string_pretty(&theme).unwrap();
         assert!(text.contains("#010203"));
         assert_eq!(toml::from_str::<Theme>(&text).unwrap(), theme);
+    }
+
+    /// Saving over a file keeps what else is in it.
+    #[test]
+    fn saving_keeps_other_keys() {
+        let path = std::env::temp_dir().join(format!("deskkit-theme-{}.toml", std::process::id()));
+        std::fs::write(&path, "wallpaper = \"a.jpg\"\nradius = 2.0\n").unwrap();
+        save(&path, &Theme::desk()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(text.contains("wallpaper = \"a.jpg\""), "{text}");
+        assert_eq!(toml::from_str::<Theme>(&text).unwrap(), Theme::desk());
     }
 
     /// A file may name only what it changes.

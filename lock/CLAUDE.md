@@ -14,7 +14,7 @@ point of the design.
 |---|---|
 | `lock/src/main.rs` | the Wayland side: lock request, one lock surface per monitor, keyboard, PAM thread, one second timer |
 
-The wallpaper (`~/.config/desk/lock.toml`, `desk-lock wallpaper`) is `../wallpaper/`'s. The typing logic and the PAM check are `../authkit/` (shared with the compositor's grant prompt), the screen's look, the
+The wallpaper (`~/.config/desk/theme.toml`, overridden by `lock.toml`; `desk-lock wallpaper`) is `../wallpaper/`'s. The typing logic and the PAM check are `../authkit/` (shared with the compositor's grant prompt), the screen's look, the
 password field and the CPU rasteriser are deskkit's (`lock`, `password`, `raster`).
 
 ## Checks

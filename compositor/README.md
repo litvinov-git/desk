@@ -26,8 +26,10 @@ Three values in `config.rs`; 8 px gaps and corners as shipped:
 - `smart_gaps` (on): a tiled window that is the only one seen (one tile, or monocle) gets no gap and square corners.
   Floating windows over it do not count. A fullscreen window never has either.
 
-The wallpaper is the one thing read while running, from `~/.config/desk/compositor.toml`, as the lock and the hub
-read theirs (`wallpaper/` in the desk repository). Without the file the background is `Config::background`.
+The wallpaper is the one thing read while running, from `~/.config/desk/theme.toml`, which sets it for the whole
+desktop (top-level keys, before any `[section]`); `~/.config/desk/compositor.toml` overrides it key by key, as
+`lock.toml` and `hub.toml` do for theirs (`wallpaper/` in the desk repository). Without one the background is
+`Config::background`.
 
     wallpaper = "~/Pictures/picture.jpg"   # jpeg or png
     blur = 24                              # radius on a monitor 1080 high; 0 keeps it sharp

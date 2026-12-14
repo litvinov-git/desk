@@ -23,7 +23,7 @@ aside on purpose. The keys stayed.
 - The processors are the tray of slabs from the earlier design, not rings.
 - No CPU / memory switch over the processes: the columns' names order them.
 - Sliders for brightness, volume and microphone; search boxes; sort chips.
-- A wallpaper may replace the black (the user's choice), dimmed and blurred as `hub.toml` says; nothing else changes.
+- A wallpaper may replace the black (the user's choice), dimmed and blurred as `theme.toml` or `hub.toml` says; nothing else changes.
 - The apps are sorted by most used (the default, "Often"), name or newest. No random order. The processes are listed by memory.
 
 ## Not drawn

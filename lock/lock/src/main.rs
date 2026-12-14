@@ -106,7 +106,7 @@ struct App {
 const WALLPAPER: wallpaper::App = wallpaper::App { name: "lock", scaled: false, others: &[] };
 const USAGE: &str = "usage: desk-lock              lock the session
        desk-lock wallpaper    prepare the wallpaper now (locking also does, when the config has changed)
-The wallpaper, its blur and dimming are set in ~/.config/desk/lock.toml:
+The wallpaper, its blur and dimming are set in ~/.config/desk/theme.toml, and ~/.config/desk/lock.toml overrides them:
     wallpaper = \"~/Pictures/picture.jpg\"
     blur = 24
     dim = 50";

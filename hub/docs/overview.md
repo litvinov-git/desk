@@ -43,7 +43,7 @@ EGL. Source in `hub/src/`:
 - A search whose first word is a program (in `PATH`, or a path) also lists it as a command, run with `sh -c` when
   picked: first unless some application's name starts with what is typed, else last. Its output is not shown; a
   terminal program needs its terminal typed too. Commands are not counted or remembered.
-- The wallpaper is looked at every 2 s while the hub is visible, so a change in `hub.toml` shows without a restart.
+- The wallpaper is looked at every 2 s while the hub is visible, so a change in `theme.toml` or `hub.toml` shows without a restart.
   After a monitor is added or changes size, run `hub wallpaper`; until then the largest picture is scaled over it.
 - Apps: sorted by use (the default), name or newest (`s` then `o`, "Often": the most launched from the hub first, counted in
   `$XDG_STATE_HOME/hub/launches`), `i` inverts. Enter or a click launches and closes the search. "New" is by the

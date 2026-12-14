@@ -1,5 +1,5 @@
-//! A desktop app's wallpaper: set in its config, prepared once by a process of its own (`NAME wallpaper`), and after that
-//! only read. Used by the lock screen and the hub.
+//! A desktop app's wallpaper: set in `theme.toml` or its own config, prepared once by a process of its own (`NAME wallpaper`), and after that
+//! only read. Used by the lock screen, the hub and the compositor.
 
 mod config;
 mod monitors;

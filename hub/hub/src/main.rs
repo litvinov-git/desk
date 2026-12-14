@@ -18,7 +18,7 @@ mod zoom;
 
 const USAGE: &str = "usage: hub [--list]
        hub wallpaper    prepare the wallpaper now (the hub also does, when the config has changed)
-The wallpaper, its blur and dimming are set in ~/.config/desk/hub.toml:
+The wallpaper, its blur and dimming are set in ~/.config/desk/theme.toml, and ~/.config/desk/hub.toml overrides them:
     wallpaper = \"~/Pictures/picture.jpg\"
     blur = 24
     dim = 50

@@ -14,8 +14,8 @@ binary). Shell commands run from the repository root.
 - The look comes from `deskkit` (`deskkit/ui/src/hub.rs`: its own colours, columns, app row; `monitor.rs`: the machine; `tasks.rs`: the processes; `actions.rs`, `networks.rs`, `outputs.rs`: what takes the apps' place). New
   looks are drafted in `deskkit/mockup/` first (root `CLAUDE.md`, "Drafting UI"), then ported; do not tune numbers here.
 - Both lists behave as the player's do, except that their searches are open from the start.
-- Configuration: `~/.config/desk/hub.toml` for the wallpaper (`wallpaper`, `blur`, `dim`, all optional; `../wallpaper/`,
-  prepared by `hub wallpaper`) and `processes = true` for a processes' column beside the apps, off by default (followed while the hub runs), and the environment variable `HUB_ICON_THEME`. The compositor's side (the `hub` namespace, Super, the autostart) is in
+- Configuration: the wallpaper (`wallpaper`, `blur`, `dim`, all optional) from `~/.config/desk/theme.toml`, overridden key
+  by key by `~/.config/desk/hub.toml` (`../wallpaper/`, prepared by `hub wallpaper`); in `hub.toml` also `processes = true` for a processes' column beside the apps, off by default (followed while the hub runs), and the environment variable `HUB_ICON_THEME`. The compositor's side (the `hub` namespace, Super, the autostart) is in
   `compositor/compositor/src/config.rs`.
 
 ## Checks

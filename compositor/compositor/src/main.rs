@@ -22,7 +22,8 @@ use crate::{backend::Backend, state::State};
 
 const USAGE: &str = "usage: compositor [--winit | --tty] [-c COMMAND]
        compositor wallpaper    prepare the wallpaper now (the compositor also does, when the config has changed)
-The wallpaper, its blur and dimming are set in ~/.config/desk/compositor.toml:
+The wallpaper, its blur and dimming are set in ~/.config/desk/theme.toml, and
+~/.config/desk/compositor.toml overrides them:
     wallpaper = \"~/Pictures/picture.jpg\"
     blur = 24    # radius on a monitor 1080 high; 0 keeps it sharp
     dim = 50     # percent darker";
