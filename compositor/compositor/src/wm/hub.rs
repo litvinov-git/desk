@@ -68,6 +68,20 @@ impl State {
         })
     }
 
+    /// Puts away whatever of the hub is in front on the focused monitor: the card, or the full hub that hid the
+    /// windows. Says whether there was such a thing.
+    pub fn close_hub(&mut self) -> bool {
+        let monitor = self.workspaces.active;
+        if self.mini_hub_up() {
+            self.spawn(self.config.hub.mini.command);
+        } else if self.full_hub_on(monitor) {
+            self.restore_from_hub(monitor);
+        } else {
+            return false;
+        }
+        true
+    }
+
     /// Puts the card away if it is up; else brings the full hub's windows back; else brings up the view there is for
     /// this workspace.
     pub fn toggle_hub(&mut self) {

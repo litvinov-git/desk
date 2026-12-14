@@ -118,11 +118,10 @@ copy, without drawing it again.
 | Key                       | Action                                |
 |---------------------------|---------------------------------------|
 | Super (tap)               | the hub: its mini card over windows, the full hub on an empty workspace; again: put it away                      |
-| Super+Space               | toggle the full hub (hide the windows of the monitor, focus the hub; fuzzel if there is no hub)                  |
 | Super+M                   | the hub's mini card over the windows, shown or put away (`hub mini`)                                             |
 | Super + an unbound key    | bring up the hub and type the key there (the focused window sees only Super) |
 | Super+Return, Super+R     | terminal                              |
-| Super+Q                   | close window                          |
+| Super+Q                   | close window; with the hub in front, put the hub away instead |
 | Super+U                   | toggle dwindle/monocle                |
 | Super+O                   | turn the split side by side / stacked |
 | Super+J I K L             | focus left, up, down, right           |

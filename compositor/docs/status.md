@@ -41,7 +41,7 @@ The lock screen:
     keyboard driven overlay (screen, window, region); its window choice uses the
     `window-areas` IPC command.
 17. The hub (`hub/`, first draft): a background layer-shell surface per output,
-    started by the compositor (`Config::tools`); a Super tap or Super+Space
+    started by the compositor (`Config::tools`); a Super tap
     hides the windows of the monitor and focuses it (`wm/hub.rs`).
     Items 14 to 17 were tested only in a nested compositor, then merged and
     packaged (`cctl` is in the compositor package); the first real login with

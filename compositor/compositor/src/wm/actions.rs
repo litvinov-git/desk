@@ -15,7 +15,11 @@ impl State {
             Action::Spawn(command) => self.spawn(command),
             Action::Open(command) => self.open(command),
             Action::Close => {
-                if let Some(toplevel) = self.focused_window().as_ref().and_then(|w| w.toplevel()) {
+                // With the hub in front, it is what closes: never a window that is under it or hidden for it.
+                if !self.close_hub()
+                    && let Some(toplevel) =
+                        self.focused_window().as_ref().and_then(|w| w.toplevel())
+                {
                     toplevel.send_close();
                 }
             }
