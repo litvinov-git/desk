@@ -7,14 +7,15 @@
 //!   are no workspaces in it.
 
 use std::{
-    io::{BufRead, BufReader, Write},
-    os::unix::net::UnixStream,
     path::PathBuf,
     sync::mpsc::{self, Receiver},
     time::Duration,
 };
 
-use protocol::{Command, ErrorCode, Outcome, Reply, Request, WindowInfo};
+use protocol::{
+    Command, ErrorCode, Outcome, WindowInfo,
+    client::{self, Client},
+};
 use smithay_client_toolkit::reexports::{
     calloop::{self, EventLoop},
     calloop_wayland_source::WaylandSource,
@@ -47,7 +48,7 @@ pub struct Picker {
 impl Picker {
     /// Starts the thread. `wake` is called after each event.
     pub fn new(wake: impl Fn() + Send + 'static) -> Self {
-        Self::with(std::env::var_os("COMPOSITOR_SOCKET").map(PathBuf::from), wake)
+        Self::with(client::socket(), wake)
     }
 
     /// `new`, with the compositor's socket at `socket`.
@@ -80,8 +81,7 @@ impl Picker {
 /// The compositor's socket, connected when first needed and again after it broke.
 struct Socket {
     path: PathBuf,
-    stream: Option<BufReader<UnixStream>>,
-    next: u64,
+    client: Option<Client>,
 }
 
 /// Why the socket did not do what was asked.
@@ -103,11 +103,11 @@ impl std::fmt::Display for Refused {
 
 impl Socket {
     fn new(path: PathBuf) -> Self {
-        Self { path, stream: None, next: 0 }
+        Self { path, client: None }
     }
 
     fn ask(&mut self, command: Command) -> Result<serde_json::Value, Refused> {
-        let reply = self.exchange(command).inspect_err(|_| self.stream = None);
+        let reply = self.exchange(command).inspect_err(|_| self.client = None);
         match reply.map_err(|err| Refused::Other(format!("The compositor's socket: {err}")))? {
             Outcome::Ok(value) => Ok(value),
             Outcome::Err(err) if err.code == ErrorCode::Denied => Err(Refused::Denied),
@@ -116,21 +116,10 @@ impl Socket {
     }
 
     fn exchange(&mut self, command: Command) -> std::io::Result<Outcome> {
-        if self.stream.is_none() {
-            let stream = UnixStream::connect(&self.path)?;
-            stream.set_read_timeout(Some(WAIT))?;
-            stream.set_write_timeout(Some(WAIT))?;
-            self.stream = Some(BufReader::new(stream));
+        if self.client.is_none() {
+            self.client = Some(Client::connect(&self.path, Some(WAIT))?);
         }
-        let stream = self.stream.as_mut().ok_or(std::io::ErrorKind::NotConnected)?;
-        self.next += 1;
-        stream.get_mut().write_all(&protocol::encode(&Request { id: self.next, command }))?;
-        let mut line = String::new();
-        if stream.read_line(&mut line)? == 0 {
-            return Err(std::io::ErrorKind::UnexpectedEof.into());
-        }
-        let reply: Reply = serde_json::from_str(&line)?;
-        Ok(reply.outcome)
+        self.client.as_mut().ok_or(std::io::ErrorKind::NotConnected)?.call(command)
     }
 
     fn windows(&mut self) -> Result<Vec<Window>, Refused> {
@@ -380,6 +369,10 @@ impl Dispatch<Handle, ()> for Loop {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead, BufReader, Write};
+
+    use protocol::{Reply, Request};
+
     use std::{os::unix::net::UnixListener, time::Instant};
 
     use super::*;

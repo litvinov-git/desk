@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde_json::json;
+use protocol::Command;
 
 use crate::{
     conn::Conn,
@@ -82,17 +82,13 @@ fn grant_request(
     pid: u32,
     command: &[String],
 ) -> Result<(), String> {
-    let scopes: Vec<&str> = terms.ring.scopes().iter().map(|s| s.name()).collect();
-    conn.call(
-        "grant",
-        json!({
-            "scopes": scopes,
-            "ttl": terms.ttl,
-            "pid": pid,
-            "descendants": terms.descendants,
-            "command": command,
-        }),
-    )
+    conn.call(Command::Grant {
+        scopes: terms.ring.scopes().to_vec(),
+        ttl: terms.ttl,
+        pid,
+        descendants: terms.descendants,
+        command: command.to_vec(),
+    })
     .map(|_| ())
     .map_err(|f| format!("{}: {}", f.code, f.msg))
 }

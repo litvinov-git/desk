@@ -1,12 +1,13 @@
 //! The messages the compositor and its tools exchange over a socket: one JSON
-//! value per line. Plain data, nothing here talks to a socket or the
-//! compositor, so both ends (and tests) can share it.
+//! value per line. The messages are plain data that both ends (and tests)
+//! share; [`client`] is the blocking client the tools ask with.
 //!
 //! A client sends a [`Request`] and gets a [`Reply`] with the same `id`. After
 //! `subscribe` it also receives [`Event`]s, which carry no `id`. Unknown
 //! fields are ignored, so either side may grow without breaking the other.
 
 mod card;
+pub mod client;
 mod command;
 mod event;
 mod grant;

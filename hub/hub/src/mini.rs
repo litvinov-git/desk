@@ -3,12 +3,8 @@
 //! it `ui.rs` and `deskkit::mini`.
 
 use std::{
-    env, fs,
-    io::{self, BufRead, BufReader, Write},
-    os::unix::{
-        fs::PermissionsExt,
-        net::{UnixDatagram, UnixStream},
-    },
+    env, fs, io,
+    os::unix::{fs::PermissionsExt, net::UnixDatagram},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -19,7 +15,10 @@ use std::{
 };
 
 use deskkit::mini::Connection;
-use protocol::{Command, Event, EventKind, Monitor, Outcome, Reply, Request, card_message, card_socket};
+use protocol::{
+    Command, Event, EventKind, Monitor, Outcome, Reply, card_message, card_socket,
+    client::{self, Client},
+};
 
 use crate::{menu::Pane, status};
 
@@ -96,24 +95,12 @@ pub fn send(pane: Option<&str>) -> io::Result<()> {
 
 /// The name of the monitor that has the focus, asked of this desktop's compositor; `None` under another one.
 pub fn focused_monitor() -> Option<String> {
-    let mut stream = UnixStream::connect(env::var_os("COMPOSITOR_SOCKET")?).ok()?;
-    let timeout = Some(Duration::from_millis(300));
-    stream.set_read_timeout(timeout).ok()?;
-    stream.set_write_timeout(timeout).ok()?;
-    stream.write_all(&protocol::encode(&Request { id: 1, command: Command::Monitors })).ok()?;
-    let mut line = String::new();
-    BufReader::new(stream).read_line(&mut line).ok()?;
-    let Outcome::Ok(value) = serde_json::from_str::<Reply>(&line).ok()?.outcome else { return None };
-    let monitors: Vec<Monitor> = serde_json::from_value(value).ok()?;
+    let monitors: Vec<Monitor> = client::ask(Command::Monitors, Duration::from_millis(300))?;
     monitors.into_iter().find(|m| m.active).map(|m| m.name)
 }
 
-/// The ids of the two requests of `watch_lock`.
-const SUBSCRIBE: u64 = 1;
-const LOCKED: u64 = 2;
-
-/// What a line from the compositor says of the lock, if it does.
-fn lock_said(line: &str) -> Option<bool> {
+/// What a line from the compositor says of the lock, if it does; `asked` is the number of the request that asked.
+fn lock_said(line: &str, asked: u64) -> Option<bool> {
     if let Ok(event) = serde_json::from_str::<Event>(line) {
         return match event {
             Event::Lock { locked } => Some(locked),
@@ -122,24 +109,23 @@ fn lock_said(line: &str) -> Option<bool> {
     }
     let reply = serde_json::from_str::<Reply>(line).ok()?;
     let Outcome::Ok(value) = reply.outcome else { return None };
-    (reply.id == LOCKED).then(|| value.as_bool()).flatten()
+    (reply.id == asked).then(|| value.as_bool()).flatten()
 }
 
 /// Whether the session is locked, followed for as long as the process runs: this desktop's compositor says when that
 /// changes, so nothing is asked over and over. Under another compositor it is taken to be unlocked.
 pub fn watch_lock() -> Arc<AtomicBool> {
     let locked = Arc::new(AtomicBool::new(false));
-    let Some(path) = env::var_os("COMPOSITOR_SOCKET") else { return locked };
+    let Some(path) = client::socket() else { return locked };
     let said = locked.clone();
     thread::spawn(move || {
-        let Ok(mut stream) = UnixStream::connect(path) else { return };
+        let Ok(mut compositor) = Client::connect(&path, None) else { return };
         // Subscribed first, so that no change falls between the answer and the events.
-        let subscribe = Request { id: SUBSCRIBE, command: Command::Subscribe { events: vec![EventKind::Lock] } };
-        let ask = Request { id: LOCKED, command: Command::Locked };
-        let asked = [subscribe, ask].iter().try_for_each(|r| stream.write_all(&protocol::encode(r)));
-        if asked.is_ok() {
-            for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                if let Some(now) = lock_said(&line) {
+        let subscribed = compositor.send(Command::Subscribe { events: vec![EventKind::Lock] });
+        let asked = subscribed.and_then(|_| compositor.send(Command::Locked));
+        if let Ok(asked) = asked {
+            while let Ok(line) = compositor.line() {
+                if let Some(now) = lock_said(&line, asked) {
                     said.store(now, Ordering::Relaxed);
                 }
             }
@@ -200,10 +186,10 @@ mod tests {
 
     #[test]
     fn the_lock_is_heard_from_the_answer_and_from_events() {
-        assert_eq!(lock_said(r#"{"id":2,"ok":true}"#), Some(true));
-        assert_eq!(lock_said(r#"{"event":"lock","locked":false}"#), Some(false));
+        assert_eq!(lock_said(r#"{"id":2,"ok":true}"#, 2), Some(true));
+        assert_eq!(lock_said(r#"{"event":"lock","locked":false}"#, 2), Some(false));
         for other in [r#"{"id":1,"ok":null}"#, r#"{"event":"monitor-added","name":"x"}"#, "nonsense"] {
-            assert_eq!(lock_said(other), None, "{other}");
+            assert_eq!(lock_said(other, 2), None, "{other}");
         }
     }
 

@@ -2,27 +2,12 @@
 //! all the shown ones are. All optional: without the compositor's socket the tool still works, with the first monitor
 //! and no window to choose.
 
-use std::{
-    io::{BufRead, BufReader, Write},
-    os::unix::net::UnixStream,
-    time::Duration,
-};
+use std::time::Duration;
 
-use protocol::{Command, Focused, Monitor, Outcome, Reply, Request, WindowArea};
+use protocol::{Command, Focused, Monitor, WindowArea, client};
 
 fn ask<T: serde::de::DeserializeOwned>(command: Command) -> Option<T> {
-    let path = std::env::var_os("COMPOSITOR_SOCKET")?;
-    let mut stream = UnixStream::connect(path).ok()?;
-    stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
-    stream.set_write_timeout(Some(Duration::from_secs(2))).ok()?;
-    stream.write_all(&protocol::encode(&Request { id: 1, command })).ok()?;
-    let mut line = String::new();
-    BufReader::new(stream).read_line(&mut line).ok()?;
-    let reply: Reply = serde_json::from_str(&line).ok()?;
-    match reply.outcome {
-        Outcome::Ok(value) => serde_json::from_value(value).ok(),
-        Outcome::Err(_) => None,
-    }
+    client::ask(command, Duration::from_secs(2))
 }
 
 /// The monitor that has the focus.

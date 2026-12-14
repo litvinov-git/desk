@@ -2,15 +2,11 @@
 //! shows (`tools`; the processes are the hub's own `Tasks`). And what is done outside for the actions: the screenshot,
 //! the lock, the logout and the power.
 
-use std::{
-    io::{BufRead, BufReader, Write},
-    os::unix::net::UnixStream,
-    time::Duration,
-};
+use std::time::Duration;
 
 use deskkit::actions::{Action, Menu, Opening};
 use egui::Context;
-use protocol::{Command, Outcome, Reply, Request};
+use protocol::Command;
 
 use crate::{
     apps,
@@ -127,7 +123,7 @@ pub fn perform(action: Action) {
         Action::Screen => apps::run("desk-screenshot"),
         // The compositor starts the lock itself; under another one, the lock client asks for it.
         Action::Lock => {
-            if !lock_by_compositor() {
+            if protocol::client::ask::<()>(Command::Lock, Duration::from_secs(2)).is_none() {
                 apps::run("desk-lock");
             }
         }
@@ -146,18 +142,4 @@ pub fn perform(action: Action) {
         | Action::Pic
         | Action::Mus => {}
     }
-}
-
-/// Asks the compositor's socket to lock; whether it did.
-fn lock_by_compositor() -> bool {
-    let ask = || {
-        let mut stream = UnixStream::connect(std::env::var_os("COMPOSITOR_SOCKET")?).ok()?;
-        stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
-        stream.set_write_timeout(Some(Duration::from_secs(2))).ok()?;
-        stream.write_all(&protocol::encode(&Request { id: 1, command: Command::Lock })).ok()?;
-        let mut line = String::new();
-        BufReader::new(stream).read_line(&mut line).ok()?;
-        serde_json::from_str::<Reply>(&line).ok()
-    };
-    matches!(ask(), Some(Reply { outcome: Outcome::Ok(_), .. }))
 }

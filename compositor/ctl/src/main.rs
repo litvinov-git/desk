@@ -9,6 +9,7 @@ mod pointer;
 
 use std::process::{Command, ExitCode};
 
+use protocol::{Action, Command as C, Scope};
 use serde_json::{Value, json};
 
 use conn::{Conn, Failure};
@@ -68,7 +69,7 @@ fn number(args: &[String], at: usize, what: &str) -> Result<u64, String> {
 
 fn run(conn: &mut Conn, args: &[String], json_out: bool) -> Result<i32, String> {
     let rest = &args[1..];
-    let call = |conn: &mut Conn, cmd: &str, fields: Value| conn.call(cmd, fields).map_err(failure);
+    let call = |conn: &mut Conn, command| conn.call(command).map_err(failure);
     let print = |value: &Value, text: &dyn Fn(&Value) -> String| {
         if json_out {
             println!("{value}");
@@ -80,9 +81,9 @@ fn run(conn: &mut Conn, args: &[String], json_out: bool) -> Result<i32, String> 
         }
     };
     match args[0].as_str() {
-        "monitors" => print(&call(conn, "monitors", json!({}))?, &monitors),
-        "workspaces" => print(&call(conn, "workspaces", json!({}))?, &workspaces),
-        "focused" => print(&call(conn, "focused", json!({}))?, &|v| {
+        "monitors" => print(&call(conn, C::Monitors)?, &monitors),
+        "workspaces" => print(&call(conn, C::Workspaces)?, &workspaces),
+        "focused" => print(&call(conn, C::Focused)?, &|v| {
             if v.is_null() {
                 "no window".into()
             } else {
@@ -93,59 +94,53 @@ fn run(conn: &mut Conn, args: &[String], json_out: bool) -> Result<i32, String> 
                 )
             }
         }),
-        "locked" => print(&call(conn, "locked", json!({}))?, &|v| v.to_string()),
-        "windows" => print(&call(conn, "windows", json!({}))?, &windows),
-        "grants" => print(&call(conn, "grants", json!({}))?, &grants),
+        "locked" => print(&call(conn, C::Locked)?, &|v| v.to_string()),
+        "windows" => print(&call(conn, C::Windows)?, &windows),
+        "grants" => print(&call(conn, C::Grants)?, &grants),
         "lock" => {
-            call(conn, "lock", json!({}))?;
+            call(conn, C::Lock)?;
         }
         "can" => {
             let scope = word(rest, 0, "a scope")?;
-            call(conn, "can", json!({"scope": scope}))?;
+            let known = Scope::parse(&scope).ok_or_else(|| format!("unknown scope \"{scope}\""))?;
+            call(conn, C::Can { scope: known })?;
             print(&json!(true), &|_| format!("yes, \"{scope}\" is granted"));
         }
         "show" => {
-            let name = word(rest, 0, "a workspace name")?;
-            call(conn, "run", json!({"action": {"show": name}}))?;
+            let action = Action::Show(word(rest, 0, "a workspace name")?);
+            call(conn, C::Run { action })?;
         }
         "move-to" => {
-            let name = word(rest, 0, "a workspace name")?;
-            call(conn, "run", json!({"action": {"move-to": name}}))?;
+            let action = Action::MoveTo(word(rest, 0, "a workspace name")?);
+            call(conn, C::Run { action })?;
         }
         "layout" => {
-            call(conn, "run", json!({"action": "toggle-monocle"}))?;
+            let action = Action::ToggleMonocle;
+            call(conn, C::Run { action })?;
         }
         "split" => {
-            call(conn, "run", json!({"action": "toggle-split"}))?;
+            let action = Action::ToggleSplit;
+            call(conn, C::Run { action })?;
         }
         "focus" => {
-            call(
-                conn,
-                "focus-window",
-                json!({"window": number(rest, 0, "a window id")?}),
-            )?;
+            let window = number(rest, 0, "a window id")?;
+            call(conn, C::FocusWindow { window })?;
         }
         "close" => {
-            call(
-                conn,
-                "close-window",
-                json!({"window": number(rest, 0, "a window id")?}),
-            )?;
+            let window = number(rest, 0, "a window id")?;
+            call(conn, C::CloseWindow { window })?;
         }
         "move" => {
             let window = number(rest, 0, "a window id")?;
             let workspace = word(rest, 1, "a workspace name")?;
-            call(
-                conn,
-                "move-window",
-                json!({"window": window, "workspace": workspace}),
-            )?;
+            call(conn, C::MoveWindow { window, workspace })?;
         }
         "spawn" => {
             if rest.is_empty() {
                 return Err("missing a program".into());
             }
-            call(conn, "spawn", json!({"argv": rest}))?;
+            let argv = rest.to_vec();
+            call(conn, C::Spawn { argv })?;
         }
         "key" => {
             if rest.is_empty() {
@@ -155,8 +150,8 @@ fn run(conn: &mut Conn, args: &[String], json_out: bool) -> Result<i32, String> 
                 .iter()
                 .map(|c| keys::chord(c))
                 .collect::<Result<Vec<_>, _>>()?;
-            for chord in chords {
-                call(conn, "key", json!({"keys": chord}))?;
+            for keys in chords {
+                call(conn, C::Key { keys })?;
             }
         }
         "type" => {
@@ -164,25 +159,22 @@ fn run(conn: &mut Conn, args: &[String], json_out: bool) -> Result<i32, String> 
             for c in text.chars() {
                 let (key, shift) =
                     keys::character(c).ok_or_else(|| format!("cannot type {c:?}"))?;
-                let chord = if shift { vec![42, key] } else { vec![key] };
-                call(conn, "key", json!({"keys": chord}))?;
+                let keys = if shift { vec![42, key] } else { vec![key] };
+                call(conn, C::Key { keys })?;
             }
         }
         "pointer" | "click" | "scroll" | "drag" => {
-            let (cmd, fields) = pointer::request(&args[0], rest)?;
-            call(conn, cmd, fields)?;
+            call(conn, pointer::request(&args[0], rest)?)?;
         }
         "screenshot" => return screenshot(conn, rest.first().map(String::as_str), json_out),
         "allow" => return allow::allow(conn, rest),
         "grant" => allow::grant(conn, rest)?,
         "revoke" => {
-            let fields = match rest.first() {
-                Some(id) => {
-                    json!({"grant": id.parse::<u64>().map_err(|_| "a grant id is a number")?})
-                }
-                None => json!({}),
+            let grant = match rest.first() {
+                Some(id) => Some(id.parse::<u64>().map_err(|_| "a grant id is a number")?),
+                None => None,
             };
-            let gone = call(conn, "revoke", fields)?;
+            let gone = call(conn, C::Revoke { grant })?;
             print(&gone, &|n| format!("revoked {n}"));
         }
         "raw" => {
@@ -190,7 +182,11 @@ fn run(conn: &mut Conn, args: &[String], json_out: bool) -> Result<i32, String> 
                 Some(text) => serde_json::from_str(text).map_err(|e| e.to_string())?,
                 None => json!({}),
             };
-            let value = call(conn, &word(rest, 0, "a command")?, fields)?;
+            let Value::Object(mut fields) = fields else {
+                return Err("the fields are a JSON object".into());
+            };
+            fields.insert("cmd".into(), word(rest, 0, "a command")?.into());
+            let value = conn.call_fields(fields).map_err(failure)?;
             println!("{value}");
         }
         other => return Err(format!("unknown command \"{other}\"\n{USAGE}")),
@@ -202,8 +198,8 @@ fn run(conn: &mut Conn, args: &[String], json_out: bool) -> Result<i32, String> 
 /// screen, no clipboard, no notification). The compositor has no screenshot
 /// command of its own yet, so the scope is checked here and not enforced.
 fn screenshot(conn: &mut Conn, file: Option<&str>, json_out: bool) -> Result<i32, String> {
-    conn.call("can", json!({"scope": "capture"}))
-        .map_err(failure)?;
+    let scope = Scope::Capture;
+    conn.call(C::Can { scope }).map_err(failure)?;
     let path = match file {
         Some(file) => std::path::PathBuf::from(file),
         None => {

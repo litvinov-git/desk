@@ -1,12 +1,9 @@
 //! The socket: one request, one reply.
 
-use std::{
-    io::{BufRead, BufReader, Write},
-    os::unix::net::UnixStream,
-    path::PathBuf,
-};
+use std::path::PathBuf;
 
-use serde_json::{Value, json};
+use protocol::{Command, Outcome, client::Client};
+use serde_json::{Map, Value};
 
 /// A refusal or failure, as the compositor or this program put it.
 pub struct Failure {
@@ -15,15 +12,14 @@ pub struct Failure {
 }
 
 pub struct Conn {
-    reader: BufReader<UnixStream>,
-    next: u64,
+    client: Client,
 }
 
 /// `$COMPOSITOR_SOCKET`, which everything the compositor starts has, or the
 /// socket named after `$WAYLAND_DISPLAY`.
 pub fn socket_path() -> Result<PathBuf, String> {
-    if let Some(path) = std::env::var_os("COMPOSITOR_SOCKET") {
-        return Ok(path.into());
+    if let Some(path) = protocol::client::socket() {
+        return Ok(path);
     }
     let dir =
         std::env::var_os("XDG_RUNTIME_DIR").ok_or("no COMPOSITOR_SOCKET and no XDG_RUNTIME_DIR")?;
@@ -35,52 +31,36 @@ pub fn socket_path() -> Result<PathBuf, String> {
 impl Conn {
     pub fn open() -> Result<Conn, String> {
         let path = socket_path()?;
-        let stream = UnixStream::connect(&path)
+        let client = Client::connect(&path, None)
             .map_err(|e| format!("cannot reach {}: {e}", path.display()))?;
-        Ok(Conn {
-            reader: BufReader::new(stream),
-            next: 0,
-        })
+        Ok(Conn { client })
     }
 
-    /// Sends a command, given as its fields, and waits for its reply.
-    pub fn call(&mut self, cmd: &str, fields: Value) -> Result<Value, Failure> {
-        let fail = |msg: String| Failure {
+    /// Sends a command and waits for its reply.
+    pub fn call(&mut self, command: Command) -> Result<Value, Failure> {
+        answer(self.client.call(command))
+    }
+
+    /// `call` with a request given as its fields, for `raw`.
+    pub fn call_fields(&mut self, fields: Map<String, Value>) -> Result<Value, Failure> {
+        answer(self.client.call_fields(fields))
+    }
+}
+
+fn answer(outcome: std::io::Result<Outcome>) -> Result<Value, Failure> {
+    match outcome {
+        Ok(Outcome::Ok(value)) => Ok(value),
+        Ok(Outcome::Err(err)) => Err(Failure {
+            // The code as it is written on the wire.
+            code: serde_json::to_value(err.code)
+                .ok()
+                .and_then(|code| code.as_str().map(str::to_string))
+                .unwrap_or_else(|| "?".into()),
+            msg: err.msg,
+        }),
+        Err(err) => Err(Failure {
             code: "io".into(),
-            msg,
-        };
-        self.next += 1;
-        let mut request = json!({"id": self.next, "cmd": cmd});
-        if let (Some(request), Some(fields)) = (request.as_object_mut(), fields.as_object()) {
-            request.extend(fields.clone());
-        }
-        let mut line = request.to_string();
-        line.push('\n');
-        self.reader
-            .get_mut()
-            .write_all(line.as_bytes())
-            .map_err(|e| fail(e.to_string()))?;
-        loop {
-            let mut reply = String::new();
-            let n = self
-                .reader
-                .read_line(&mut reply)
-                .map_err(|e| fail(e.to_string()))?;
-            if n == 0 {
-                return Err(fail("the compositor closed the connection".into()));
-            }
-            let reply: Value = serde_json::from_str(&reply).map_err(|e| fail(e.to_string()))?;
-            if reply.get("id").and_then(Value::as_u64) != Some(self.next) {
-                continue;
-            }
-            if let Some(ok) = reply.get("ok") {
-                return Ok(ok.clone());
-            }
-            let err = &reply["err"];
-            return Err(Failure {
-                code: err["code"].as_str().unwrap_or("?").into(),
-                msg: err["msg"].as_str().unwrap_or("?").into(),
-            });
-        }
+            msg: err.to_string(),
+        }),
     }
 }
