@@ -48,6 +48,12 @@ Packaging follows the root convention: `just hub::pkg` builds `pkg/PKGBUILD` as 
 
 ## Open
 
+- **Important, fix next: the hub is gone for the rest of the session once every screen goes away** (seen 2026-12-14,
+  probably the screen turned off or the lid closed; not reproduced). `hub/src/wl.rs` exits with status 1, `every output
+  went away`; the compositor starts it again a second later, it exits with `no outputs` (also `wl.rs`), and after a few
+  such tries the compositor gives up (`again` in `compositor/compositor/src/ipc/tools.rs`) until the next login. Likely
+  fix: the hub stays alive with no outputs, at start and while running, and makes its surfaces when one appears. The
+  log is `~/.local/state/compositor.log`.
 - Draft, not built: the hub also drawing the windows of light tools in its own process (`docs/single-instance.md`).
 - Not built: doing the mini hub's first pass at start, so that its first showing is as quick as the rest; watching the
   app folders instead of listing them at each showing. Figures: `docs/launcher-benchmarks.md`.
