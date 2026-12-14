@@ -9,7 +9,7 @@ url='https://github.com/litvinov-git/desk'
 license=(unknown)
 depends=(libxkbcommon mesa wayland)
 optdepends=('networkmanager: the action "net"'
-    'libpulse: the action "audio" (pactl)'
+    'libpulse: the volumes and the sound settings, aud (pactl)'
     'desk-lock: the action "lock"'
     'desk-screenshot: the action "screen"')
 makedepends=(cargo git)

@@ -1,13 +1,14 @@
-//! The hub's sound settings behind the screen: the devices, making one the default, their volumes and muting, through
-//! `pactl` (PulseAudio's, which PipeWire answers too).
+//! The hub's sound, through `pactl` (PulseAudio's, which PipeWire answers too): the devices behind the sound settings,
+//! making one the default, their volumes and muting; and the volumes of the two in use, for `status`.
 //!
-//! It runs on a thread of its own, which does nothing until asked.
+//! The settings run on a thread of their own, which does nothing until asked.
 
 use std::{
     process::Command,
     sync::mpsc::{self, Receiver, Sender},
 };
 
+use deskkit::system::Volume;
 use serde_json::Value;
 
 pub use deskkit::outputs::{Event, Output};
@@ -48,13 +49,8 @@ impl Picker {
                             let set = if *input { "set-default-source" } else { "set-default-sink" };
                             pactl(&[set, name]).map(|_| emit(Event::Done(name.clone())))
                         }
-                        Ask::Level(name, input, level) => {
-                            let percent = format!("{:.0}%", level * 100.0);
-                            pactl(&[&format!("set-{}-volume", kind(*input)), name, &percent]).map(drop)
-                        }
-                        Ask::Mute(name, input) => {
-                            pactl(&[&format!("set-{}-mute", kind(*input)), name, "toggle"]).map(drop)
-                        }
+                        Ask::Level(name, input, level) => set_volume(name, *input, *level),
+                        Ask::Mute(name, input) => toggle_mute(name, *input),
                     };
                     if let Err(error) = done {
                         emit(Event::Failed(error));
@@ -97,6 +93,34 @@ impl Picker {
 /// What `pactl` calls a device that plays, or records.
 fn kind(input: bool) -> &'static str {
     if input { "source" } else { "sink" }
+}
+
+/// Sets the volume of a device, by its name or as `default_name` has it.
+pub fn set_volume(name: &str, input: bool, level: f32) -> Result<(), String> {
+    let percent = format!("{:.0}%", level * 100.0);
+    pactl(&[&format!("set-{}-volume", kind(input)), name, &percent]).map(drop)
+}
+
+/// Mutes a device, or unmutes it.
+pub fn toggle_mute(name: &str, input: bool) -> Result<(), String> {
+    pactl(&[&format!("set-{}-mute", kind(input)), name, "toggle"]).map(drop)
+}
+
+/// The name that stands for the output in use, or the input.
+pub fn default_name(input: bool) -> &'static str {
+    if input { "@DEFAULT_SOURCE@" } else { "@DEFAULT_SINK@" }
+}
+
+/// The volume of the output in use, or of the input.
+pub fn default_volume(input: bool) -> Option<Volume> {
+    let ask = |what: &str| pactl(&[&format!("get-{}-{what}", kind(input)), default_name(input)]).ok();
+    Some(Volume { level: parse_level(&ask("volume")?)?, muted: ask("mute")?.contains("yes") })
+}
+
+/// The first percentage of `Volume: front-left: 48497 /  74% / ...`.
+fn parse_level(text: &str) -> Option<f32> {
+    let percent = text.split('/').nth(1)?.trim().strip_suffix('%')?;
+    Some(percent.parse::<f32>().ok()? / 100.0)
 }
 
 /// What waits to be done, in order, with only the newest volume of each device.
@@ -168,6 +192,12 @@ fn parse(json: &str, default: &str, input: bool) -> Option<Vec<Output>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_volume_is_read() {
+        assert_eq!(parse_level("Volume: front-left: 48497 /  74% / -7.85 dB\n"), Some(0.74));
+        assert_eq!(parse_level("nothing"), None);
+    }
 
     #[test]
     fn the_devices_are_listed_with_the_default_and_the_level() {

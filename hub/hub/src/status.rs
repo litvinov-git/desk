@@ -8,14 +8,13 @@ use std::{
     collections::HashMap,
     fs,
     path::Path,
-    process::Command,
     sync::mpsc::{self, Receiver, Sender},
     time::Duration,
 };
 
 use deskkit::{
     monitor::Set,
-    system::{Bluetooth, Device, DeviceKind, Status, Volume},
+    system::{Bluetooth, Device, DeviceKind, Status},
 };
 use zbus::{
     blocking::{Connection, Proxy, connection},
@@ -24,6 +23,8 @@ use zbus::{
 };
 
 pub mod wifi;
+
+use crate::audio;
 
 /// How long BlueZ may take to answer.
 const BUS_TIMEOUT: Duration = Duration::from_secs(2);
@@ -89,8 +90,8 @@ fn read(bus: &mut Option<Connection>) -> Status {
     Status {
         wifi: wifi::read(),
         bluetooth: bluetooth(bus),
-        output: volume("@DEFAULT_AUDIO_SINK@", "@DEFAULT_SINK@", "sink"),
-        input: volume("@DEFAULT_AUDIO_SOURCE@", "@DEFAULT_SOURCE@", "source"),
+        output: audio::default_volume(false),
+        input: audio::default_volume(true),
         brightness: brightness(Path::new("/sys/class/backlight")),
     }
 }
@@ -108,32 +109,20 @@ fn latest(asked: impl Iterator<Item = Ask>) -> Vec<Set> {
     sets
 }
 
-/// Makes one change, with what reads it: `wpctl`, else `pactl`; the brightness through logind, which may be asked by
-/// the session's user.
+/// Makes one change: the sound through `audio`, the brightness through logind, which may be asked by the session's user.
 fn apply(bus: &mut Option<Connection>, set: Set) {
+    let volume = |input, level: f32| audio::set_volume(audio::default_name(input), input, level.clamp(0.0, 1.0));
+    let mute = |input| audio::toggle_mute(audio::default_name(input), input);
     let done = match set {
         Set::Brightness(level) => set_brightness(bus, Path::new("/sys/class/backlight"), level),
-        Set::Output(level) => set_volume("@DEFAULT_AUDIO_SINK@", "@DEFAULT_SINK@", "sink", level),
-        Set::Input(level) => set_volume("@DEFAULT_AUDIO_SOURCE@", "@DEFAULT_SOURCE@", "source", level),
-        Set::MuteOutput => mute("@DEFAULT_AUDIO_SINK@", "@DEFAULT_SINK@", "sink"),
-        Set::MuteInput => mute("@DEFAULT_AUDIO_SOURCE@", "@DEFAULT_SOURCE@", "source"),
+        Set::Output(level) => volume(false, level).ok(),
+        Set::Input(level) => volume(true, level).ok(),
+        Set::MuteOutput => mute(false).ok(),
+        Set::MuteInput => mute(true).ok(),
     };
     if done.is_none() {
         eprintln!("hub: could not do {set:?}");
     }
-}
-
-fn set_volume(wpctl: &str, pactl: &str, kind: &str, level: f32) -> Option<()> {
-    let level = level.clamp(0.0, 1.0);
-    run("wpctl", &["set-volume", wpctl, &format!("{level:.2}")])
-        .or_else(|| run("pactl", &[&format!("set-{kind}-volume"), pactl, &format!("{:.0}%", level * 100.0)]))
-        .map(drop)
-}
-
-fn mute(wpctl: &str, pactl: &str, kind: &str) -> Option<()> {
-    run("wpctl", &["set-mute", wpctl, "toggle"])
-        .or_else(|| run("pactl", &[&format!("set-{kind}-mute"), pactl, "toggle"]))
-        .map(drop)
 }
 
 /// The value written for a brightness of `level`, never so low that the screen goes dark.
@@ -181,34 +170,6 @@ fn brightness(dir: &Path) -> Option<f32> {
     Some((number("brightness")? / max).clamp(0.0, 1.0))
 }
 
-/// The output of a program that succeeded, in the C locale.
-fn run(program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(program).args(args).env("LC_ALL", "C").output().ok()?;
-    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-/// The default device's volume: `wpctl` (PipeWire) where there is one, else `pactl`.
-fn volume(wpctl: &str, pactl: &str, kind: &str) -> Option<Volume> {
-    if let Some(text) = run("wpctl", &["get-volume", wpctl]) {
-        return parse_wpctl(&text);
-    }
-    let level = parse_pactl(&run("pactl", &[&format!("get-{kind}-volume"), pactl])?)?;
-    let muted = run("pactl", &[&format!("get-{kind}-mute"), pactl])?.contains("yes");
-    Some(Volume { level, muted })
-}
-
-/// `Volume: 0.74` or `Volume: 0.74 [MUTED]`.
-fn parse_wpctl(text: &str) -> Option<Volume> {
-    let level = text.strip_prefix("Volume:")?.split_whitespace().next()?.parse().ok()?;
-    Some(Volume { level, muted: text.contains("[MUTED]") })
-}
-
-/// The first percentage of `Volume: front-left: 48497 /  74% / ...`.
-fn parse_pactl(text: &str) -> Option<f32> {
-    let before = text.split('%').next().filter(|_| text.contains('%'))?;
-    before.rsplit(|c: char| !c.is_ascii_digit()).next()?.parse::<f32>().ok().map(|p| p / 100.0)
-}
-
 type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
 
 /// BlueZ's objects, without starting it where it is not running.
@@ -247,14 +208,6 @@ fn bluetooth(bus: &mut Option<Connection>) -> Option<Bluetooth> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn volumes_are_read() {
-        assert_eq!(parse_wpctl("Volume: 0.74\n"), Some(Volume { level: 0.74, muted: false }));
-        assert_eq!(parse_wpctl("Volume: 1.10 [MUTED]\n"), Some(Volume { level: 1.1, muted: true }));
-        assert_eq!(parse_pactl("Volume: front-left: 48497 /  74% / -7.85 dB\n"), Some(0.74));
-        assert_eq!(parse_pactl("nothing"), None);
-    }
 
     #[test]
     fn a_dragged_level_is_set_once_and_every_mute_counts() {
