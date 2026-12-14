@@ -12,8 +12,9 @@ the focus (Esc leaves it, for `s` and the motion letters).
 - `show(ui, rect, scale, unit, keys, reading, focused, pointed, help) -> Option<Act>`: the card, its title bright while it has the
   keys: its title with the number of
   tasks and the uptime, the search box, the columns' names (a click on CPU or Memory orders by it; the one in use has an
-  arrow), the list with each process's load as a bar (full at a tenth of all processors), and the keys that work now at its foot. While
-  `s` is pressed the names carry their keys; the actions of a process or an error take the names' place.
+  arrow), the list with each process's load as a bar (full at a tenth of all processors), and the keys that work now at its foot
+  (`hub::foot`; none while the actions are open: they carry their own). While `s` is pressed the names carry their keys
+  (not the order in use, unless that undoes its inversion); the actions of a process or an error take the names' place.
 - Enter, a click or the options key on a process opens its actions: `t` terminate, `x` kill (`ACTIONS`), or a click on
   one. No single key ends a process, and neither letter is one that moves or searches. Esc closes them, a move closes them
   and moves.

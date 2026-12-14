@@ -210,12 +210,9 @@ impl App {
         }
     }
 
-    /// Starts it, detached: the shell goes to the background and exits, so no zombie is left.
+    /// Starts it, detached.
     pub fn launch(&self) {
-        let command = self.command();
-        if let Err(err) = Command::new("sh").arg("-c").arg(format!("{{ {command}; }} &")).status() {
-            eprintln!("hub: could not start {}: {err}", self.name);
-        }
+        run(&self.command());
     }
 }
 
@@ -234,6 +231,23 @@ pub fn strip_codes(exec: &str) -> String {
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The command line a search can be run as: the query, if its first word is a program that can be run.
+pub fn command(query: &str) -> Option<&str> {
+    let query = query.trim();
+    let program = query.split_whitespace().next()?;
+    let home = program.strip_prefix("~/").zip(env::var("HOME").ok());
+    let program = home.map_or_else(|| program.to_string(), |(rest, home)| format!("{home}/{rest}"));
+    installed(&program).then_some(query)
+}
+
+/// Runs `command` in a shell, detached: it goes to the background and the shell exits, so no zombie is left.
+pub fn run(command: &str) {
+    // On lines of its own, so that a command ending in `&` or `;` is still one.
+    if let Err(err) = Command::new("sh").arg("-c").arg(format!("{{\n{command}\n}} &")).status() {
+        eprintln!("hub: could not start {command}: {err}");
+    }
 }
 
 /// What of an app is searched: the name counts most, then keywords and the description, then the file's name.
@@ -307,6 +321,14 @@ mod tests {
     #[test]
     fn field_codes_go_and_percent_stays() {
         assert_eq!(strip_codes("sh -c 'echo 100%%' %F"), "sh -c 'echo 100%'");
+    }
+
+    #[test]
+    fn a_line_starting_with_a_program_is_a_command() {
+        assert_eq!(command(" sh -c true "), Some("sh -c true"));
+        assert_eq!(command("/bin/sh"), Some("/bin/sh"));
+        assert_eq!(command("no-such-program-here x"), None);
+        assert_eq!(command(""), None);
     }
 
     #[test]

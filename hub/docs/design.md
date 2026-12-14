@@ -11,15 +11,20 @@ aside on purpose. The keys stayed.
 
 ## Decided, with the user
 
-- Three columns: the machine, the applications as a list, the processes. The middle one is the widest.
+- Columns: the machine and the applications as a list, the processes if asked for. The middle one is the widest.
 - Monochrome, in the colours of the OLED Firefox theme: pure black, thin grey lines. The app icons keep their colours.
 - No boxes (the user's choice): a thin line parts the columns, and the title of the list that has the keys is brighter.
   Titles and spacing part the rest.
-- The keys at a list's foot are the ones that work now and that one cannot guess; the other list shows none.
+- The keys at a list's foot are the ones that work now and that one cannot guess; the other list shows none. A key is
+  shown once: what has a name on screen (a sort chip, a column's name, a process's action) carries its key itself, and
+  the foot does not repeat it. The search boxes carry no key, and there is no separate "Sort" pill (the user's choice).
+- The processes' column is off by default (`processes = true` brings it); the apps stay in the middle. The action `top`
+  shows the processes in the apps' place either way.
 - The processors are the tray of slabs from the earlier design, not rings.
 - No CPU / memory switch over the processes: the columns' names order them.
 - Sliders for brightness, volume and microphone; search boxes; sort chips.
-- The apps are sorted by most used (the default), name or newest. No random order. The processes are listed by memory.
+- A wallpaper may replace the black (the user's choice), dimmed and blurred as `hub.toml` says; nothing else changes.
+- The apps are sorted by most used (the default, "Often"), name or newest. No random order. The processes are listed by memory.
 
 ## Not drawn
 
@@ -30,7 +35,8 @@ counts of processors, the keys list, a sort being picked, a process's actions an
 ## Where the build differs
 
 - Key hints are pills with the key underlined in the name; none for Enter, Esc, the arrows or the motion keys.
-- With `s` pressed, the chips and the columns' names show their keys.
+- With `s` pressed, the chips and the columns' names show their keys, and the foot is empty.
+- The draft has a key cap in each search box; the build has none.
 
 ## Earlier designs
 

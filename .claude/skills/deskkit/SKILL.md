@@ -71,6 +71,7 @@ keys for list behaviour. If it does, that belongs in deskkit.
 | Line drawings (the hub's only) | `glyph::paint` |
 | Machine panel (time, CPU, memory, links, levels, disks) | `monitor::show` |
 | Processes: list, search, sort, end one | `tasks::Tasks` |
+| What takes the hub's apps' place (actions, networks, outputs) | `actions::Menu`, `networks::Networks`, `outputs::Outputs`, on `hub::card` |
 | Machine readings, battery | `system::Sampler`, `system::History`, `system::Status`, `system::battery` |
 | Password field, grant screen, no-GPU drawing | `password::draw`, `grant::draw`, `raster::Raster` |
 | Overlay over a frozen screen (dim, frame, key guide bar) | `capture::draw`, `capture::entries`, `raster::shade` |
@@ -98,7 +99,7 @@ keys for list behaviour. If it does, that belongs in deskkit.
   US position, so they work on Russian or Greek layouts. Modifiers must match exactly. Use `Bind::pressed`,
   `input::plain`, `input::typed`; do not compare `Event::Text` or a letter keysym. Super cannot be bound.
 - While a text field has the keyboard no bind acts; letters and Space type.
-- Search: fuzzy, best match first and highlighted, the list is filtered, typing scrolls to the top. Sort: a key guide in
+- Search: fuzzy but strict (`search.rs`: a piece of the text or an abbreviation, never letters strewn over it), best match first and highlighted, the list is filtered, typing scrolls to the top. Sort: a key guide in
   the same place, letters only; `i` (`prompt::INVERT`) inverts; picking a sort turns invert off. A choice underlines the
   current entry; actions dim nothing.
 - A screen whose keys are all on a visible key guide (the screenshot overlay) has no `?` list. There the motions move
@@ -168,7 +169,7 @@ keys for list behaviour. If it does, that belongs in deskkit.
 ## Known gaps (do not copy; fix only if asked, and update this list)
 - The layout name and Caps Lock under the password field are laid out twice (`lock.rs`, `grant.rs`), differently.
 - The specimens added for existing screens (password field, pictures, notes, the detail and grant
-  states, hub keys, capture window) have no mockup draft, so `compare` does not work for them.
+  states, hub keys, hub actions, networks and outputs, capture window) have no mockup draft, so `compare` does not work for them.
 - Closing an empty search moves the highlight back to the first item (`Prompt::close_search`), though the list did not
   change.
 - Multi-region command handling is written twice (player `input.rs`, `deskkit/gallery/src/main.rs`): which prompt has

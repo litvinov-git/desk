@@ -4,9 +4,9 @@
 
 - Look: `theme` (palette, shape, metrics), `file` (a theme file with live reload).
 - Input and the highlight model: `keys` (`keys.md`: `Bind` and `Keymap`, the keybinds every app has: search, sort, help, view, options, motion), `nav` (`Direction`: up, left, down, right; `Nav`: a move or Enter), `input` (keys matched against egui events), `prompt` (search, sort and the highlighted item),
-  `focus` (which region has the focus; `Regions<R>` is plain rectangles, the rest is egui glue), `search` (`fuzzy(items, query)`: the indices matching loosely, best first; `weighted` the same over several texts per item), `text` (`fmt_time`: `3:07`, `1:12:30`; `capitalized`), `routing` (what a key event asks for, shared by the apps' `on_event`).
+  `focus` (which region has the focus; `Regions<R>` is plain rectangles, the rest is egui glue), `search` (`fuzzy(items, query)`: the indices matching, best first: each word of the query a piece of the text, or an abbreviation that starts at a word and passes over at most 3 letters inside one; `weighted` the same over several texts per item, only the heaviest abbreviatable), `text` (`fmt_time`: `3:07`, `1:12:30`; `capitalized`), `routing` (what a key event asks for, shared by the apps' `on_event`).
 - Components: `widgets` (key guide, list rows, inline field), `items` (a list or a grid with the highlight built in), `grid`
-  (its tiles), `image` (a picture: texture, loaded image or blank), `page` (a picture with details), `playbar`, `hub` (the hub's look, app rows and columns), `monitor` (the hub's machine column), `tasks` (its processes), `glyph` (its line drawings), `layout` (margins and
+  (its tiles), `image` (a picture: texture, loaded image or blank), `page` (a picture with details), `playbar`, `hub` (the hub's look, app rows and columns), `monitor` (the hub's machine column), `tasks` (its processes), `actions`, `networks`, `outputs` (`menu.md`: what takes the apps' place), `glyph` (its line drawings), `layout` (margins and
   the side panel).
 - The machine: `system` (processor, memory, disk, network, battery and process readings).
 - `pen` (`hub.md`): what the hub's and the lock's look is drawn with.

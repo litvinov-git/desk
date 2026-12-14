@@ -4,9 +4,9 @@ cargo := "systemd-run --user --scope -q -p CPUQuota=300% -p CPUWeight=20 nice -n
 # Format check, clippy without warnings, tests, rustdoc without warnings.
 check:
     cargo fmt --all --check
-    {{cargo}} clippy -p hub --all-targets --release -j 3 -- -D warnings
-    {{cargo}} test -p hub --release -j 3
-    RUSTDOCFLAGS="-D warnings" {{cargo}} doc -p hub --release --no-deps --document-private-items -j 3
+    {{cargo}} clippy -p hub -p wallpaper --all-targets --release -j 3 -- -D warnings
+    {{cargo}} test -p hub -p wallpaper --release -j 3
+    RUSTDOCFLAGS="-D warnings" {{cargo}} doc -p hub -p wallpaper --release --no-deps --document-private-items -j 3
 
 # The release build: ../target/release/hub.
 build:

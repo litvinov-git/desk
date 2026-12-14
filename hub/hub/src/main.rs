@@ -3,16 +3,26 @@
 //! See `CLAUDE.md` and `docs/`.
 
 mod apps;
+mod audio;
 mod clock;
 mod icons;
 mod input;
+mod menu;
+mod net;
+mod paper;
 mod status;
 mod ui;
 mod usage;
 mod wl;
 mod zoom;
 
-const USAGE: &str = "usage: hub [--list]";
+const USAGE: &str = "usage: hub [--list]
+       hub wallpaper    prepare the wallpaper now (the hub also does, when the config has changed)
+The wallpaper, its blur and dimming are set in ~/.config/desk/hub.toml:
+    wallpaper = \"~/Pictures/picture.jpg\"
+    blur = 24
+    dim = 50
+and `processes = true` there gives the processes a column of their own.";
 
 fn main() {
     match std::env::args().nth(1).as_deref() {
@@ -20,6 +30,13 @@ fn main() {
         Some("--list") => {
             for app in apps::load() {
                 println!("{}\t{}\t{}\t{}", app.id, app.name, app.icon, app.command());
+            }
+            return;
+        }
+        Some("wallpaper") if std::env::args().len() == 2 => {
+            if let Err(err) = paper::WALLPAPER.apply() {
+                eprintln!("hub: {err}");
+                std::process::exit(1);
             }
             return;
         }

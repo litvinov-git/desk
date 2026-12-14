@@ -201,10 +201,10 @@ impl Tasks {
         let beside = format!("{} tasks · up {}", reading.tasks, monitor::duration(reading.uptime));
         pen.title(rect, "Processes", &beside, focused);
         let typed = focused && self.prompt.takes_text();
-        let room = hub::search_frame(&pen, rect, typed, &keys.search.label());
+        let room = hub::search_frame(&pen, rect, typed);
         let font = pen.font(14.0, Weight::Regular);
         self.prompt.search_box(ui, "tasks", room, font, "Search processes…", focused);
-        let act = self.head(ui, &pen, rect, unit);
+        let act = self.head(ui, &pen, rect, unit, focused);
 
         let bottom = hub::hints(&pen, rect, &self.foot(keys, focused, help));
 
@@ -248,21 +248,20 @@ impl Tasks {
         act
     }
 
-    /// The keys that do something as the column is now.
+    /// The keys at the column's foot as it is now.
     fn foot(&self, keys: &Keymap, focused: bool, help: bool) -> Vec<Hint<'static>> {
-        // The open actions of a process take its keys.
-        if focused && !help && self.asking.is_some() {
-            let names = ACTIONS.iter().zip(["Terminate", "Kill"]);
-            return names.map(|(&(_, letter, _), name)| (letter.to_uppercase().to_string(), name)).collect();
+        // The open actions of a process take the keys, and carry theirs.
+        if self.asking.is_some() {
+            return Vec::new();
         }
-        let doing = Doing::of(&self.prompt, focused, help);
-        hub::foot(keys, doing, &[(SORTS[0].1, "CPU"), (SORTS[1].1, "Memory")])
+        hub::foot(keys, Doing::of(&self.prompt, focused, help))
     }
 
-    /// The line over the list: the columns' names, which order by a click, with their keys while the order is asked for;
+    /// The line over the list: the columns' names, which order by a click, with their keys while the order is asked for
+    /// and the column has the keys;
     /// or in its place the actions of a process, or what went wrong. The names stand over the list's columns, which are
     /// laid out in the list's `unit`: it follows the UI zoom, the card does not.
-    fn head(&mut self, ui: &mut Ui, pen: &Pen, rect: Rect, unit: f32) -> Option<Act> {
+    fn head(&mut self, ui: &mut Ui, pen: &Pen, rect: Rect, unit: f32, focused: bool) -> Option<Act> {
         let u = pen.unit;
         // Level with the apps' sort chips.
         let y = rect.top() + 121.0 * u;
@@ -279,7 +278,8 @@ impl Tasks {
             let small = Pen { unit: u * 0.85, ..pen.clone() };
             for (signal, letter, name) in ACTIONS {
                 let name = crate::text::capitalized(name);
-                let (clicked, width) = hub::chip(ui, &small, pos2(x, y), &name, &name, Some(letter), false);
+                let key = focused.then_some(letter);
+                let (clicked, width) = hub::chip(ui, &small, pos2(x, y), &name, &name, key, false);
                 x += width + 8.0 * u;
                 if clicked {
                     act = self.act(signal);
@@ -292,11 +292,16 @@ impl Tasks {
             pen.text(pos2(left, y), At::Left, error, 12.0, Weight::Regular, color, right - left);
             return None;
         }
-        let choosing = self.prompt.mode == Mode::Sort;
+        let choosing = focused && self.prompt.mode == Mode::Sort;
         let mut picked = None;
         if choosing {
             let key = INVERT.to_uppercase().to_string();
-            pen.pill(pos2(left, y), &key, "Invert");
+            let width = pen.pill(pos2(left, y), &key, "Invert");
+            let area = Rect::from_min_size(pos2(left, y - 13.0 * u), vec2(width, 26.0 * u));
+            let response = ui.interact(area, ui.scope_id().with(("order", INVERT)), Sense::click());
+            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                picked = Some(INVERT);
+            }
         } else {
             pen.text(pos2(left, y), At::Left, "Name", 12.0, Weight::Regular, oled::DIM, rect.width());
         }
@@ -305,7 +310,8 @@ impl Tasks {
             let on = order == self.order;
             let color = if on { oled::INK } else { oled::DIM };
             // The name ends where the figures under it do, so the one listed by has the way it goes before it.
-            let mut width = if choosing {
+            // Its key, where pressing it would change something: the order in use is picked again only to undo the invert.
+            let mut width = if choosing && (!on || self.reverse) {
                 let key = letter.to_uppercase().to_string();
                 let text = pen.marked(&key, name, 12.0, Weight::Regular);
                 let size = text.size();

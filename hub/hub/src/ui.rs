@@ -1,7 +1,8 @@
 //! The hub's interface, three columns of cards (`deskkit::hub`): the time and the machine (`deskkit::monitor`), the
 //! applications as a list, and the processes (`deskkit::tasks`). The apps and the processes are searched and sorted each
 //! in their own card; Shift + a motion key, or the pointer, moves the focus between the two. The keybinds take the
-//! machine's place. Nothing here knows about Wayland: it is given egui input, says which app to launch and asks the
+//! machine's place. The config may ask for the processes' column. Space puts the hub's own actions in the apps' place
+//! (`menu`), and what they show takes it too. Nothing here knows about Wayland: it is given egui input, says which app to launch and asks the
 //! status thread for what a slider was moved to.
 
 use std::{
@@ -10,6 +11,7 @@ use std::{
 };
 
 use deskkit::{
+    actions::Action,
     focus::{self, Regions},
     hub, items,
     keys::Keymap,
@@ -20,12 +22,14 @@ use deskkit::{
     tasks::{Act, Signal, Tasks},
     theme,
 };
-use egui::{Context, Event, TextureHandle, TextureOptions, Ui};
+use egui::{Context, Event, Key, TextureHandle, TextureOptions, Ui};
 
 use crate::{
     apps::{self, App},
     clock::Local,
     icons::{self, Lookup},
+    menu::{self, Pane, Panes},
+    paper::Paper,
     status::Watch,
     usage::Usage,
 };
@@ -34,9 +38,37 @@ use crate::{
 const STATS_EVERY: Duration = Duration::from_secs(2);
 /// How soon the processes are read again after one was told to end.
 const AFTER_ACT: Duration = Duration::from_millis(300);
+/// A row of the apps' list.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Row {
+    /// The application at this index.
+    App(usize),
+    /// What is typed, run as a command.
+    Command,
+}
+
+/// What was asked to be started.
+pub enum Start {
+    App(App),
+    Command(String),
+    /// One of the hub's own actions that leaves it: the screenshot, the lock, the power.
+    System(Action),
+}
+
+impl Start {
+    pub fn launch(&self) {
+        match self {
+            Self::App(app) => app.launch(),
+            Self::Command(command) => apps::run(command),
+            Self::System(action) => menu::perform(*action),
+        }
+    }
+}
+
 /// The columns that take the keys.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Region {
+    /// The middle one: the apps, or what has their place.
     Apps,
     Tasks,
 }
@@ -48,12 +80,12 @@ enum Sort {
     /// The newest installed first.
     New,
     /// The most launched from the hub first.
-    Used,
+    Often,
 }
 
 /// The orders as (order, sort letter, name, what its chip says), in the order of the chips.
 const SORTS: [(Sort, char, &str, &str); 3] =
-    [(Sort::Name, 'a', "name", "A–Z"), (Sort::New, 'n', "new", "New"), (Sort::Used, 'u', "used", "Used")];
+    [(Sort::Name, 'a', "name", "A–Z"), (Sort::New, 'n', "new", "New"), (Sort::Often, 'o', "often", "Often")];
 
 pub struct Hub {
     apps: Vec<App>,
@@ -64,15 +96,21 @@ pub struct Hub {
     sort: Sort,
     /// That order is inverted.
     reverse: bool,
-    /// The processes' column.
+    /// The processes' column, or in the apps' place (`top`).
     tasks: Tasks,
+    /// What has the apps' place.
+    panes: Panes,
+    /// The config asks for that column.
+    processes: bool,
     /// The column with the keys.
     focus: Region,
     /// How often each application has been launched.
     usage: Usage,
     /// The keybinds list is open.
     help: bool,
-    launch: Option<usize>,
+    launch: Option<Start>,
+    /// The wallpaper, on the hub that runs.
+    paper: Option<Paper>,
     time: Local,
     reading: Reading,
     history: History,
@@ -100,13 +138,16 @@ impl Hub {
             apps,
             keys: Keymap::default(),
             prompt: fresh(),
-            sort: Sort::Used,
+            sort: Sort::Often,
             reverse: false,
             tasks: Tasks::default(),
+            panes: Panes::default(),
+            processes: false,
             focus: Region::Apps,
             usage: Usage::load(),
             help: false,
             launch: None,
+            paper: None,
             time: Local::now(),
             reading: Reading::default(),
             history: History::default(),
@@ -121,6 +162,16 @@ impl Hub {
         };
         hub.tick(true);
         hub
+    }
+
+    /// Shows the config's wallpaper and the columns it asks for, and follows it.
+    pub fn watch_wallpaper(&mut self, ctx: &Context) {
+        self.paper = Some(Paper::new(ctx));
+    }
+
+    /// Lets the pickers of networks and outputs run their programs: only on the hub that runs.
+    pub fn go_live(&mut self, ctx: &Context) {
+        self.panes.go_live(ctx);
     }
 
     /// The hub got the keyboard (it was shown): a fresh search, the first application highlighted. The applications are listed again.
@@ -143,7 +194,7 @@ impl Hub {
     /// Time and stats move on; says whether anything on screen changed. The machine is read only while the hub is
     /// `visible`.
     pub fn tick(&mut self, visible: bool) -> bool {
-        let mut changed = false;
+        let mut changed = self.paper.as_mut().is_some_and(Paper::changed);
         let time = Local::now();
         if time != self.time {
             self.time = time;
@@ -154,25 +205,30 @@ impl Hub {
             self.reading = self.sampler.read();
             self.history.push(&self.reading);
             self.watch.ask();
+            if let Some(paper) = &self.paper {
+                paper.ask();
+            }
             // The graphs move on with every reading.
             changed = true;
         }
         changed
     }
 
-    /// The app asked to be started, once.
-    pub fn take_launch(&mut self) -> Option<App> {
-        let index = self.launch.take()?;
-        let app = self.apps.get(index)?.clone();
-        self.usage.launched(&app.id);
+    /// What was asked to be started, once.
+    pub fn take_launch(&mut self) -> Option<Start> {
+        let start = self.launch.take()?;
+        if let Start::App(app) = &start {
+            self.usage.launched(&app.id);
+        }
         self.restart();
-        Some(app)
+        Some(start)
     }
 
     /// Back to an empty search at the top of the apps, which have the keys. The orders stay.
     fn restart(&mut self) {
         self.prompt = fresh();
         self.tasks.reset();
+        self.panes.open(Pane::Apps);
         self.focus = Region::Apps;
         self.help = false;
     }
@@ -181,8 +237,17 @@ impl Hub {
         if let Some(status) = self.watch.take() {
             self.status = status;
         }
-        hub::look(ui);
-        let columns = hub::columns(ui.max_rect());
+        let screen = ui.max_rect().size() * ui.ctx().pixels_per_point();
+        let picture =
+            self.paper.as_mut().and_then(|p| p.picture(ui.ctx(), [screen.x, screen.y].map(|v| v.round() as u32)));
+        hub::look(ui, picture.as_ref());
+        self.processes = self.paper.as_ref().map_or(self.processes, Paper::processes);
+        self.panes.update();
+        let mut columns = hub::columns(ui.max_rect(), self.processes);
+        // Not twice: in the apps' place they are not also beside it.
+        if self.panes.shown == Pane::Top {
+            columns.tasks = None;
+        }
         hub::separators(ui, &columns);
         // The list follows the UI zoom, the cards do not.
         let unit = columns.scale * ui.ctx().zoom_factor();
@@ -190,7 +255,7 @@ impl Hub {
         regions.add(Region::Apps, focus::area(columns.apps));
         match columns.tasks {
             Some(rect) => regions.add(Region::Tasks, focus::area(rect)),
-            None => self.focus = Region::Apps,
+            None => self.focus_on(Region::Apps),
         }
         self.pointer(ui, &regions);
         if let Some(act) = self.keys_in(ui, &regions) {
@@ -199,7 +264,9 @@ impl Hub {
 
         if self.help {
             let sorts = SORTS.map(|(_, letter, name, _)| (letter, name));
-            hub::keys(ui, columns.machine.unwrap_or(columns.apps), columns.scale, &self.keys, &sorts);
+            let rect = columns.machine.unwrap_or(columns.apps);
+            let processes = self.processes || self.panes.shown == Pane::Top;
+            hub::keys(ui, rect, columns.scale, &self.keys, &sorts, processes);
         } else if let Some(rect) = columns.machine {
             let (time, date) = (self.time.time(), self.time.date());
             let shown = monitor::Shown { reading: &self.reading, history: &self.history, status: &self.status };
@@ -211,7 +278,7 @@ impl Hub {
         }
         let pointed = focus::pointed(ui) && !std::mem::take(&mut self.arrived);
         if !(self.help && columns.machine.is_none()) {
-            self.apps_card(ui, columns.apps, columns.scale, unit, pointed);
+            self.middle(ui, columns.apps, columns.scale, unit, pointed);
         }
         if let Some(rect) = columns.tasks {
             let focused = self.focus == Region::Tasks;
@@ -236,13 +303,98 @@ impl Hub {
         self.watch.set(set);
     }
 
+    /// The middle column: the apps, or what has their place.
+    fn middle(&mut self, ui: &mut Ui, rect: egui::Rect, scale: f32, unit: f32, pointed: bool) {
+        let focused = self.focus == Region::Apps;
+        let help = self.help;
+        match self.panes.shown {
+            Pane::Apps => self.apps_card(ui, rect, scale, unit, pointed),
+            Pane::Menu => {
+                let menu = &mut self.panes.menu;
+                if let Some(action) = menu.show(ui, rect, scale, unit, &self.keys, focused, pointed, help) {
+                    self.pick_action(action);
+                    ui.ctx().request_repaint();
+                }
+            }
+            Pane::Top => {
+                let tasks = &mut self.tasks;
+                let act = tasks.show(ui, rect, scale, unit, &self.keys, &self.reading, focused, pointed, help);
+                if let Some(act) = act {
+                    self.carry_out(act);
+                }
+            }
+            Pane::Net => {
+                let networks = &mut self.panes.networks;
+                let act = networks.show(ui, rect, scale, unit, &self.keys, focused, pointed, help);
+                if let Some(act) = act {
+                    self.panes.ask_network(act);
+                }
+            }
+            Pane::Audio => {
+                let outputs = &mut self.panes.outputs;
+                let act = outputs.show(ui, rect, scale, unit, &self.keys, focused, pointed, help);
+                if let Some(act) = act {
+                    self.panes.ask_output(act);
+                }
+            }
+        }
+    }
+
+    /// An entry of the menu: a widget takes the apps' place; anything else is asked of the outside.
+    fn pick_action(&mut self, action: Action) {
+        match action {
+            Action::Top => self.open(Pane::Top),
+            Action::Net => self.open(Pane::Net),
+            Action::Audio => self.open(Pane::Audio),
+            Action::Screen | Action::Lock | Action::Reboot | Action::Shut => self.launch = Some(Start::System(action)),
+        }
+    }
+
+    /// Puts `pane` in the apps' place, fresh, and gives it the keys.
+    fn open(&mut self, pane: Pane) {
+        if pane == Pane::Apps {
+            self.prompt = fresh();
+        }
+        if pane == Pane::Top || self.panes.shown == Pane::Top {
+            self.tasks.reset();
+        }
+        self.tasks.leave();
+        self.panes.open(pane);
+        self.focus = Region::Apps;
+    }
+
+    /// The prompt of the list that has the keys.
+    fn focused_prompt(&self) -> &Prompt {
+        match (self.focus, self.panes.shown) {
+            (Region::Tasks, _) | (Region::Apps, Pane::Top) => &self.tasks.prompt,
+            (Region::Apps, Pane::Apps) => &self.prompt,
+            (Region::Apps, Pane::Menu) => &self.panes.menu.prompt,
+            (Region::Apps, Pane::Net) => &self.panes.networks.prompt,
+            (Region::Apps, Pane::Audio) => &self.panes.outputs.prompt,
+        }
+    }
+
+    /// A password is being typed: every key is part of it.
+    fn typing_password(&self) -> bool {
+        self.focus == Region::Apps && self.panes.shown == Pane::Net && self.panes.networks.typing_password()
+    }
+
+    /// Whether Esc now leaves what has the apps' place: nothing searched for, and nothing open over its list.
+    fn leaves_pane(&self) -> bool {
+        let at_rest = match self.panes.shown {
+            Pane::Apps => return false,
+            Pane::Top => self.tasks.asking().is_none(),
+            Pane::Net => self.panes.networks.at_rest(),
+            Pane::Menu | Pane::Audio => true,
+        };
+        let prompt = self.focused_prompt();
+        self.focus == Region::Apps && at_rest && !prompt.searching() && prompt.mode != Mode::Sort
+    }
+
     /// A click takes the focus to its column; a moving pointer does while no search is being typed.
     fn pointer(&mut self, ui: &Ui, regions: &Regions<Region>) {
         let clicked = ui.input(|i| i.pointer.any_pressed());
-        let typing = match self.focus {
-            Region::Apps => self.prompt.takes_text(),
-            Region::Tasks => self.tasks.prompt.takes_text(),
-        };
+        let typing = self.focused_prompt().takes_text() || self.typing_password();
         let moved = focus::pointed(ui) && !self.arrived && !typing;
         if let Some(region) = focus::under_pointer(ui, clicked || moved, regions) {
             self.focus_on(region);
@@ -253,41 +405,70 @@ impl Hub {
         if region != self.focus {
             self.focus = region;
             self.tasks.leave();
+            self.panes.networks.leave();
         }
     }
 
     /// The keys of the frame, each to the column that has the focus when it comes. Returns what was asked to be done to
-    /// a process.
+    /// a process. Space, with nothing searched for in that column, asks for the hub's actions, or puts them away.
     fn keys_in(&mut self, ui: &mut Ui, regions: &Regions<Region>) -> Option<Act> {
         let mut act = None;
-        let mut moved = false;
+        // A key that moved the focus or asked for the actions: what it types goes nowhere.
+        let mut used = false;
+        // Text came this frame, which the search has not taken in yet.
+        let mut typed = false;
         for event in ui.input(|i| i.events.clone()) {
             if self.help {
                 self.help = !routing::closes_help(&self.keys, &event);
                 continue;
             }
+            if self.typing_password() {
+                if let (Some(asked), _) = self.panes.networks.event(&event, &self.keys) {
+                    self.panes.ask_network(asked);
+                }
+                continue;
+            }
+            if space(&event) && !typed && self.focused_prompt().query.is_empty() {
+                let pane = if self.panes.shown == Pane::Menu { Pane::Apps } else { Pane::Menu };
+                self.open(pane);
+                used = true;
+                continue;
+            }
+            typed |= matches!(event, Event::Text(_)) && !used && self.focused_prompt().takes_text();
             // Also while a search is typed: it has no use for capitals, and the columns are a key away.
             if let Some(region) = focus::moved(&event, &self.keys, self.focus, regions) {
                 self.focus_on(region);
-                moved = true;
+                used = true;
                 continue;
             }
-            match self.focus {
-                Region::Apps => match routing::list_event(&self.keys, &event, &mut self.prompt) {
+            if deskkit::input::plain(&event, Key::Escape) && self.leaves_pane() {
+                self.open(Pane::Apps);
+                continue;
+            }
+            match (self.focus, self.panes.shown) {
+                (Region::Apps, Pane::Apps) => match routing::list_event(&self.keys, &event, &mut self.prompt) {
                     Listed::Sort(letter) => self.pick_sort(letter),
                     Listed::Help => self.help = true,
                     Listed::Done | Listed::Options => {}
                 },
-                Region::Tasks => {
+                (Region::Tasks, _) | (Region::Apps, Pane::Top) => {
                     let (asked, help) = self.tasks.event(&event, &self.keys);
                     act = asked.or(act);
                     self.help |= help;
                 }
+                (Region::Apps, Pane::Menu) => self.help |= self.panes.menu.event(&event, &self.keys),
+                (Region::Apps, Pane::Net) => {
+                    let (asked, help) = self.panes.networks.event(&event, &self.keys);
+                    if let Some(asked) = asked {
+                        self.panes.ask_network(asked);
+                    }
+                    self.help |= help;
+                }
+                (Region::Apps, Pane::Audio) => self.help |= self.panes.outputs.event(&event, &self.keys),
             }
         }
         routing::take_used(ui, self.help);
-        // The letter that moved the focus is not typed.
-        if moved {
+        if used {
             ui.input_mut(|i| i.events.retain(|e| !matches!(e, Event::Text(_))));
         }
         act
@@ -308,12 +489,13 @@ impl Hub {
         let search = |ui: &mut Ui, room, font| {
             prompt.search_box(ui, "hub", room, font, "Search applications…", has_keys);
         };
-        let (room, picked) = hub::apps_card(ui, rect, scale, doing, typed, choosing, count, &chips, &self.keys, search);
+        let (room, picked) = hub::apps_card(ui, rect, scale, doing, typed, count, &chips, &self.keys, search);
         if let Some(letter) = picked {
             self.pick_sort(letter);
             ui.ctx().request_repaint();
         }
         let results = self.results();
+        let command = apps::command(&self.prompt.query).map(str::to_string);
         let height = hub::row_height(unit);
         let size = height / theme::metrics(ui.ctx()).row;
         let ctx = ui.ctx().clone();
@@ -328,12 +510,19 @@ impl Hub {
         // Esc drops the highlight.
         let lit = has_keys && prompt.item;
         let picked = items::list(&mut list, prompt, lit, pointed, results.len(), size, |ui, i, lit| {
-            let app = &apps[results[i]];
+            let Row::App(at) = results[i] else {
+                return hub::command_row(ui, unit, lit, command.as_deref().unwrap_or_default());
+            };
+            let app = &apps[at];
             let icon = icon(&ctx, lookup, textures, *icon_px, app);
             hub::app_row(ui, unit, lit, &app.name, &app.description, icon)
         });
-        if let Some(&app) = picked.and_then(|i| results.get(i)) {
-            self.launch = Some(app);
+        if let Some(&row) = picked.and_then(|i| results.get(i)) {
+            // Taken now: closing the search, just below, empties what was typed.
+            self.launch = match row {
+                Row::App(at) => self.apps.get(at).cloned().map(Start::App),
+                Row::Command => command.map(Start::Command),
+            };
             self.prompt.close_after_play();
         }
     }
@@ -346,14 +535,26 @@ impl Hub {
         }
     }
 
+    /// The rows listed: the applications, and what is typed if it can be run. The command comes first unless some
+    /// application's name starts as it does.
+    fn results(&self) -> Vec<Row> {
+        let mut rows: Vec<Row> = self.listed().into_iter().map(Row::App).collect();
+        if let Some(command) = apps::command(&self.prompt.query) {
+            let start = command.to_lowercase();
+            let named = self.apps.iter().any(|a| a.name.to_lowercase().starts_with(&start));
+            rows.insert(if named { rows.len() } else { 0 }, Row::Command);
+        }
+        rows
+    }
+
     /// The applications listed: the search's matches, best first, or all of them in the chosen order.
-    fn results(&self) -> Vec<usize> {
+    fn listed(&self) -> Vec<usize> {
         let mut results = apps::search(&self.apps, &self.prompt.query);
         if !self.prompt.searching() {
             match self.sort {
                 Sort::Name => {}
                 Sort::New => results.sort_by_key(|&i| std::cmp::Reverse(self.apps[i].added)),
-                Sort::Used => results.sort_by_key(|&i| std::cmp::Reverse(self.usage.count(&self.apps[i].id))),
+                Sort::Often => results.sort_by_key(|&i| std::cmp::Reverse(self.usage.count(&self.apps[i].id))),
             }
             if self.reverse {
                 results.reverse();
@@ -373,6 +574,11 @@ impl Hub {
         }
         self.prompt.done_sorting();
     }
+}
+
+/// A press of Space alone, not one held down.
+fn space(event: &Event) -> bool {
+    deskkit::input::plain(event, Key::Space) && !matches!(event, Event::Key { repeat: true, .. })
 }
 
 /// Sends the process its signal. The pid may have been used again since it was asked about, so when it started must
@@ -499,11 +705,33 @@ mod tests {
         hub.apps = (0..n).map(|i| app(char::from(b'a' + i).to_string())).collect();
         // Nothing of the user's is read or written.
         hub.usage = Usage::default();
+        // With the processes beside, as the tests of the columns want.
+        hub.processes = true;
         hub
     }
 
     fn launched(hub: &mut Hub) -> Option<String> {
-        hub.take_launch().map(|a| a.name)
+        hub.take_launch().map(|start| match start {
+            Start::App(app) => app.name,
+            Start::Command(command) => format!("$ {command}"),
+            Start::System(action) => format!("{action:?}"),
+        })
+    }
+
+    #[test]
+    fn a_typed_command_is_run() {
+        let (ctx, mut hub) = (Context::default(), hub_of(3));
+        frame(&ctx, &mut hub, Vec::new());
+        // The search has the keyboard from the second frame.
+        frame(&ctx, &mut hub, Vec::new());
+        frame(&ctx, &mut hub, vec![Event::Text("sh -c true".into())]);
+        assert_eq!(hub.prompt.query, "sh -c true");
+        press(&ctx, &mut hub, Key::Enter);
+        assert_eq!(launched(&mut hub), Some("$ sh -c true".into()));
+        // An application whose name starts so stays first.
+        hub.apps[0].name = "Shell".into();
+        hub.prompt.query = "sh".into();
+        assert_eq!(hub.results(), vec![Row::App(0), Row::Command]);
     }
 
     #[test]
@@ -518,7 +746,7 @@ mod tests {
         press(&ctx, &mut hub, Key::Escape);
         press(&ctx, &mut hub, Key::S);
         press(&ctx, &mut hub, Key::I);
-        assert_eq!(hub.results(), vec![2, 1, 0]);
+        assert_eq!(hub.listed(), vec![2, 1, 0]);
         press(&ctx, &mut hub, Key::Enter);
         assert_eq!(launched(&mut hub), Some("c".into()));
     }
@@ -552,7 +780,7 @@ mod tests {
         press(&ctx, &mut hub, Key::S);
         press(&ctx, &mut hub, Key::C);
         assert_eq!(hub.tasks.order, ProcessOrder::Cpu);
-        assert_eq!(hub.sort, Sort::Used);
+        assert_eq!(hub.sort, Sort::Often);
         press(&ctx, &mut hub, Key::F);
         frame(&ctx, &mut hub, Vec::new());
         frame(&ctx, &mut hub, stroke(Key::Z, Default::default(), "z"));
@@ -565,6 +793,47 @@ mod tests {
         assert_eq!((hub.tasks.prompt.query.as_str(), hub.prompt.query.as_str()), ("z", "b"));
         child.kill().unwrap();
         child.wait().unwrap();
+    }
+
+    /// Every text one frame of the hub draws.
+    fn texts(ctx: &Context, hub: &mut Hub, events: Vec<Event>) -> Vec<String> {
+        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1080.0)));
+        let input = RawInput { screen_rect, events, ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| hub.show(ui));
+        output.textures_delta.clear();
+        let text = |s: &egui::epaint::ClippedShape| match &s.shape {
+            Shape::Text(t) => Some(t.galley.text().to_string()),
+            _ => None,
+        };
+        output.shapes.iter().filter_map(text).collect()
+    }
+
+    #[test]
+    fn a_key_is_hinted_once_and_only_where_it_works() {
+        let (ctx, mut hub) = (Context::default(), hub_of(3));
+        let hinted =
+            |texts: &[String]| ["Find", "Sort", "? Help", "F", "S"].map(|h| texts.iter().filter(|t| *t == h).count());
+        // While the search is typed, letters type.
+        assert_eq!(hinted(&texts(&ctx, &mut hub, Vec::new())), [0, 0, 0, 0, 0]);
+        texts(&ctx, &mut hub, stroke(Key::Escape, Default::default(), ""));
+        assert_eq!(hinted(&texts(&ctx, &mut hub, Vec::new())), [1, 1, 1, 0, 0]);
+        // The order being picked has its keys on the chips and none at the foot.
+        texts(&ctx, &mut hub, stroke(Key::S, Default::default(), ""));
+        let drawn = texts(&ctx, &mut hub, Vec::new());
+        assert_eq!(hinted(&drawn), [0, 0, 0, 0, 0]);
+        assert_eq!(drawn.iter().filter(|t| *t == "Invert").count(), 1);
+    }
+
+    #[test]
+    fn without_the_processes_there_is_no_column_to_go_to() {
+        let (ctx, mut hub) = (Context::default(), hub_of(3));
+        assert!(texts(&ctx, &mut hub, Vec::new()).iter().any(|t| t == "PROCESSES"));
+        hub.focus = Region::Tasks;
+        hub.processes = false;
+        assert!(!texts(&ctx, &mut hub, Vec::new()).iter().any(|t| t == "PROCESSES"));
+        assert_eq!(hub.focus, Region::Apps);
+        shift(&ctx, &mut hub, Key::L);
+        assert_eq!(hub.focus, Region::Apps);
     }
 
     #[test]
@@ -653,8 +922,8 @@ mod tests {
         }
         press(&ctx, &mut hub, Key::Escape);
         press(&ctx, &mut hub, Key::S);
-        press(&ctx, &mut hub, Key::U);
-        assert_eq!(hub.results(), vec![2, 1, 0]);
+        press(&ctx, &mut hub, Key::O);
+        assert_eq!(hub.listed(), vec![2, 1, 0]);
         // A launch counts.
         press(&ctx, &mut hub, Key::K);
         press(&ctx, &mut hub, Key::Enter);
@@ -668,7 +937,7 @@ mod tests {
         press(&ctx, &mut hub, Key::Escape);
         press(&ctx, &mut hub, Key::S);
         press(&ctx, &mut hub, Key::N);
-        assert_eq!(hub.results(), vec![1, 2, 0]);
+        assert_eq!(hub.listed(), vec![1, 2, 0]);
     }
 
     #[test]
@@ -712,5 +981,147 @@ mod tests {
         assert_eq!(hub.prompt.selected, 0);
         frame(&ctx, &mut hub, vec![Event::PointerMoved(at + vec2(1.0, 0.0))]);
         assert_eq!(hub.prompt.selected, 1);
+    }
+
+    /// Let go again, or egui takes the next press for a repeat.
+    fn space_bar(ctx: &Context, hub: &mut Hub) {
+        frame(ctx, hub, stroke(Key::Space, Default::default(), " "));
+        let (key, modifiers) = (Key::Space, Default::default());
+        let up = Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers };
+        frame(ctx, hub, vec![up]);
+    }
+
+    fn typed(ctx: &Context, hub: &mut Hub, key: Key, text: &str) {
+        frame(ctx, hub, stroke(key, Default::default(), text));
+    }
+
+    /// A shown hub with its search taking keys.
+    fn shown() -> (Context, Hub) {
+        let (ctx, mut hub) = (Context::default(), hub_of(3));
+        frame(&ctx, &mut hub, Vec::new());
+        frame(&ctx, &mut hub, Vec::new());
+        (ctx, hub)
+    }
+
+    /// Picks the action named, from the apps.
+    fn run_action(ctx: &Context, hub: &mut Hub, name: &str) {
+        space_bar(ctx, hub);
+        frame(ctx, hub, vec![Event::Text(name.into())]);
+        assert_eq!(hub.panes.menu.prompt.query, name);
+        press(ctx, hub, Key::Enter);
+        frame(ctx, hub, Vec::new());
+    }
+
+    #[test]
+    fn space_asks_for_the_actions_only_with_nothing_searched_for() {
+        let (ctx, mut hub) = shown();
+        space_bar(&ctx, &mut hub);
+        assert_eq!((hub.panes.shown, hub.panes.menu.prompt.query.as_str()), (Pane::Menu, ""));
+        assert!(hub.panes.menu.prompt.takes_text());
+        space_bar(&ctx, &mut hub);
+        assert_eq!((hub.panes.shown, hub.prompt.query.as_str()), (Pane::Apps, ""));
+        // Typed into, it types: a command keeps its spaces. Also when the letter came with it.
+        frame(&ctx, &mut hub, vec![Event::Text("sh".into())]);
+        space_bar(&ctx, &mut hub);
+        assert_eq!((hub.panes.shown, hub.prompt.query.as_str()), (Pane::Apps, "sh "));
+        hub.shown();
+        frame(&ctx, &mut hub, Vec::new());
+        frame(&ctx, &mut hub, Vec::new());
+        let mut both = stroke(Key::A, Default::default(), "a");
+        both.extend(stroke(Key::Space, Default::default(), " "));
+        frame(&ctx, &mut hub, both);
+        assert_eq!((hub.panes.shown, hub.prompt.query.as_str()), (Pane::Apps, "a "));
+    }
+
+    #[test]
+    fn escape_leaves_the_actions_and_a_shown_hub_starts_on_the_apps() {
+        let (ctx, mut hub) = shown();
+        space_bar(&ctx, &mut hub);
+        typed(&ctx, &mut hub, Key::N, "n");
+        // What is typed goes first, then the menu.
+        press(&ctx, &mut hub, Key::Escape);
+        press(&ctx, &mut hub, Key::Escape);
+        assert_eq!((hub.panes.shown, hub.panes.menu.prompt.query.as_str()), (Pane::Menu, ""));
+        press(&ctx, &mut hub, Key::Escape);
+        assert_eq!(hub.panes.shown, Pane::Apps);
+        run_action(&ctx, &mut hub, "audio");
+        assert_eq!(hub.panes.shown, Pane::Audio);
+        hub.shown();
+        assert_eq!(hub.panes.shown, Pane::Apps);
+    }
+
+    #[test]
+    fn the_actions_that_leave_the_hub_are_asked_of_the_outside() {
+        for (name, action) in
+            [("screen", Action::Screen), ("lock", Action::Lock), ("reboot", Action::Reboot), ("shut", Action::Shut)]
+        {
+            let (ctx, mut hub) = shown();
+            run_action(&ctx, &mut hub, name);
+            // Not launched: only what `launch` would do is looked at.
+            assert!(matches!(hub.take_launch(), Some(Start::System(a)) if a == action), "{name}");
+            assert_eq!(hub.panes.shown, Pane::Apps);
+        }
+        // Enter on a fresh menu only shows the processes.
+        let (ctx, mut hub) = shown();
+        space_bar(&ctx, &mut hub);
+        press(&ctx, &mut hub, Key::Enter);
+        assert_eq!(hub.panes.shown, Pane::Top);
+        assert!(hub.take_launch().is_none());
+    }
+
+    #[test]
+    fn top_puts_the_processes_in_the_apps_place_with_or_without_their_column() {
+        for beside in [false, true] {
+            let (ctx, mut hub) = shown();
+            hub.processes = beside;
+            run_action(&ctx, &mut hub, "top");
+            assert_eq!((hub.panes.shown, hub.focus), (Pane::Top, Region::Apps));
+            typed(&ctx, &mut hub, Key::Z, "z");
+            assert_eq!((hub.tasks.prompt.query.as_str(), hub.prompt.query.as_str()), ("z", ""));
+            // The column beside is not drawn as well.
+            shift(&ctx, &mut hub, Key::L);
+            assert_eq!(hub.focus, Region::Apps);
+            for _ in 0..3 {
+                press(&ctx, &mut hub, Key::Escape);
+            }
+            assert_eq!(hub.panes.shown, Pane::Apps);
+        }
+    }
+
+    #[test]
+    fn a_network_is_asked_for_with_its_password_and_nothing_runs() {
+        use deskkit::networks::{Act, Event as Got, Network};
+        let (ctx, mut hub) = shown();
+        run_action(&ctx, &mut hub, "net");
+        assert_eq!(hub.panes.sent, [menu::Sent::Network(Act::Rescan)]);
+        let cafe = Network { ssid: "cafe".into(), signal: 50, secured: true, saved: false, active: false };
+        hub.panes.networks.got(Got::Listed { networks: vec![cafe], scanning: false });
+        frame(&ctx, &mut hub, Vec::new());
+        press(&ctx, &mut hub, Key::Enter);
+        let connect = |password| menu::Sent::Network(Act::Connect { ssid: "cafe".into(), password });
+        assert_eq!(hub.panes.sent.last(), Some(&connect(None)));
+        hub.panes.networks.got(Got::Password { ssid: "cafe".into(), rejected: false });
+        frame(&ctx, &mut hub, Vec::new());
+        // Space, capitals and `?` are all part of it.
+        space_bar(&ctx, &mut hub);
+        shift(&ctx, &mut hub, Key::L);
+        typed(&ctx, &mut hub, Key::Questionmark, "?");
+        assert_eq!((hub.panes.shown, hub.focus, hub.help), (Pane::Net, Region::Apps, false));
+        press(&ctx, &mut hub, Key::Enter);
+        assert_eq!(hub.panes.sent.last(), Some(&connect(Some(" L?".into()))));
+        assert_eq!(hub.panes.networks.prompt.query, "");
+    }
+
+    #[test]
+    fn an_output_is_made_the_default() {
+        use deskkit::outputs::{Act, Event as Got, Output};
+        let (ctx, mut hub) = shown();
+        run_action(&ctx, &mut hub, "audio");
+        let output = |name: &str, default| Output { name: name.into(), description: name.into(), default };
+        hub.panes.outputs.got(Got::Listed(vec![output("speakers", true), output("headset", false)]));
+        frame(&ctx, &mut hub, Vec::new());
+        press(&ctx, &mut hub, Key::ArrowDown);
+        press(&ctx, &mut hub, Key::Enter);
+        assert_eq!(hub.panes.sent.last(), Some(&menu::Sent::Output(Act::Set("headset".into()))));
     }
 }

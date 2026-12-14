@@ -8,6 +8,7 @@
 
 use crate::{
     glyph::Glyph,
+    input::Pressed,
     keys::Keymap,
     prompt::{INVERT, Mode, Prompt},
     routing, tasks,
@@ -45,8 +46,9 @@ pub struct Columns {
     pub tasks: Option<Rect>,
 }
 
-/// The columns of a screen: as many of the three as fit, together in its middle.
-pub fn columns(screen: Rect) -> Columns {
+/// The columns of a screen: as many of the three as fit, together in its middle. Without `processes` their column is left
+/// empty, the apps staying where they are; where it was all that was beside them, they take the middle.
+pub fn columns(screen: Rect, processes: bool) -> Columns {
     let scale = (screen.width() / SCREEN.0).min(screen.height() / SCREEN.1).max(SMALLEST);
     // Which columns there are with one, two and three of them.
     let shown = |count: usize| match count {
@@ -56,6 +58,7 @@ pub fn columns(screen: Rect) -> Columns {
     };
     let wide = |count: usize| shown(count).iter().sum::<f32>() + (count - 1) as f32 * GAP + 2.0 * MARGIN;
     let count = (2..=3).rev().find(|&n| screen.width() + 0.5 >= wide(n) * scale).unwrap_or(1);
+    let count = if count == 2 && !processes { 1 } else { count };
     let fit = (screen.width() / (wide(count) * scale)).min(1.0) * scale;
     let total = (wide(count) - 2.0 * MARGIN) * fit;
     let mut x = screen.center().x - total / 2.0;
@@ -69,7 +72,7 @@ pub fn columns(screen: Rect) -> Columns {
     });
     let machine = if count == 3 { rects.next() } else { None };
     let apps = rects.next().unwrap_or(screen);
-    Columns { scale, machine, apps, tasks: rects.next() }
+    Columns { scale, machine, apps, tasks: rects.next().filter(|_| processes) }
 }
 
 /// A thin line in the middle of each gap between two columns.
@@ -85,8 +88,9 @@ pub fn separators(ui: &Ui, columns: &Columns) {
     }
 }
 
-/// Gives `ui` the hub's colours, and paints the ground it stands on.
-pub fn look(ui: &mut Ui) {
+/// Gives `ui` the hub's colours, and paints the ground it stands on: black, or `wallpaper` covering the screen, its
+/// middle kept.
+pub fn look(ui: &mut Ui, wallpaper: Option<&TextureHandle>) {
     let style = ui.style_mut();
     let visuals = &mut style.visuals;
     visuals.panel_fill = oled::GROUND;
@@ -94,7 +98,18 @@ pub fn look(ui: &mut Ui) {
     visuals.widgets.noninteractive.fg_stroke.color = oled::INK;
     visuals.widgets.inactive.fg_stroke.color = oled::INK;
     visuals.text_cursor.stroke.color = oled::INK;
-    ui.painter().rect_filled(ui.max_rect(), 0.0, oled::GROUND);
+    if wallpaper.is_some() {
+        // A list fades out into the ground's colour, which over a picture is a dark band.
+        ui.spacing_mut().scroll.fade.strength = 0.0;
+    }
+    let screen = ui.max_rect();
+    ui.painter().rect_filled(screen, 0.0, oled::GROUND);
+    if let Some(picture) = wallpaper {
+        let size = picture.resolution_vec2();
+        let shown = screen.size() / (screen.width() / size.x).max(screen.height() / size.y);
+        let uv = Rect::from_center_size(pos2(0.5, 0.5), shown / size);
+        ui.painter().image(picture.id(), screen, uv, Color32::WHITE);
+    }
 }
 
 /// A key and what it does, as the bar at a card's foot shows them.
@@ -127,19 +142,15 @@ impl Doing {
     }
 }
 
-/// The keys that do something in a list as it is now and that one cannot guess: none of Enter, Esc, the arrows or the
-/// motion keys, so a list that is typed into, or has not the keys, shows none. `sorts` are its orders as (letter, name).
-pub fn foot<'a>(keys: &Keymap, doing: Doing, sorts: &[(char, &'a str)]) -> Vec<Hint<'a>> {
+/// The keys at a list's foot: those that do something in it now, that one cannot guess and that are shown nowhere above.
+/// So a list that is typed into, or has not the keys, shows none; nor one whose order is being picked, since its chips or
+/// column names carry their keys then.
+pub fn foot(keys: &Keymap, doing: Doing) -> Vec<Hint<'static>> {
     match doing {
-        Doing::Away | Doing::Help | Doing::Typing => Vec::new(),
         Doing::Browsing => {
             vec![(keys.search.label(), "Find"), (keys.sort.label(), "Sort"), (keys.help.label(), "Help")]
         }
-        Doing::Sorting => sorts
-            .iter()
-            .chain([&(INVERT, "Invert")])
-            .map(|&(letter, name)| (letter.to_uppercase().to_string(), name))
-            .collect(),
+        Doing::Away | Doing::Help | Doing::Typing | Doing::Sorting => Vec::new(),
     }
 }
 
@@ -176,17 +187,19 @@ pub fn hints(pen: &Pen, card: Rect, hints: &[Hint]) -> f32 {
     top
 }
 
-/// A chip: a choice with a name, its key underlined in it while the choices are asked for. The one in use is filled.
-/// Returns whether it was clicked, and its width.
+/// A chip: a choice with a name, `key` underlined in it (given only while that key would do something). The one in use is
+/// filled. Returns whether it was clicked, and its width.
 pub fn chip(ui: &mut Ui, pen: &Pen, left: Pos2, id: &str, name: &str, key: Option<char>, on: bool) -> (bool, f32) {
     let u = pen.unit;
     let weight = if on { Weight::SemiBold } else { Weight::Regular };
-    let text = match key.filter(|_| !on) {
-        Some(key) => pen.marked(&key.to_uppercase().to_string(), name, 13.0, weight),
-        None => {
-            let color = if on { oled::GROUND } else { oled::DIM };
-            pen.painter.layout_no_wrap(name.into(), pen.font(13.0, weight), color)
+    let color = if on { oled::GROUND } else { oled::DIM };
+    let text = match key {
+        Some(key) => {
+            let (key, font) = (key.to_uppercase().to_string(), pen.font(13.0, weight));
+            let strong = if on { oled::GROUND } else { oled::INK };
+            pen.painter.layout_job(widgets::marked(&key, name, font, strong, color, true))
         }
+        None => pen.painter.layout_no_wrap(name.into(), pen.font(13.0, weight), color),
     };
     let width = text.size().x + 28.0 * u;
     let rect = Rect::from_min_size(pos2(left.x, left.y - 16.0 * u), vec2(width, 32.0 * u));
@@ -202,25 +215,29 @@ pub fn chip(ui: &mut Ui, pen: &Pen, left: Pos2, id: &str, name: &str, key: Optio
     (response.clicked(), width)
 }
 
-/// The box around a search: its plate, the glass and the key that opens it. Returns the room for the text.
-pub fn search_frame(pen: &Pen, card: Rect, typed: bool, key: &str) -> Rect {
+/// Where a card's search box is.
+pub fn search_rect(card: Rect, unit: f32) -> Rect {
+    Rect::from_min_max(
+        pos2(card.left() + 17.0 * unit, card.top() + 49.0 * unit),
+        pos2(card.right() - 17.0 * unit, card.top() + 93.0 * unit),
+    )
+}
+
+/// The box around a search: its plate and the glass. Returns the room for the text.
+pub fn search_frame(pen: &Pen, card: Rect, typed: bool) -> Rect {
     let u = pen.unit;
-    let rect = Rect::from_min_max(
-        pos2(card.left() + 17.0 * u, card.top() + 49.0 * u),
-        pos2(card.right() - 17.0 * u, card.top() + 93.0 * u),
-    );
+    let rect = search_rect(card, u);
     pen.plate(rect, 10.0, oled::RAISE);
     pen.border(rect, 10.0, if typed { oled::ACCENT } else { oled::LINE });
     pen.glyph(Glyph::Search, pos2(rect.left() + 23.0 * u, rect.center().y), 16.0, oled::DIM);
-    pen.cap_to(pos2(rect.right() - 12.0 * u, rect.center().y), key);
-    Rect::from_min_max(pos2(rect.left() + 43.0 * u, rect.top()), pos2(rect.right() - 40.0 * u, rect.bottom()))
+    Rect::from_min_max(pos2(rect.left() + 43.0 * u, rect.top()), pos2(rect.right() - 12.0 * u, rect.bottom()))
 }
 
 /// What a sort chip of the apps is: its key, its name, and whether it is in use.
 pub type Chip<'a> = (char, &'a str, bool);
 
 /// The apps' card: its title with `count`, the search box (drawn around `search`, which gets the room for the text),
-/// the sort chips, with their keys while `choosing`, and the hints at its foot. Returns the room for the list and the
+/// the sort chips, with their keys while the order is being picked, and the hints at its foot. Returns the room for the list and the
 /// letter of a chip that was clicked.
 #[allow(clippy::too_many_arguments)]
 pub fn apps_card(
@@ -229,7 +246,6 @@ pub fn apps_card(
     scale: f32,
     doing: Doing,
     typed: bool,
-    choosing: bool,
     count: usize,
     chips: &[Chip<'_>],
     keys: &Keymap,
@@ -239,28 +255,72 @@ pub fn apps_card(
     let u = scale;
     let focused = !matches!(doing, Doing::Away);
     pen.title(rect, "Applications", &format!("{count} installed"), focused);
-    let room = search_frame(&pen, rect, typed, &keys.search.label());
+    let room = search_frame(&pen, rect, typed);
     search(ui, room, pen.font(14.0, Weight::Regular));
     let y = rect.top() + 121.0 * u;
     let mut x = rect.left() + 17.0 * u;
     let mut picked = None;
+    let choosing = doing == Doing::Sorting;
+    let reversed = chips.iter().any(|&(letter, _, on)| letter == INVERT && on);
     for &(letter, name, on) in chips {
-        let (clicked, width) = chip(ui, &pen, pos2(x, y), name, name, choosing.then_some(letter), on);
+        // The order in use is picked again only to undo its inversion.
+        let key = (choosing && (!on || reversed || letter == INVERT)).then_some(letter);
+        let (clicked, width) = chip(ui, &pen, pos2(x, y), name, name, key, on);
         x += width + 8.0 * u;
         if clicked {
             picked = Some(letter);
         }
     }
-    let sort = keys.sort.label();
-    pen.pill(pos2(rect.right() - 17.0 * u - pen.pill_width(&sort, "Sort"), y), &sort, "Sort");
-    // "Invert" is a chip, not an order: the hints add it themselves.
-    let sorts: Vec<_> = chips.iter().filter(|c| c.0 != INVERT).map(|&(letter, name, _)| (letter, name)).collect();
-    let bottom = hints(&pen, rect, &foot(keys, doing, &sorts));
+    let bottom = hints(&pen, rect, &foot(keys, doing));
     let list = Rect::from_min_max(
         pos2(rect.left() + 17.0 * u, rect.top() + 145.0 * u),
         pos2(rect.right() - 17.0 * u, bottom.max(rect.top() + 145.0 * u)),
     );
     (list, picked)
+}
+
+/// A card that takes the apps' place with a list that has no orders of its own (the actions, the networks, the outputs):
+/// its title, its search box (drawn by `search`, which gets the room for the text) and the hints at its foot. With a
+/// `head` there is a line over the list, `head_line` high, for the caller to fill. Returns the room for the list.
+#[allow(clippy::too_many_arguments)]
+pub fn card(
+    ui: &mut Ui,
+    rect: Rect,
+    scale: f32,
+    title: &str,
+    beside: &str,
+    doing: Doing,
+    typed: bool,
+    head: bool,
+    keys: &Keymap,
+    search: impl FnOnce(&mut Ui, Rect, FontId),
+) -> Rect {
+    let pen = Pen::new(ui, scale);
+    pen.title(rect, title, beside, !matches!(doing, Doing::Away));
+    let room = search_frame(&pen, rect, typed);
+    search(ui, room, pen.font(14.0, Weight::Regular));
+    let top = rect.top() + if head { 145.0 } else { 105.0 } * scale;
+    if head {
+        let y = head_line(rect, scale) + 15.0 * scale;
+        pen.line(pos2(rect.left() + 17.0 * scale, y), pos2(rect.right() - 17.0 * scale, y));
+    }
+    let sort = keys.sort.label();
+    let shown: Vec<_> = foot(keys, doing).into_iter().filter(|h| h.0 != sort).collect();
+    let bottom = hints(&pen, rect, &shown);
+    Rect::from_min_max(pos2(rect.left() + 17.0 * scale, top), pos2(rect.right() - 17.0 * scale, bottom.max(top)))
+}
+
+/// The middle of the line over a card's list, level with the apps' sort chips.
+pub fn head_line(card: Rect, unit: f32) -> f32 {
+    card.top() + 121.0 * unit
+}
+
+/// A key in a list without orders: as `routing::list_event`, but the sort key does nothing.
+pub fn unsorted_event<T>(keys: &Keymap, event: &egui::Event, prompt: &mut Prompt<T>) -> routing::Listed {
+    if !prompt.takes_text() && keys.sort.pressed(event) {
+        return routing::Listed::Done;
+    }
+    routing::list_event(keys, event, prompt)
 }
 
 /// A child of `ui` for a list in `room`. It has its own id (`salt`): a scrolling list keeps its place under its
@@ -273,21 +333,34 @@ pub fn list_ui(ui: &mut Ui, room: Rect, salt: &str) -> Ui {
 }
 
 /// The keybinds list in the machine's place: the keys of a list, those between the columns and on a process, with `sorts` the apps'
-/// orders as (letter, name).
-pub fn keys(ui: &mut Ui, rect: Rect, scale: f32, keys: &Keymap, sorts: &[(char, &str)]) {
+/// orders as (letter, name). Without a column of `processes`, only the apps' keys.
+pub fn keys(ui: &mut Ui, rect: Rect, scale: f32, keys: &Keymap, sorts: &[(char, &str)], processes: bool) {
     let pen = Pen::new(ui, scale);
     pen.title(rect, "Keys", "", false);
-    let processes = tasks::SORTS.map(|(_, letter, name)| (letter, name));
-    let sorts: Vec<_> = sorts.iter().copied().chain(processes).collect();
-    let mut pairs = routing::single_list_help(keys, &sorts);
-    let [_, left, _, right] = keys.focus().map(|(_, bind)| bind.label());
-    pairs.insert(1, (format!("{left}, {right}"), "Apps, processes".into()));
-    let acts = tasks::ACTIONS.map(|(_, letter, name)| (format!("Enter, {}", letter.to_uppercase()), name));
-    pairs.extend(acts.map(|(key, name)| (key, format!("Process: {name}"))));
+    let pairs = key_list(keys, sorts, processes);
     let room = Rect::from_min_max(rect.min + vec2(21.0, 49.0) * scale, rect.max - vec2(21.0, 17.0) * scale);
     let mut inner = list_ui(ui, room, "keys");
     inner.style_mut().text_styles.values_mut().for_each(|f| f.size = 14.0 * scale);
     widgets::list(&mut inner, &pairs, 14.0 * scale, true);
+}
+
+/// What the keybinds list says, as (key, what it does).
+fn key_list(keys: &Keymap, sorts: &[(char, &str)], processes: bool) -> Vec<(String, String)> {
+    let orders = tasks::SORTS.map(|(_, letter, name)| (letter, name));
+    let orders = orders.into_iter().filter(|_| processes);
+    let sorts: Vec<_> = sorts.iter().copied().chain(orders).collect();
+    let mut pairs = routing::single_list_help(keys, &sorts);
+    pairs.insert(1, ("Space".into(), "Actions".into()));
+    pairs.push(("R".into(), "Networks: rescan".into()));
+    let options = keys.options.label();
+    pairs.push((format!("{options}, C D X"), "Network: connect, disconnect, forget".into()));
+    if processes {
+        let [_, left, _, right] = keys.focus().map(|(_, bind)| bind.label());
+        pairs.insert(2, (format!("{left}, {right}"), "Apps, processes".into()));
+        let acts = tasks::ACTIONS.map(|(_, letter, name)| (format!("Enter, {}", letter.to_uppercase()), name));
+        pairs.extend(acts.map(|(key, name)| (key, format!("Process: {name}"))));
+    }
+    pairs
 }
 
 /// The height of an app's row where the draft's unit is `unit` points.
@@ -298,6 +371,32 @@ pub fn row_height(unit: f32) -> f32 {
 /// One app as a row: its icon (the name's first letter without one), its name and under it what it is; the highlighted
 /// one (`lit`) has a plate behind it. A click anywhere on the row is the response's click.
 pub fn app_row(ui: &mut Ui, unit: f32, lit: bool, name: &str, about: &str, icon: Option<&TextureHandle>) -> Response {
+    let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
+    entry_row(ui, unit, lit, name, about, icon, &initial)
+}
+
+/// One of the hub's own actions as a row, as an app's, with a line drawing for its icon.
+pub fn action_row(ui: &mut Ui, unit: f32, lit: bool, name: &str, about: &str, glyph: Glyph) -> Response {
+    let response = entry_row(ui, unit, lit, name, about, None, "");
+    let centre = pos2(response.rect.left() + (12.0 + ICON / 2.0) * unit, response.rect.center().y);
+    Pen::new(ui, unit).glyph(glyph, centre, 22.0, oled::DIM);
+    response
+}
+
+/// A typed command among the apps: a prompt's mark for an icon, the command and that it is run.
+pub fn command_row(ui: &mut Ui, unit: f32, lit: bool, command: &str) -> Response {
+    entry_row(ui, unit, lit, command, "Run the command", None, ">_")
+}
+
+fn entry_row(
+    ui: &mut Ui,
+    unit: f32,
+    lit: bool,
+    name: &str,
+    about: &str,
+    icon: Option<&TextureHandle>,
+    mark: &str,
+) -> Response {
     let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), row_height(unit)), Sense::click());
     let pen = Pen::new(ui, unit);
     if lit {
@@ -309,9 +408,8 @@ pub fn app_row(ui: &mut Ui, unit: f32, lit: bool, name: &str, about: &str, icon:
     match icon {
         Some(texture) => egui::Image::new(texture).paint_at(ui, picture),
         None => {
-            let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
-            let font = pen.font(27.0, Weight::Regular);
-            pen.painter.text(picture.center(), Align2::CENTER_CENTER, initial, font, oled::DIM);
+            let font = pen.font(if mark.chars().count() > 1 { 19.0 } else { 27.0 }, Weight::Regular);
+            pen.painter.text(picture.center(), Align2::CENTER_CENTER, mark, font, oled::DIM);
         }
     }
     let left = row.left() + 62.0 * unit;
@@ -333,7 +431,29 @@ mod tests {
     use super::*;
 
     fn at(w: f32, h: f32) -> Columns {
-        columns(Rect::from_min_size(Pos2::ZERO, vec2(w, h)))
+        columns(Rect::from_min_size(Pos2::ZERO, vec2(w, h)), true)
+    }
+
+    #[test]
+    fn without_the_processes_the_apps_stay_in_the_middle() {
+        let without = |w, h| columns(Rect::from_min_size(Pos2::ZERO, vec2(w, h)), false);
+        let wide = without(1920.0, 1080.0);
+        assert_eq!((wide.apps, wide.machine, wide.tasks), (at(1920.0, 1080.0).apps, at(1920.0, 1080.0).machine, None));
+        // Where only the apps and the processes fitted.
+        let narrow = without(900.0, 600.0);
+        assert!(narrow.machine.is_none() && narrow.tasks.is_none());
+        assert!((narrow.apps.center().x - 450.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_keys_list_is_of_what_there_is() {
+        let does = |processes| {
+            let pairs = key_list(&Keymap::default(), &[('a', "name")], processes);
+            pairs.into_iter().map(|p| p.1).collect::<Vec<_>>().join("; ")
+        };
+        assert!(does(true).contains("Sort: cpu") && does(true).contains("Process: kill"));
+        assert!(!does(false).to_lowercase().contains("process") && !does(false).contains("cpu"));
+        assert!(does(false).contains("Sort: name"));
     }
 
     #[test]
@@ -352,13 +472,12 @@ mod tests {
     }
 
     #[test]
-    fn the_foot_shows_only_the_keys_one_cannot_guess() {
+    fn the_foot_shows_only_the_keys_that_work_and_are_shown_nowhere_else() {
         let keys = Keymap::default();
-        let does = |doing| foot(&keys, doing, &[('c', "CPU")]).iter().map(|h| h.1).collect::<Vec<_>>();
-        for doing in [Doing::Away, Doing::Help, Doing::Typing] {
+        let does = |doing| foot(&keys, doing).iter().map(|h| h.1).collect::<Vec<_>>();
+        for doing in [Doing::Away, Doing::Help, Doing::Typing, Doing::Sorting] {
             assert!(does(doing).is_empty(), "{doing:?}");
         }
         assert_eq!(does(Doing::Browsing), ["Find", "Sort", "Help"]);
-        assert_eq!(does(Doing::Sorting), ["CPU", "Invert"]);
     }
 }

@@ -1,4 +1,4 @@
-//! What the hub's and the lock's look is drawn with: text at a weight, plates and borders with round corners, a card's title, bars, glyphs, key pills and caps, in the colours of `theme::oled`. Positions are on the screen, sizes are the
+//! What the hub's and the lock's look is drawn with: text at a weight, plates and borders with round corners, a card's title, bars, glyphs, key pills, in the colours of `theme::oled`. Positions are on the screen, sizes are the
 //! drafts' and grow by the pen's `unit`.
 
 use egui::{Color32, CornerRadius, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, text::LayoutJob, vec2};
@@ -10,7 +10,7 @@ use crate::{
     widgets,
 };
 
-/// The corners of key pills and caps.
+/// The corners of key pills.
 const KEY_RADIUS: f32 = 6.0;
 
 /// Which end of a line of text its position is.
@@ -112,11 +112,6 @@ impl Pen {
         }
     }
 
-    pub(crate) fn cap_width(&self, key: &str) -> f32 {
-        let galley = self.painter.layout_no_wrap(key.into(), self.font(11.0, Weight::Medium), oled::SOFT);
-        (galley.size().x + 12.0 * self.unit).max(20.0 * self.unit)
-    }
-
     /// A name with its key underlined in it (`widgets::marked`), laid out to be drawn.
     pub(crate) fn marked(&self, key: &str, name: &str, size: f32, weight: Weight) -> std::sync::Arc<egui::Galley> {
         let font = self.font(size, weight);
@@ -137,20 +132,5 @@ impl Pen {
         let at = pos2(rect.left() + 10.0 * self.unit, left.y - text.size().y / 2.0);
         self.painter.galley(at, text, oled::DIM);
         width
-    }
-
-    /// A key cap from `left`, centred on its height. Returns its width.
-    pub fn cap(&self, left: Pos2, key: &str) -> f32 {
-        let width = self.cap_width(key);
-        let rect = Rect::from_min_size(pos2(left.x, left.y - 10.0 * self.unit), vec2(width, 20.0 * self.unit));
-        self.border(rect, KEY_RADIUS, oled::EDGE);
-        self.text(rect.center(), At::Center, key, 11.0, Weight::Medium, oled::SOFT, width);
-        width
-    }
-
-    /// A key cap that ends at `right`.
-    pub fn cap_to(&self, right: Pos2, key: &str) -> f32 {
-        let width = self.cap_width(key);
-        self.cap(right - vec2(width, 0.0), key)
     }
 }

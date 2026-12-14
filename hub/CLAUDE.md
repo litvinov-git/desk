@@ -1,6 +1,6 @@
 # hub
 
-The desktop's hub: three columns (the time and the machine, the applications, the processes), thin lines between them, the focused one's title brighter, living on a wlr-layer-shell `BACKGROUND` surface
+The desktop's hub: the time and the machine beside the applications (and the processes, if the config asks), Space for the hub's own actions (top, net, audio, screen, lock, reboot, shut), thin lines between them, the focused one's title brighter, living on a wlr-layer-shell `BACKGROUND` surface
 that covers every output, below all regular windows. It shows through on an empty workspace, and when the compositor
 hides the windows of a monitor (Super tapped alone). First draft: it works and is meant to be tuned.
 
@@ -11,10 +11,11 @@ binary). Shell commands run from the repository root.
 
 - `docs/overview.md`: how it fits together (the modules, the compositor's side, what could not be verified).
 - `docs/design.md`: what the look is after; read it before changing how anything looks.
-- The look comes from `deskkit` (`deskkit/ui/src/hub.rs`: its own colours, columns, app row; `monitor.rs`: the machine; `tasks.rs`: the processes). New
+- The look comes from `deskkit` (`deskkit/ui/src/hub.rs`: its own colours, columns, app row; `monitor.rs`: the machine; `tasks.rs`: the processes; `actions.rs`, `networks.rs`, `outputs.rs`: what takes the apps' place). New
   looks are drafted in `deskkit/mockup/` first (root `CLAUDE.md`, "Drafting UI"), then ported; do not tune numbers here.
 - Both lists behave as the player's do, except that their searches are open from the start.
-- Configuration is an environment variable for now: `HUB_ICON_THEME`. The compositor's side (the `hub` namespace, Super, the autostart) is in
+- Configuration: `~/.config/desk/hub.toml` for the wallpaper (`wallpaper`, `blur`, `dim`, all optional; `../wallpaper/`,
+  prepared by `hub wallpaper`) and `processes = true` for a processes' column beside the apps, off by default (followed while the hub runs), and the environment variable `HUB_ICON_THEME`. The compositor's side (the `hub` namespace, Super, the autostart) is in
   `compositor/compositor/src/config.rs`.
 
 ## Checks
@@ -27,6 +28,8 @@ Packaging follows the root convention: `just hub::pkg` builds `pkg/PKGBUILD` as 
 
 ## Care
 
+- `menu.rs` holds what takes the apps' place. The pickers (`net.rs`, `audio.rs`) run nothing until `Hub::go_live`, and
+  only `Start::launch` locks or powers off: tests do neither. Keep it so, and never try them on the user's machine.
 - Test only in a nested compositor (`compositor/docs/testing.md`) with your own processes; the single-instance lock
   is per `WAYLAND_DISPLAY`, so a nested hub never meets the session's.
 - The hub lists and can end the user's processes. Try that only in a process namespace of its own, on processes the test

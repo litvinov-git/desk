@@ -27,6 +27,10 @@ pub enum Glyph {
     Frequency,
     Clock,
     Cpu,
+    /// A screen, for a screenshot.
+    Screen,
+    Power,
+    Restart,
 }
 
 /// Draws `glyph` centred on `centre`, `size` points square.
@@ -65,6 +69,18 @@ pub fn paint(painter: &Painter, glyph: Glyph, centre: Pos2, size: f32, color: Co
         line(&[(8.0, 12.5), (8.0, 15.0)]);
     };
     match glyph {
+        Glyph::Screen => {
+            rect(1.5, 3.0, 13.0, 9.0);
+            line(&[(5.5, 14.5), (10.5, 14.5)]);
+        }
+        Glyph::Power => {
+            arc(8.0, 8.5, 5.5, 300.0, 600.0);
+            line(&[(8.0, 1.5), (8.0, 8.0)]);
+        }
+        Glyph::Restart => {
+            arc(8.0, 8.0, 5.5, 0.0, 300.0);
+            line(&[(10.5, 0.8), (10.75, 3.24), (8.3, 4.6)]);
+        }
         Glyph::Lock => {
             rect(3.0, 7.0, 10.0, 7.0);
             arc(8.0, 5.0, 3.0, 180.0, 360.0);

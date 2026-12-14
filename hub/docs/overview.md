@@ -5,12 +5,15 @@ EGL. Source in `hub/src/`:
 
 | File | Role | Knows Wayland? |
 |---|---|---|
-| `main.rs` | flags, the per-display single-instance lock (`$XDG_RUNTIME_DIR/hub-<display>.lock`) | no |
-| `apps.rs` | XDG desktop entries (all `applications` dirs, `Exec` field codes, `OnlyShowIn`, `NoDisplay`; entries whose `TryExec` or `Exec` program is not installed are left out), fuzzy search with `nucleo-matcher` (name x4, keywords x2, description, id), launching | no |
+| `main.rs` | flags, `hub wallpaper`, the per-display single-instance lock (`$XDG_RUNTIME_DIR/hub-<display>.lock`) | no |
+| `apps.rs` | XDG desktop entries (all `applications` dirs, `Exec` field codes, `OnlyShowIn`, `NoDisplay`; entries whose `TryExec` or `Exec` program is not installed are left out), search with `deskkit::search` (name x4 and abbreviatable; keywords x2, description, id as written), launching, typed commands | no |
 | `icons.rs` | freedesktop icon theme lookup (`index.theme` directories and `Inherits`, then `hicolor`, then `pixmaps`), PNG (`png`) and SVG (`resvg`) decoding | no |
 | `clock.rs` | local time via `localtime_r`, as text | no |
+| `paper.rs` | `hub.toml`: a thread that follows it (the wallpaper, `processes`) and has the pictures prepared (`hub wallpaper`, the `wallpaper` crate), and the texture for each screen size | no |
 | `usage.rs` | how often each application was launched from the hub | no |
 | `ui.rs` | the egui side: the three columns, the focus between them, launching and ending processes, using `deskkit` (`focus`, `hub`, `items`, `monitor`, `prompt`, `routing`, `system`, `tasks`) | no |
+| `menu.rs` | what takes the apps' place (the actions, processes, networks, outputs), and what is done outside: the pickers' threads, the screenshot, the lock, the power | no |
+| `net.rs`, `audio.rs` | the pickers' backends (`nmcli`, `pactl`), each a thread that lives while its list is shown | no |
 | `status.rs`, `status/wifi.rs` | Wi-Fi (nl80211), Bluetooth (sysfs, rfkill, BlueZ over D-Bus), volume (`wpctl`, else `pactl`), screen brightness, read on their own thread | no |
 | `zoom.rs` | the Ctrl +/- zoom: kept in `$XDG_STATE_HOME/hub/zoom`, pointer input divided by it | no |
 | `input.rs` | Wayland key events as egui events | keysyms |
@@ -24,14 +27,25 @@ EGL. Source in `hub/src/`:
   first application is highlighted.
 - The page is three columns (`deskkit::hub::columns`): the time and the machine (`deskkit::monitor`), the
   applications as a list (icon, name, what it is) and the processes (`deskkit::tasks`). The look is the hub's own
-  (`design.md`).
+  (`design.md`). The processes' column is there only with `processes = true` in `hub.toml` (off by default); without it the
+  apps stay in the middle and the keys list leaves the processes' keys out. It is looked at with the wallpaper, so a change shows without a restart.
+- Space, with nothing searched for in the list that has the keys, shows the hub's actions in the apps' place
+  (`deskkit/ui/docs/menu.md`), and puts them away again; otherwise it types. Esc with nothing typed goes back to the apps,
+  and a shown hub always starts on them. `screen` runs `desk-screenshot` on the screen as it is (the hub included: the
+  compositor has no command to bring hidden windows back first); `lock` asks the compositor over its socket, else runs
+  `desk-lock`; `reboot` and `shut` are `loginctl reboot` / `poweroff`, with no further question.
 - Brightness, volume and microphone are sliders. A change goes to the status thread: `wpctl`, else `pactl`, and logind's
   `SetBrightness` (never under 1%), then everything is read again.
 - Apps and processes each have their own search, sort and highlight, with the desktop's keys (default `Keymap`): `f`
   searches, `s` sorts, `i j k l` and the arrows move, Esc unwinds a step at a time. The focus starts on the apps, and both
   searches are open: the column that has the focus is typed into. Shift + `j` / `l` moves it (also while typing), and so
   does a click, or the pointer while nothing is typed. `?` shows the keys in the machine's place.
-- Apps: sorted by use (the default), name or newest (`s` then `u`: the most launched from the hub first, counted in
+- A search whose first word is a program (in `PATH`, or a path) also lists it as a command, run with `sh -c` when
+  picked: first unless some application's name starts with what is typed, else last. Its output is not shown; a
+  terminal program needs its terminal typed too. Commands are not counted or remembered.
+- The wallpaper is looked at every 2 s while the hub is visible, so a change in `hub.toml` shows without a restart.
+  After a monitor is added or changes size, run `hub wallpaper`; until then the largest picture is scaled over it.
+- Apps: sorted by use (the default), name or newest (`s` then `o`, "Often": the most launched from the hub first, counted in
   `$XDG_STATE_HOME/hub/launches`), `i` inverts. Enter or a click launches and closes the search. "New" is by the
   desktop file's status change time (when it was installed). Tab does nothing. The compositor brings the windows back when
   the new window appears. `Exec` runs through `sh -c '{ ... ; } &'` so the hub never collects zombies. `Terminal=true`

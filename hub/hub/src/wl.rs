@@ -170,7 +170,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     ctx.set_zoom_factor(zoom);
 
     let now = Instant::now();
-    let hub = Hub::new(&ctx);
+    let mut hub = Hub::new(&ctx);
+    hub.watch_wallpaper(&ctx);
+    hub.go_live(&ctx);
     let mut app = App {
         conn,
         loop_handle,
@@ -241,8 +243,8 @@ impl App {
                 self.draw(index);
             }
         }
-        if let Some(app) = self.hub.take_launch() {
-            app.launch();
+        if let Some(start) = self.hub.take_launch() {
+            start.launch();
             self.dirty_all();
         }
     }
@@ -291,6 +293,8 @@ impl App {
             time: Some(self.started.elapsed().as_secs_f64()),
             focused: self.keyboard_focus,
             events,
+            // egui takes textures to be 2048 wide at most unless told; a wallpaper can be wider.
+            max_texture_side: Some(gl.painter.max_texture_side()),
             ..Default::default()
         };
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale as f32);

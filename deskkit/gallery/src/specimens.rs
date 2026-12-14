@@ -5,9 +5,13 @@
 use crate::fake::{self, Album, Song};
 use deskkit::text::fmt_time;
 use deskkit::{
+    actions::Menu,
     capture, grant, grid, hub,
     image::{self, Picture},
-    items, layout, lock, monitor, page, password,
+    items, layout, lock, monitor,
+    networks::{Event as NetworkEvent, Network, Networks, Verb},
+    outputs::{Event as OutputEvent, Output, Outputs},
+    page, password,
     playbar::{self, Data},
     prompt::{INVERT, Mode, Prompt},
     system::{
@@ -78,6 +82,8 @@ pub struct State {
     pub bar: playbar::State,
     pub elapsed: f32,
     pub paused: bool,
+    /// The stand-in for a wallpaper.
+    pub wallpaper: Option<egui::TextureHandle>,
     covers: HashMap<u64, TextureHandle>,
 }
 
@@ -109,6 +115,7 @@ impl Default for State {
             bar: Default::default(),
             elapsed: 74.0,
             paused: true,
+            wallpaper: None,
             covers: HashMap::new(),
         }
     }
@@ -204,6 +211,22 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "system stats bare", show: system_stats_bare, keys: None },
     Specimen { name: "system stats idle", show: system_stats_idle, keys: None },
     Specimen { name: "hub", show: hub_page, keys: Some(APPS_KEYS) },
+    Specimen { name: "hub command", show: hub_command, keys: None },
+    Specimen { name: "hub processes", show: hub_with_processes, keys: None },
+    Specimen { name: "hub actions", show: hub_actions, keys: None },
+    Specimen { name: "hub actions nothing", show: hub_actions_nothing, keys: None },
+    Specimen { name: "hub networks", show: hub_networks, keys: None },
+    Specimen { name: "hub networks listing", show: hub_networks_listing, keys: None },
+    Specimen { name: "hub networks password", show: hub_networks_password, keys: None },
+    Specimen { name: "hub networks rejected", show: hub_networks_rejected, keys: None },
+    Specimen { name: "hub networks actions", show: hub_networks_actions, keys: None },
+    Specimen { name: "hub networks busy", show: hub_networks_busy, keys: None },
+    Specimen { name: "hub networks failed", show: hub_networks_failed, keys: None },
+    Specimen { name: "hub networks empty", show: hub_networks_empty, keys: None },
+    Specimen { name: "hub outputs", show: hub_outputs, keys: None },
+    Specimen { name: "hub outputs failed", show: hub_outputs_failed, keys: None },
+    Specimen { name: "hub outputs empty", show: hub_outputs_empty, keys: None },
+    Specimen { name: "hub wallpaper", show: hub_wallpaper, keys: None },
     Specimen { name: "hub keys", show: hub_keys, keys: None },
     Specimen { name: "hub tasks", show: hub_tasks, keys: None },
     Specimen { name: "hub tasks search", show: hub_tasks_search, keys: None },
@@ -594,7 +617,8 @@ fn notes(ui: &mut Ui, _: &mut State, _: &Ctx) {
 /// The hub with `?`: the keybinds in the machine's place.
 fn hub_keys(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     hub_of(ui, st, cx, |ui, rect, scale| {
-        hub::keys(ui, rect, scale, &Default::default(), &[('a', "name"), ('n', "new"), ('u', "used")]);
+        let sorts = [('a', "name"), ('n', "new"), ('o', "often")];
+        hub::keys(ui, rect, scale, &Default::default(), &sorts, true);
     });
 }
 
@@ -713,7 +737,7 @@ fn fake_panel(ui: &mut Ui, reading: &Reading, history: &History, status: &Status
 
 /// One column of the hub, alone at the left of the specimen, and the draft's unit in it.
 fn lone_column(ui: &mut Ui) -> (egui::Rect, f32) {
-    hub::look(ui);
+    hub::look(ui, None);
     let room = ui.available_rect_before_wrap();
     let scale = (room.height() / 1032.0).min((room.width() - 48.0) / 556.0);
     let size = egui::vec2(556.0, 1032.0) * scale;
@@ -795,9 +819,133 @@ fn hub_tasks_failed(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     lone_tasks(ui, st, cx, 4);
 }
 
-/// The whole hub: the machine, the apps and the processes. The apps repeat, to fill a large screen and to scroll in a
-/// small one.
+/// The hub's menu (Space), with `query` searched for, built anew each frame.
+fn lone_actions(ui: &mut Ui, cx: &Ctx, query: &str) {
+    let (rect, scale) = lone_column(ui);
+    let mut menu = Menu::default();
+    menu.prompt.query = query.into();
+    menu.show(ui, rect, scale, scale, &Default::default(), true, cx.pointed, false);
+}
+
+fn hub_actions(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_actions(ui, cx, "");
+}
+
+fn hub_actions_nothing(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_actions(ui, cx, "zzz");
+}
+
+fn fake_networks() -> Vec<Network> {
+    let network =
+        |ssid: &str, signal, secured, saved, active| Network { ssid: ssid.into(), signal, secured, saved, active };
+    vec![
+        network("Homelab 5G", 92, true, true, true),
+        network("Homelab", 81, true, true, false),
+        network("Cafe on the corner, with a name far too long to fit on one line of the list", 64, false, false, false),
+        network("eduroam", 55, true, false, false),
+        network("DIRECT-printer", 23, true, false, false),
+    ]
+}
+
+/// The networks' list, brought into a state by what the machine reports and by `then`, built anew each frame.
+fn lone_networks(ui: &mut Ui, cx: &Ctx, events: Vec<NetworkEvent>, then: impl FnOnce(&mut Networks)) {
+    let (rect, scale) = lone_column(ui);
+    let mut networks = Networks::default();
+    for event in events {
+        networks.got(event);
+    }
+    then(&mut networks);
+    networks.show(ui, rect, scale, scale, &Default::default(), true, cx.pointed, false);
+}
+
+fn networks_listed() -> NetworkEvent {
+    NetworkEvent::Listed { networks: fake_networks(), scanning: false }
+}
+
+fn hub_networks(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    // The search left, so the keys show.
+    lone_networks(ui, cx, vec![networks_listed()], |n| n.prompt.leave_field());
+}
+
+fn hub_networks_listing(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_networks(ui, cx, Vec::new(), |_| {});
+}
+
+fn hub_networks_password(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let asked = NetworkEvent::Password { ssid: "eduroam".into(), rejected: false };
+    lone_networks(ui, cx, vec![networks_listed(), asked], |_| {});
+}
+
+fn hub_networks_rejected(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let asked = NetworkEvent::Password { ssid: "eduroam".into(), rejected: true };
+    lone_networks(ui, cx, vec![networks_listed(), asked], |_| {});
+}
+
+fn hub_networks_actions(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    // As Enter on the one in use.
+    lone_networks(ui, cx, vec![networks_listed()], |n| n.ask("Homelab 5G"));
+}
+
+fn hub_networks_busy(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    // Nothing is carried out: only what the list shows of it.
+    lone_networks(ui, cx, vec![networks_listed()], |n| {
+        let _ = n.carry(Verb::Disconnect, "Homelab 5G".into());
+    });
+}
+
+fn hub_networks_failed(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let failed = NetworkEvent::Failed("nmcli: NetworkManager is not running".into());
+    lone_networks(ui, cx, vec![failed], |_| {});
+}
+
+fn hub_networks_empty(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_networks(ui, cx, vec![NetworkEvent::Listed { networks: Vec::new(), scanning: false }], |_| {});
+}
+
+fn lone_outputs(ui: &mut Ui, cx: &Ctx, event: OutputEvent) {
+    let (rect, scale) = lone_column(ui);
+    let mut outputs = Outputs::default();
+    outputs.got(event);
+    outputs.show(ui, rect, scale, scale, &Default::default(), true, cx.pointed, false);
+}
+
+fn hub_outputs(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let output =
+        |description: &str, default| Output { name: description.into(), description: description.into(), default };
+    let outputs = vec![
+        output("Built-in Audio Analog Stereo", true),
+        output("WH-1000XM4", false),
+        output("HDMI / DisplayPort 3 of a graphics card with a very long name of its own, Digital Stereo", false),
+    ];
+    lone_outputs(ui, cx, OutputEvent::Listed(outputs));
+}
+
+fn hub_outputs_failed(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_outputs(ui, cx, OutputEvent::Failed("pactl is not installed".into()));
+}
+
+fn hub_outputs_empty(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_outputs(ui, cx, OutputEvent::Listed(Vec::new()));
+}
+
+/// The hub as it is by default: the machine and the apps, which stay in the middle. The apps repeat, to fill a large
+/// screen and to scroll in a small one.
 fn hub_page(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    let (reading, history) = fake_machine();
+    let status = fake_status();
+    hub::look(ui, None);
+    let columns = hub::columns(ui.available_rect_before_wrap(), false);
+    hub::separators(ui, &columns);
+    let unit = columns.scale * ui.ctx().zoom_factor();
+    if let Some(rect) = columns.machine {
+        let shown = monitor::Shown { reading: &reading, history: &history, status: &status };
+        monitor::show(ui, rect, columns.scale, FAKE_TIME, shown);
+    }
+    hub_apps(ui, st, cx, columns.apps, columns.scale, unit);
+}
+
+/// The hub with its config's `processes = true`: the processes beside the apps.
+fn hub_with_processes(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     let (reading, history) = fake_machine();
     let status = fake_status();
     hub_of(ui, st, cx, |ui, rect, scale| {
@@ -806,10 +954,67 @@ fn hub_page(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     });
 }
 
+/// The apps' column with a typed command: its row, lit, over an application found with it.
+fn hub_command(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    hub::look(ui, None);
+    let columns = hub::columns(ui.available_rect_before_wrap(), true);
+    let unit = columns.scale * ui.ctx().zoom_factor();
+    let keys = Default::default();
+    let chips = [('a', "A–Z", false), ('n', "New", false), ('o', "Often", true)];
+    let doing = hub::Doing::of(&st.apps, true, false);
+    let mut typed: Prompt = Prompt::lit();
+    typed.open_search();
+    typed.query = "foot -e htop".into();
+    let search = |ui: &mut Ui, room, font| {
+        typed.search_box(ui, "command", room, font, "Search applications…", false);
+    };
+    let (room, _) = hub::apps_card(ui, columns.apps, columns.scale, doing, true, 42, &chips, &keys, search);
+    let _ = cx;
+    let mut list = hub::list_ui(ui, room, "apps");
+    hub::command_row(&mut list, unit, true, "foot -e htop --sort-key PERCENT_MEM --tree --user someone-with-a-name");
+    let (name, about) = APPS[0];
+    hub::app_row(&mut list, unit, false, name, about, None);
+}
+
+/// The hub over a wallpaper: stand-in shapes, dimmed as `hub wallpaper` dims a picture by default.
+fn hub_wallpaper(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    let picture = st.wallpaper.get_or_insert_with(|| {
+        let (w, h) = (320, 180);
+        let shade = |x: i32, y: i32| {
+            let inside = |cx: i32, cy: i32, r: i32| (x - cx).pow(2) + (y - cy).pow(2) < r * r;
+            if inside(240, 144, 80) {
+                egui::Color32::from_rgb(0x1e, 0x2a, 0x20)
+            } else if inside(96, 63, 72) {
+                egui::Color32::from_rgb(0x38, 0x30, 0x26)
+            } else {
+                egui::Color32::from_rgb(0x28, 0x31, 0x3c)
+            }
+        };
+        let pixels = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| shade(x, y)).collect();
+        let image = egui::ColorImage::new([w as usize, h as usize], pixels);
+        ui.ctx().load_texture("wallpaper", image, egui::TextureOptions::LINEAR)
+    });
+    let picture = picture.clone();
+    hub::look(ui, Some(&picture));
+    let (reading, history) = fake_machine();
+    let status = fake_status();
+    let columns = hub::columns(ui.available_rect_before_wrap(), true);
+    hub::separators(ui, &columns);
+    let unit = columns.scale * ui.ctx().zoom_factor();
+    if let Some(rect) = columns.machine {
+        let shown = monitor::Shown { reading: &reading, history: &history, status: &status };
+        monitor::show(ui, rect, columns.scale, FAKE_TIME, shown);
+    }
+    hub_apps(ui, st, cx, columns.apps, columns.scale, unit);
+    if let Some(rect) = columns.tasks {
+        st.tasks[0].show(ui, rect, columns.scale, unit, &Default::default(), &reading, false, cx.pointed, false);
+    }
+}
+
 /// The hub's columns with `machine` in the first. The window's keys go to the apps; the processes take the pointer.
 fn hub_of(ui: &mut Ui, st: &mut State, cx: &Ctx, machine: impl FnOnce(&mut Ui, egui::Rect, f32)) {
-    hub::look(ui);
-    let columns = hub::columns(ui.available_rect_before_wrap());
+    hub::look(ui, None);
+    let columns = hub::columns(ui.available_rect_before_wrap(), true);
     hub::separators(ui, &columns);
     let unit = columns.scale * ui.ctx().zoom_factor();
     if let Some(rect) = columns.machine {
@@ -824,7 +1029,7 @@ fn hub_of(ui: &mut Ui, st: &mut State, cx: &Ctx, machine: impl FnOnce(&mut Ui, e
 
 fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx, rect: egui::Rect, scale: f32, unit: f32) {
     let choosing = st.apps.mode == Mode::Sort;
-    let mut chips = vec![('a', "A–Z", false), ('n', "New", false), ('u', "Used", true)];
+    let mut chips = vec![('a', "A–Z", false), ('n', "New", false), ('o', "Often", true)];
     if choosing || st.apps_reverse {
         chips.push((INVERT, "Inverted", st.apps_reverse));
     }
@@ -837,7 +1042,7 @@ fn hub_apps(ui: &mut Ui, st: &mut State, cx: &Ctx, rect: egui::Rect, scale: f32,
     };
     let keys = Default::default();
     let count = APPS.len() * 5;
-    let (room, picked) = hub::apps_card(ui, rect, scale, doing, typed, choosing, count, &chips, &keys, search);
+    let (room, picked) = hub::apps_card(ui, rect, scale, doing, typed, count, &chips, &keys, search);
     if let Some(letter) = picked {
         st.sort_apps(letter);
     }
