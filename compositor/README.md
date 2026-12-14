@@ -117,9 +117,10 @@ copy, without drawing it again.
 
 | Key                       | Action                                |
 |---------------------------|---------------------------------------|
-| Super (tap), Super+Space  | toggle the hub (hide the windows of the monitor, focus the hub; again: bring them back; fuzzel if there is no hub) |
+| Super (tap)               | the hub: its mini card over windows, the full hub on an empty workspace; again: put it away                      |
+| Super+Space               | toggle the full hub (hide the windows of the monitor, focus the hub; fuzzel if there is no hub)                  |
 | Super+M                   | the hub's mini card over the windows, shown or put away (`hub mini`)                                             |
-| Super + an unbound key    | show the hub and type the key there (the focused window sees only Super) |
+| Super + an unbound key    | bring up the hub and type the key there (the focused window sees only Super) |
 | Super+Return, Super+R     | terminal                              |
 | Super+Q                   | close window                          |
 | Super+U                   | toggle dwindle/monocle                |

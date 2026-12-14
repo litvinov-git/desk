@@ -216,6 +216,18 @@ impl App {
                 activation.activate(token.clone(), card.layer.wl_surface());
             }
         };
+        // One view at a time: with the full hub in use, what is asked for is shown in it.
+        if !self.mini.shown && self.keyboard_focus {
+            let full = self.surfaces.get(self.active);
+            if let (Some(activation), Some(token), Some(full)) = (&self.activation, &token, full) {
+                activation.activate(token.clone(), full.layer.wl_surface());
+            }
+            if let Some(pane) = ask.pane.filter(|&pane| pane != self.hub.pane()) {
+                self.hub.switch(pane);
+                self.dirty_all();
+            }
+            return;
+        }
         if self.mini.shown {
             // The compositor holds what is typed until the token is shown.
             activate(self);

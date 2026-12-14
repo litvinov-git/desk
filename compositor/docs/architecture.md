@@ -91,13 +91,19 @@ knows its namespace (`Config::hub`, in `config.rs`). `wm/hub.rs` holds the behav
   drawing and reading the machine.
 - `State::hub_monitor` is the monitor whose windows are hidden. `State::visible(monitor)` returns nothing for it, which
   is all that drawing, hit testing and directional focus need: the windows are neither drawn nor hit, only the layers.
-- `Action::ToggleHub` (Super tapped alone, `Config::super_tap`; also Super+Space) shows the hub on the focused monitor
-  and focuses its surface, or restores the windows. Without a hub surface there it runs `Hub::fallback` (the old
-  fuzzel menu) instead.
+- `Action::ToggleHub` (Super tapped alone, `Config::super_tap`) brings up one of the hub's two views, or puts away
+  the one that is up. Over windows that is `Hub::view`, on an empty workspace `Hub::empty_view`; by default the card
+  (`Hub::mini`: its command is run, as `Action::Open`) and the full hub. The card is up while a `Layer::Top` surface of
+  its namespace takes the keyboard. `Action::ToggleFullHub` (Super+Space) is always the full hub: it shows it on the
+  focused monitor and focuses its surface, or restores the windows. Without a hub surface there `Hub::fallback` (the
+  old fuzzel menu) is run instead.
+- With `empty_view` set to `Mini`, the full hub is not drawn on an empty workspace either, nor given its keyboard,
+  until it is asked for.
 - A character key with only Super held and no bind of its own is a tap and then the key (`State::type_in_hub` in
   `input/keyboard.rs`): Super is released through the ordinary key path, which keeps the xkb layout (Smithay's
   `set_modifier_state` would reset it), the hub is shown, and the key is forwarded to it. Only for the first key after
-  Super, and not while shortcuts are inhibited, locked, prompting or an exclusive layer is up.
+  Super, and not while shortcuts are inhibited, locked, prompting or an exclusive layer is up. Where the view is the
+  card, its command is run and the key is held for it (`input/typeahead.rs`).
 - The windows come back when a window maps on that monitor (an app launched from the hub), when a window is focused,
   or when a workspace is shown (Super+letter). Unplugging the monitor forgets the state.
 - `focus_target` gives the keyboard to the hub's surface while it is shown, and also on a workspace with no windows,

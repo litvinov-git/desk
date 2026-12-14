@@ -42,3 +42,9 @@ do a click outside it, launching something, a tool that is done with the visit (
 
 In a headless sway or a nested compositor (`compositor/docs/testing.md`, "The hub"), with a private `XDG_RUNTIME_DIR`:
 `hub mini` there finds that display's hub.
+
+## One view at a time
+
+The compositor decides what Super brings up (`Hub::view` over windows, `Hub::empty_view` on an empty workspace, in its
+`config.rs`; by default the card and the full hub). `hub mini [pane]` while the full hub has the keyboard opens no card:
+the pane is shown in the full hub, with the activation token shown by its surface.

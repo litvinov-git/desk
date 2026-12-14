@@ -115,8 +115,10 @@ pub enum Action {
     ToggleMonocle,
     /// Locks the screen.
     Lock,
-    /// Hides the windows of the focused monitor and focuses the hub, or brings them back.
+    /// Brings the hub up in the view `Hub` asks for, or puts it away.
     ToggleHub,
+    /// Like `ToggleHub`, but always the full hub.
+    ToggleFullHub,
     /// Turns the focused window's dwindle split.
     ToggleSplit,
     Focus(Direction),
@@ -148,6 +150,28 @@ pub struct Hub {
     /// Keep the hub drawn under the windows, so that it shows through gaps and translucent parts. Showing it is then
     /// marginally quicker. Off, it is there only when a monitor shows no window.
     pub under_windows: bool,
+    /// What `ToggleHub` brings up on a workspace with windows.
+    pub view: HubView,
+    /// What it brings up on an empty one. With `Mini`, the full hub does not show through there by itself either.
+    pub empty_view: HubView,
+    pub mini: MiniHub,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HubView {
+    /// The full hub: the windows of the monitor are hidden to show it.
+    Full,
+    /// The hub's card over the windows.
+    Mini,
+}
+
+/// The hub's card over the windows.
+pub struct MiniHub {
+    /// Namespace of its layer surface; it is up while that takes the keyboard.
+    pub namespace: &'static str,
+    /// Shows it, or puts it away when it is up.
+    pub command: &'static str,
 }
 
 pub struct Border {

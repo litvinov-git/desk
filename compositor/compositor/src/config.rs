@@ -94,7 +94,7 @@ pub const CONFIG: Config = Config {
         bind(SUPER, key::KEY_Up, Resize(Up)),
         bind(SUPER, key::KEY_Down, Resize(Down)),
         bind(CTRL_ALT, key::KEY_BackSpace, Quit),
-        bind(SUPER, key::KEY_space, ToggleHub),
+        bind(SUPER, key::KEY_space, ToggleFullHub),
         // The hub's mini card over the windows, shown and put away.
         bind(SUPER, key::KEY_m, Open("hub mini")),
         bind(SUPER, key::KEY_g, Spawn(CONFIG_MENU)),
@@ -174,6 +174,13 @@ pub const CONFIG: Config = Config {
         namespace: "hub",
         fallback: Some(MENU),
         under_windows: false,
+        // Super brings up the card over the windows; an empty workspace has the full hub.
+        view: HubView::Mini,
+        empty_view: HubView::Full,
+        mini: MiniHub {
+            namespace: "hub-mini",
+            command: "hub mini",
+        },
     },
     internal_output_prefix: "eDP",
 };

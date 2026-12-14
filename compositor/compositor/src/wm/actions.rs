@@ -25,6 +25,7 @@ impl State {
             }
             Action::Lock => self.lock_screen(),
             Action::ToggleHub => self.toggle_hub(),
+            Action::ToggleFullHub => self.toggle_full_hub(),
             Action::ToggleSplit => self.toggle_split(),
             Action::Focus(direction) => self.focus_direction(direction),
             Action::Swap(direction) => self.swap(direction),

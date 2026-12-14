@@ -151,7 +151,7 @@ impl State {
         let map = layer_map_for_output(output);
         let layers = |renderer: &mut GlesRenderer, layer: Layer, elements: &mut Vec<Element>| {
             for surface in map.layers_on(layer).rev() {
-                if self.leaves_out(surface, has_windows) {
+                if self.leaves_out(surface, monitor, has_windows) {
                     continue;
                 }
                 if let Some(geometry) = map.layer_geometry(surface) {

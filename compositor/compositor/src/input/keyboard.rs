@@ -13,7 +13,7 @@ use smithay::{
 
 use crate::{
     backend::Backend,
-    settings::{Action, Bind},
+    settings::{Action, Bind, HubView},
     state::State,
 };
 
@@ -155,7 +155,8 @@ impl State {
     }
 
     /// Turns Super + an unbound key into a Super tap and then the key: Super is released (the client that had the
-    /// keyboard sees it go up), the hub is shown, and the key reaches it without Super. The real release of Super, later,
+    /// keyboard sees it go up), the hub is brought up, and the key reaches it without Super (held for the card, which
+    /// takes a moment to have the keyboard). The real release of Super, later,
     /// is then of a key that is not down, which the keyboard ignores.
     fn type_in_hub(&mut self, logo: Keycode, code: Keycode, time: InputTime) {
         let keyboard = self.keyboard.clone();
@@ -167,6 +168,20 @@ impl State {
             time,
             |_, _, _| FilterResult::Forward,
         );
+        if self.hub_view() == HubView::Mini {
+            // The press is on record already: it is taken back, to no one, or the held one would count as a repeat.
+            keyboard.input::<(), _>(
+                self,
+                code,
+                KeyState::Released,
+                SERIAL_COUNTER.next_serial(),
+                time,
+                |_, _, _| FilterResult::Intercept(()),
+            );
+            self.open(self.config.hub.mini.command);
+            self.hold_key(code, KeyState::Pressed, time);
+            return;
+        }
         self.show_hub();
         keyboard.input_forward(
             self,

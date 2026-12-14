@@ -51,7 +51,7 @@ impl State {
             layers.into_iter().find_map(|layer| {
                 let mut surfaces = map.layers_on(layer).rev();
                 surfaces.find_map(|surface| {
-                    if self.leaves_out(surface, !windows.is_empty()) {
+                    if self.leaves_out(surface, monitor, !windows.is_empty()) {
                         return None;
                     }
                     let at = screen + map.layer_geometry(surface)?.loc.to_f64();

@@ -4,11 +4,11 @@
 use smithay::{
     desktop::{LayerSurface, layer_map_for_output},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    wayland::shell::wlr_layer::Layer,
+    wayland::shell::wlr_layer::{KeyboardInteractivity, Layer},
 };
 
 use super::is_mapped;
-use crate::state::State;
+use crate::{settings::HubView, state::State};
 
 impl State {
     /// The hub's surface on a monitor, if it is there and takes the keyboard.
@@ -26,16 +26,71 @@ impl State {
     }
 
     /// Whether a layer surface is neither drawn nor hit on a monitor: the hub, while there are windows over it
-    /// (unless `Hub::under_windows`).
-    pub fn leaves_out(&self, layer: &LayerSurface, has_windows: bool) -> bool {
+    /// (unless `Hub::under_windows`), or on an empty workspace that has the card instead of it.
+    pub fn leaves_out(&self, layer: &LayerSurface, monitor: usize, has_windows: bool) -> bool {
         let hub = &self.config.hub;
-        has_windows && !hub.under_windows && layer.namespace() == hub.namespace
+        layer.namespace() == hub.namespace
+            && (has_windows && !hub.under_windows
+                || !has_windows && !self.full_hub_on(monitor) && hub.empty_view == HubView::Mini)
     }
 
-    /// Hides the focused monitor's windows and gives the hub the keyboard; or brings the windows back.
-    pub fn toggle_hub(&mut self) {
+    /// The full hub was asked for on this monitor.
+    fn full_hub_on(&self, monitor: usize) -> bool {
+        self.hub_monitor == Some(monitor)
+    }
+
+    /// Whether the full hub may have the keyboard on a monitor that shows no window.
+    pub fn hub_takes_empty(&self, monitor: usize) -> bool {
+        self.full_hub_on(monitor) || self.config.hub.empty_view == HubView::Full
+    }
+
+    /// Which view what is asked of the hub goes to on the focused monitor.
+    pub fn hub_view(&self) -> HubView {
         let monitor = self.workspaces.active;
-        if self.hub_monitor == Some(monitor) {
+        if self.full_hub_on(monitor) {
+            HubView::Full
+        } else if self.visible(monitor).is_empty() {
+            self.config.hub.empty_view
+        } else {
+            self.config.hub.view
+        }
+    }
+
+    /// Whether the hub's card is up, on any monitor.
+    fn mini_hub_up(&self) -> bool {
+        let namespace = self.config.hub.mini.namespace;
+        self.outputs.iter().any(|output| {
+            layer_map_for_output(output).layers_on(Layer::Top).any(|l| {
+                l.namespace() == namespace
+                    && l.cached_state().keyboard_interactivity == KeyboardInteractivity::Exclusive
+                    && is_mapped(l.wl_surface())
+            })
+        })
+    }
+
+    /// Puts the card away if it is up; else brings the full hub's windows back; else brings up the view there is for
+    /// this workspace.
+    pub fn toggle_hub(&mut self) {
+        if self.mini_hub_up() {
+            return self.spawn(self.config.hub.mini.command);
+        }
+        match self.hub_view() {
+            HubView::Mini if self.hub_surface(self.workspaces.active).is_some() => {
+                self.open(self.config.hub.mini.command);
+            }
+            _ => self.toggle_full_hub(),
+        }
+    }
+
+    /// Hides the focused monitor's windows and gives the hub the keyboard; or brings the windows back. The card, if it
+    /// is up, gives way to it.
+    pub fn toggle_full_hub(&mut self) {
+        let monitor = self.workspaces.active;
+        let card = self.mini_hub_up();
+        if card {
+            self.spawn(self.config.hub.mini.command);
+        }
+        if self.full_hub_on(monitor) && !card {
             self.restore_from_hub(monitor);
             return;
         }

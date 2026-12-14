@@ -103,7 +103,10 @@ impl State {
         let window = self.focused_window();
         // The hub takes the keyboard while it is shown, and on a workspace without windows.
         if self.hub_monitor == Some(self.workspaces.active) || window.is_none() {
-            let hub = self.hub_surface(self.workspaces.active);
+            let monitor = self.workspaces.active;
+            let hub = self
+                .hub_surface(monitor)
+                .filter(|_| self.hub_takes_empty(monitor));
             if hub.is_some() || window.is_none() {
                 return hub;
             }
