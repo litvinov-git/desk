@@ -9,6 +9,7 @@ mod clips;
 mod clock;
 mod icons;
 mod input;
+mod memory;
 mod menu;
 mod mini;
 mod net;

@@ -31,6 +31,7 @@ use crate::{
     apps::{self, App},
     clock::Local,
     icons::{self, Lookup},
+    memory::Shares,
     menu::{self, Pane, Panes},
     paper::{self, Paper},
     status::Watch,
@@ -109,6 +110,8 @@ pub struct Hub {
     reverse: bool,
     /// The processes' column, or in the apps' place (`top`).
     tasks: Tasks,
+    /// Reads the processes' shares of the memory for their list, while it is shown.
+    shares: Shares,
     /// What has the apps' place.
     panes: Panes,
     /// The config asks for that column.
@@ -164,6 +167,7 @@ impl Hub {
             sort: Sort::Often,
             reverse: false,
             tasks: Tasks::default(),
+            shares: Shares::default(),
             panes: Panes::default(),
             processes: false,
             focus: Region::Apps,
@@ -252,6 +256,7 @@ impl Hub {
     pub fn go_live(&mut self, ctx: &Context) {
         // The mini hub borrows the hub's watcher of the clipboard when it shows it.
         self.panes.go_live(ctx, self.has_clipboard);
+        self.shares.go_live(ctx);
     }
 
     /// The clipboard's tool watches the clipboard all the time, so there is one in the process: a hub showing it takes
@@ -359,6 +364,9 @@ impl Hub {
         if self.panes.shown == Pane::Top {
             columns.tasks = None;
         }
+        if columns.tasks.is_some() || self.panes.shown == Pane::Top {
+            self.shares.follow(&mut self.tasks, &self.reading.processes);
+        }
         hub::separators(ui, &columns);
         // The list follows the UI zoom, the cards do not.
         let unit = columns.scale * ui.ctx().zoom_factor();
@@ -422,6 +430,9 @@ impl Hub {
         self.panes.update();
         self.leave_when_quiet(ui);
         self.focus = Region::Apps;
+        if self.panes.shown == Pane::Top {
+            self.shares.follow(&mut self.tasks, &self.reading.processes);
+        }
         let areas = mini::areas(ui.max_rect());
         mini::frame(ui, &areas);
         if self.panes.shown_tool().is_some_and(|tool| tool.fills()) {

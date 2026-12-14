@@ -139,15 +139,104 @@ pub enum ProcessOrder {
 }
 
 impl ProcessOrder {
-    /// The other of the two decides between equals.
-    pub fn compare(self, a: &Process, b: &Process) -> std::cmp::Ordering {
-        let cpu = b.cpu.total_cmp(&a.cpu);
-        let memory = b.memory.cmp(&a.memory);
+    /// Compares two rows' (processor share, memory). The other of the two decides between equals.
+    pub fn compare(self, a: (f32, u64), b: (f32, u64)) -> std::cmp::Ordering {
+        let cpu = b.0.total_cmp(&a.0);
+        let memory = b.1.cmp(&a.1);
         match self {
             Self::Cpu => cpu.then(memory),
             Self::Memory => memory.then(cpu),
         }
     }
+}
+
+/// A shared library's memory, all the processes that have it together. In kibibytes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Library {
+    pub name: String,
+    pub memory: u64,
+    /// How many processes have it; 0 for the row of the small ones together.
+    pub users: usize,
+}
+
+/// The processes' memory with every page that several have divided among them (the kernel's PSS), so that the figures add
+/// up without counting anything twice; and, if asked for `apart`, with the shared libraries taken out of it and counted
+/// on their own.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Split {
+    /// The libraries are apart: `own` is without them.
+    pub apart: bool,
+    pub libraries: Vec<Library>,
+    /// What each process holds (besides libraries, if they are apart), by (pid, start). Those that may not be looked
+    /// into (another user's) are missing.
+    pub own: HashMap<(u32, u64), u64>,
+}
+
+/// Libraries under this are listed together.
+const SMALL: u64 = 1024;
+
+/// Reads the memory of these processes, as (pid, start). It walks every page of each, for a desktop's worth some tens of
+/// milliseconds, and well over a hundred with the libraries `apart`: call it on a thread of its own, and seldom.
+pub fn split(processes: &[(u32, u64)], apart: bool) -> Split {
+    // The rollup is the same figures, already added up: enough where no mapping has to be told from another.
+    let file = if apart { "smaps" } else { "smaps_rollup" };
+    let read = |&(pid, started): &(u32, u64)| {
+        fs::read_to_string(format!("/proc/{pid}/{file}")).ok().map(|maps| ((pid, started), maps))
+    };
+    Split { apart, ..split_maps(processes.iter().filter_map(read)) }
+}
+
+fn split_maps(maps: impl Iterator<Item = ((u32, u64), String)>) -> Split {
+    let mut own = HashMap::new();
+    let mut libraries: HashMap<String, (u64, usize)> = HashMap::new();
+    for (process, text) in maps {
+        let mut mine = 0;
+        // What this process has of each library: several mappings are one of each.
+        let mut theirs: HashMap<&str, u64> = HashMap::new();
+        let mut library = None;
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("Pss:") {
+                let kib: u64 = rest.split_whitespace().next().and_then(|v| v.parse().ok()).unwrap_or(0);
+                match library {
+                    Some(path) => *theirs.entry(path).or_default() += kib,
+                    None => mine += kib,
+                }
+            } else if line.split_whitespace().next().is_some_and(|first| !first.ends_with(':')) {
+                library = library_of(line);
+            }
+        }
+        // An empty file is a process that ended or holds nothing: it is left as it was read elsewhere.
+        if text.is_empty() {
+            continue;
+        }
+        own.insert(process, mine);
+        for (path, kib) in theirs {
+            let all = libraries.entry(path.to_string()).or_default();
+            (all.0, all.1) = (all.0 + kib, all.1 + 1);
+        }
+    }
+    let (mut small, mut rest) = (0, 0);
+    let mut listed = Vec::new();
+    for (path, (memory, users)) in libraries {
+        if memory < SMALL {
+            (small, rest) = (small + 1, rest + memory);
+            continue;
+        }
+        let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+        listed.push(Library { name, memory, users });
+    }
+    listed.sort_by(|a, b| b.memory.cmp(&a.memory).then_with(|| a.name.cmp(&b.name)));
+    if small > 0 {
+        listed.push(Library { name: format!("small libraries ({small})"), memory: rest, users: 0 });
+    }
+    Split { apart: true, libraries: listed, own }
+}
+
+/// The path of the shared library a mapping's line (`address perms offset device inode path`) is of, if it is of one.
+fn library_of(line: &str) -> Option<&str> {
+    let path = line[line.find('/')?..].trim_end_matches(" (deleted)");
+    let name = path.rsplit('/').next()?;
+    (name.ends_with(".so") || name.contains(".so.")).then_some(path)
 }
 
 /// What the machine reads now. Sizes are in kibibytes, rates in bytes a second.
@@ -485,6 +574,29 @@ pub fn human(kib: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn libraries_are_taken_out_of_their_processes() {
+        let maps = |heap: u64, llvm: u64| {
+            format!(
+                "5000-6000 r-xp 00000000 103:02 11 /usr/bin/app\nPss: 100 kB\n\
+                 6000-7000 rw-p 00000000 00:00 0 [heap]\nSize: 9999 kB\nPss: {heap} kB\nVmFlags: rd wr\n\
+                 7000-8000 r--p 00000000 103:02 12 /usr/lib/libLLVM.so.23.1\nPss: {llvm} kB\n\
+                 8000-9000 r-xp 00001000 103:02 12 /usr/lib/libLLVM.so.23.1\nPss: {llvm} kB\n\
+                 9000-a000 r-xp 00000000 103:02 13 /opt/a b/tiny.so (deleted)\nPss: 8 kB\n\
+                 a000-b000 r--s 00000000 103:02 14 /usr/share/sounds.sofa\nPss: 4 kB\n"
+            )
+        };
+        let split =
+            split_maps([((1, 5), maps(50, 1000)), ((2, 6), maps(70, 3000)), ((3, 7), String::new())].into_iter());
+        assert_eq!(split.own, HashMap::from([((1, 5), 154), ((2, 6), 174)]));
+        let library = |name: &str, memory, users| Library { name: name.into(), memory, users };
+        assert_eq!(split.libraries, [library("libLLVM.so.23.1", 8000, 2), library("small libraries (1)", 16, 0)]);
+        // A rollup is one mapping of no file, so all of it is the process's.
+        let rollup = "400000-7ffd ---p 00000000 00:00 0 [rollup]\nRss: 900 kB\nPss: 321 kB\nPss_Dirty: 9 kB\n";
+        let whole = split_maps([((4, 8), rollup.to_string())].into_iter());
+        assert_eq!((whole.own, whole.libraries.len()), (HashMap::from([((4, 8), 321)]), 0));
+    }
 
     #[test]
     fn cpu_line_gives_idle_and_total() {

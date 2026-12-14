@@ -354,7 +354,8 @@ pub fn keys(ui: &mut Ui, rect: Rect, scale: f32, keys: &Keymap, sorts: &[(char, 
 /// What the keybinds list says, as (key, what it does).
 pub(crate) fn key_list(keys: &Keymap, sorts: &[(char, &str)], processes: bool) -> Vec<(String, String)> {
     let orders = tasks::SORTS.map(|(_, letter, name)| (letter, name));
-    let orders = orders.into_iter().filter(|_| processes);
+    // Listed with the orders, as it is picked.
+    let orders = orders.into_iter().chain([(tasks::LIBRARIES, "libs")]).filter(|_| processes);
     let sorts: Vec<_> = sorts.iter().copied().chain(orders).collect();
     let mut pairs = routing::single_list_help(keys, &sorts);
     pairs.insert(1, ("Space".into(), "Actions".into()));

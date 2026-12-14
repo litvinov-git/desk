@@ -22,7 +22,8 @@ use deskkit::{
     playbar::{self, Data},
     prompt::{INVERT, Mode, Prompt},
     system::{
-        Battery, Bluetooth, Device, DeviceKind, Disk, History, Process, ProcessOrder, Reading, Status, Volume, Wifi,
+        Battery, Bluetooth, Device, DeviceKind, Disk, History, Library, Process, ProcessOrder, Reading, Split, Status,
+        Volume, Wifi,
     },
     tasks::Tasks,
     widgets::{Entry, entry, error, field, guide, list, note, numbered_row},
@@ -73,7 +74,7 @@ pub struct State {
     pub apps: Prompt,
     apps_reverse: bool,
     /// The hub's processes: the one with the keys in the whole hub and on its own, then one for each state.
-    tasks: [Tasks; 5],
+    tasks: [Tasks; 7],
     /// The plain field takes the keyboard on its first frame.
     pub focus: bool,
     pub albums: Vec<Album>,
@@ -311,6 +312,8 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "hub tasks sort", show: hub_tasks_sort, keys: None },
     Specimen { name: "hub tasks actions", show: hub_tasks_actions, keys: None },
     Specimen { name: "hub tasks failed", show: hub_tasks_failed, keys: None },
+    Specimen { name: "hub tasks libraries", show: hub_tasks_libraries, keys: None },
+    Specimen { name: "hub tasks libraries reading", show: hub_tasks_libraries_reading, keys: None },
     Specimen { name: "grant prompt", show: grant_prompt, keys: None },
     Specimen { name: "grant failed", show: grant_failed, keys: None },
     Specimen { name: "lock screen", show: lock_screen, keys: None },
@@ -857,9 +860,22 @@ fn system_stats_idle(ui: &mut Ui, _: &mut State, _: &Ctx) {
 }
 
 /// The processes' column in each of its states: the one that works, a search, the sort guide, the actions of a process
-/// and a signal that was refused.
-fn fake_tasks() -> [Tasks; 5] {
-    let mut all: [Tasks; 5] = Default::default();
+/// a signal that was refused, the libraries apart and, before they are read, waiting for them.
+fn fake_tasks() -> [Tasks; 7] {
+    let mut all: [Tasks; 7] = Default::default();
+    (all[5].split, all[6].split) = (true, true);
+    let library = |name: &str, memory, users| Library { name: name.into(), memory, users };
+    all[5].got(Split {
+        apart: true,
+        libraries: vec![
+            library("libxul.so", 129_000, 13),
+            library("libLLVM.so.23.1", 89_000, 8),
+            library("libgallium-26.3.1-arch1.3.so", 50_000, 1),
+            library("a-library-with-a-very-long-name-of-its-own.so.6.12.1", 30_000, 27),
+            library("small libraries (412)", 61_000, 0),
+        ],
+        own: Default::default(),
+    });
     all[1].prompt.open_search();
     all[1].prompt.query = "mpd".into();
     all[2].prompt.mode = Mode::Sort;
@@ -895,6 +911,14 @@ fn hub_tasks_actions(ui: &mut Ui, st: &mut State, cx: &Ctx) {
 
 fn hub_tasks_failed(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     lone_tasks(ui, st, cx, 4);
+}
+
+fn hub_tasks_libraries(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    lone_tasks(ui, st, cx, 5);
+}
+
+fn hub_tasks_libraries_reading(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    lone_tasks(ui, st, cx, 6);
 }
 
 /// The hub's menu (Space), with `query` searched for, built anew each frame.

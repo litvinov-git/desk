@@ -9,6 +9,13 @@ the focus (Esc leaves it, for `s` and the motion letters).
 - `event(event, keys) -> (Option<Act>, help)`: a key while the column has the focus. It is a list like any other
   (`routing::list_event`): moves, `f` search (name and pid, best match first), `s` sort (`c` cpu, `m` memory, `i` invert),
   Esc. Returns the action asked for, and whether the keybinds list was.
+- **Memory** is each process's share (PSS): a page that several have is divided among them. The app reads it while the
+  list is shown (`system::split`) and hands it over with `got`; until then, and for processes it may not read, the
+  resident memory is shown.
+- **Libraries apart** (off by default): `b` in the sort guide (`LIBRARIES`), or the "Libs" pill there, beside "Invert". Each shared
+  library is a row with how many processes have it, the small ones one row together, and no process's memory has them.
+  While `split` is set the app reads with the libraries apart; until that arrives the head says it is being read. Nothing
+  can be done to a library's row. It stays through `reset`.
 - `show(ui, rect, scale, unit, keys, reading, focused, pointed, help) -> Option<Act>`: the card, its title bright while it has the
   keys: its title with the number of
   tasks and the uptime, the search box, the columns' names (a click on CPU or Memory orders by it; the one in use has an

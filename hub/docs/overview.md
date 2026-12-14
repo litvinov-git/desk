@@ -15,6 +15,7 @@ EGL. Source in `hub/src/`:
 | `ui.rs` | the egui side: the three columns, the focus between them, launching and ending processes, using `deskkit` (`focus`, `hub`, `items`, `monitor`, `prompt`, `routing`, `system`, `tasks`) | no |
 | `menu.rs` | what takes the apps' place (the actions, processes, networks, outputs), and what is done outside: the pickers' threads, the screenshot, the lock, the power | no |
 | `net.rs`, `net/` | the network tool's backend: NetworkManager over D-Bus, a thread that lives while the tool is shown (`network.md`) | no |
+| `memory.rs` | reads the processes' shares of the memory (PSS) on a thread per reading, while their list is shown: every 4 s, or 10 s with the libraries apart | no |
 | `audio.rs` | the output picker's backend (`pactl`), a thread that lives while its list is shown | no |
 | `status.rs`, `status/wifi.rs` | Wi-Fi (nl80211), Bluetooth (sysfs, rfkill, BlueZ over D-Bus), volume (`wpctl`, else `pactl`), screen brightness, read on their own thread | no |
 | `zoom.rs` | the Ctrl +/- zoom: kept in `$XDG_STATE_HOME/hub/zoom`, pointer input divided by it | no |
@@ -53,6 +54,8 @@ EGL. Source in `hub/src/`:
   the new window appears. `Exec` runs through `sh -c '{ ... ; } &'` so the hub never collects zombies. `Terminal=true`
   apps run with `$TERMINAL -e` (xterm if unset).
 - Processes: listed by memory (the default) or CPU (`s` then `c` or `m`, or a click on the column's glyph; kept while the hub runs).
+  Memory is PSS (shared pages divided among those that have them), except for other users' processes, which show their
+  resident memory. `s` then `b` lists the shared libraries apart (`deskkit/ui/docs/tasks.md`).
   Enter or a click, then `t` (SIGTERM) or `x` (SIGKILL). The signal is sent only if the pid still has the start time it
   had when asked, never to pid 1 or a group; a refusal is shown in the column's head.
 - Ctrl `+`, `-` and `0` zoom (egui's zoom factor on top of the output's scale); it is remembered. The zoom changes the

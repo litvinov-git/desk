@@ -15,7 +15,7 @@ use crate::{
     prompt::{INVERT, Mode, Prompt},
     routing::{self, Listed},
     search::fuzzy,
-    system::{self, Process, ProcessOrder, Reading},
+    system::{self, Process, ProcessOrder, Reading, Split},
     theme::{self, oled},
 };
 use egui::{Rect, Sense, Ui, pos2, vec2};
@@ -24,6 +24,8 @@ use fastframe_fonts::Weight;
 /// The sort letters of the processes' orders, and their names.
 pub const SORTS: [(ProcessOrder, char, &str); 2] =
     [(ProcessOrder::Cpu, 'c', "cpu"), (ProcessOrder::Memory, 'm', "memory")];
+/// The sort letter that lists the shared libraries apart from the processes, and back. Not `l`, which moves.
+pub const LIBRARIES: char = 'b';
 /// The letters of what can be done to a process. Neither is a key that moves or searches.
 pub const ACTIONS: [(Signal, char, &str); 2] = [(Signal::Terminate, 't', "terminate"), (Signal::Kill, 'x', "kill")];
 
@@ -56,14 +58,32 @@ pub struct Act {
     pub signal: Signal,
 }
 
+/// A row of the list: a position in the processes, or in the libraries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    Process(usize),
+    Library(usize),
+}
+
+/// What the highlight was put on.
+#[derive(PartialEq)]
+enum Chosen {
+    Process(u32),
+    Library(String),
+}
+
 /// The processes' list and its state.
 pub struct Tasks {
     pub prompt: Prompt,
     pub order: ProcessOrder,
     /// That order is inverted.
     pub reverse: bool,
-    /// The process the highlight was put on; without one it stays on the first row.
-    chosen: Option<u32>,
+    /// The shared libraries are listed apart, and no process's memory has them.
+    pub split: bool,
+    /// The processes' shares of the memory, once the app has read them. Until then their resident memory is shown.
+    shared: Option<Split>,
+    /// What the highlight was put on; without it it stays on the first row.
+    chosen: Option<Chosen>,
     /// The actions of this process are open.
     asking: Option<Target>,
     /// The actions of the highlighted process were asked for.
@@ -81,6 +101,8 @@ impl Default for Tasks {
             prompt,
             order: ProcessOrder::default(),
             reverse: false,
+            split: false,
+            shared: None,
             chosen: None,
             asking: None,
             wanted: false,
@@ -90,10 +112,25 @@ impl Default for Tasks {
 }
 
 impl Tasks {
-    /// An empty search, the highlight at the top. The order stays.
+    /// An empty search, the highlight at the top. The order stays, and the libraries stay apart.
     pub fn reset(&mut self) {
-        *self = Self { order: self.order, reverse: self.reverse, ..Self::default() };
+        let Self { order, reverse, split, shared, .. } = std::mem::take(self);
+        *self = Self { order, reverse, split, shared, ..Self::default() };
         self.prompt.top = true;
+    }
+
+    /// Takes in the processes' shares of the memory, which the app reads while the list is shown (`system::split`, with
+    /// the libraries apart if `split` is set).
+    pub fn got(&mut self, shares: Split) {
+        // One asked for before `split` changed is not of this list.
+        if shares.apart == self.split {
+            self.shared = Some(shares);
+        }
+    }
+
+    /// Whether `got` has brought the figures of the list as it is now.
+    pub fn has_shares(&self) -> bool {
+        self.shared.as_ref().is_some_and(|s| s.apart == self.split)
     }
 
     /// The process whose actions are open.
@@ -105,7 +142,7 @@ impl Tasks {
     pub fn ask(&mut self, p: &Process) {
         // The letters of the actions are not typed into the search.
         self.prompt.leave_field();
-        self.chosen = Some(p.pid);
+        self.chosen = Some(Chosen::Process(p.pid));
         self.asking = Some(Target { pid: p.pid, started: p.started, name: p.name.clone() });
     }
 
@@ -119,18 +156,43 @@ impl Tasks {
         self.error = Some(error);
     }
 
-    /// The processes listed, as positions in `all`: in their order, or the search's matches, best first.
-    pub fn listed(&self, all: &[Process]) -> Vec<usize> {
-        let mut listed: Vec<usize> = (0..all.len()).collect();
-        listed.sort_by(|&a, &b| self.order.compare(&all[a], &all[b]).then(all[a].pid.cmp(&all[b].pid)));
+    /// What a process's row says it holds.
+    fn memory(&self, p: &Process) -> u64 {
+        self.shared.as_ref().and_then(|s| s.own.get(&(p.pid, p.started))).copied().unwrap_or(p.memory)
+    }
+
+    /// The rows listed: in their order, or the search's matches, best first.
+    pub fn listed(&self, all: &[Process]) -> Vec<Row> {
+        let libraries = self.shared.as_ref().map_or(&[][..], |s| &s.libraries);
+        let figures = |row: Row| match row {
+            Row::Process(i) => ((all[i].cpu, self.memory(&all[i])), all[i].pid as usize),
+            Row::Library(i) => ((0.0, libraries[i].memory), i),
+        };
+        let processes = (0..all.len()).map(Row::Process);
+        let mut listed: Vec<Row> = processes.chain((0..libraries.len()).map(Row::Library)).collect();
+        listed.sort_by(|&a, &b| {
+            let (a, b) = (figures(a), figures(b));
+            self.order.compare(a.0, b.0).then(a.1.cmp(&b.1))
+        });
         if self.reverse {
             listed.reverse();
         }
         if !self.prompt.searching() {
             return listed;
         }
-        let texts = listed.iter().map(|&i| format!("{} {}", all[i].name, all[i].pid));
+        let texts = listed.iter().map(|&row| match row {
+            Row::Process(i) => format!("{} {}", all[i].name, all[i].pid),
+            Row::Library(i) => libraries[i].name.clone(),
+        });
         fuzzy(texts, &self.prompt.query).into_iter().map(|at| listed[at]).collect()
+    }
+
+    /// What the highlight on `row` is on.
+    fn choice(&self, row: Row, all: &[Process]) -> Option<Chosen> {
+        match row {
+            Row::Process(i) => Some(Chosen::Process(all[i].pid)),
+            Row::Library(i) => Some(Chosen::Library(self.shared.as_ref()?.libraries[i].name.clone())),
+        }
     }
 
     /// A key while the list has the focus. Returns what a letter of the open actions asks for, and whether the keybinds
@@ -173,6 +235,13 @@ impl Tasks {
     fn pick_sort(&mut self, letter: char) {
         if letter == INVERT {
             self.reverse = !self.reverse;
+        } else if letter == LIBRARIES {
+            self.split = !self.split;
+            // Figures without the libraries are wrong for a list that has them in the processes; the other way round
+            // they do until the new ones come.
+            if !self.split {
+                self.shared = None;
+            }
         } else if let Some(&(order, ..)) = SORTS.iter().find(|s| s.1 == letter) {
             (self.order, self.reverse) = (order, false);
         } else {
@@ -217,7 +286,8 @@ impl Tasks {
         if self.prompt.top {
             self.chosen = None;
         }
-        if let Some(at) = self.chosen.and_then(|pid| listed.iter().position(|&i| all[i].pid == pid))
+        if let Some(chosen) = &self.chosen
+            && let Some(at) = listed.iter().position(|&row| self.choice(row, all).as_ref() == Some(chosen))
             && at != self.prompt.selected
         {
             (self.prompt.selected, self.prompt.reveal) = (at, true);
@@ -234,14 +304,27 @@ impl Tasks {
         let height = ROW * unit;
         let size = height / theme::metrics(ui.ctx()).row;
         let lit = focused && self.prompt.item;
+        let shared = self.shared.as_ref();
         let picked = items::list(&mut list, &mut self.prompt, lit, pointed, listed.len(), size, |ui, i, lit| {
-            row(ui, unit, lit, &all[listed[i]])
+            match listed[i] {
+                Row::Process(at) => {
+                    let p = &all[at];
+                    let memory = shared.and_then(|s| s.own.get(&(p.pid, p.started))).copied().unwrap_or(p.memory);
+                    row(ui, unit, lit, &p.name, Figures::Process(p.cpu), memory)
+                }
+                Row::Library(at) => {
+                    // Listed only while there are some.
+                    let Some(l) = shared.and_then(|s| s.libraries.get(at)) else { return ui.response() };
+                    row(ui, unit, lit, &l.name, Figures::Library(l.users), l.memory)
+                }
+            }
         });
         if self.prompt.selected != before {
-            self.chosen = listed.get(self.prompt.selected).map(|&i| all[i].pid);
+            self.chosen = listed.get(self.prompt.selected).and_then(|&row| self.choice(row, all));
         }
         let wanted = std::mem::take(&mut self.wanted).then_some(self.prompt.selected);
-        if let Some(&i) = picked.or(wanted).and_then(|at| listed.get(at)) {
+        // Nothing is done to a library.
+        if let Some(&Row::Process(i)) = picked.or(wanted).and_then(|at| listed.get(at)) {
             self.ask(&all[i]);
             ui.ctx().request_repaint();
         }
@@ -302,8 +385,17 @@ impl Tasks {
             if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 picked = Some(INVERT);
             }
+            let at = pos2(left + width + 8.0 * u, y);
+            let key = LIBRARIES.to_uppercase().to_string();
+            let width = pen.pill(at, &key, "Libs");
+            let area = Rect::from_min_size(pos2(at.x, y - 13.0 * u), vec2(width, 26.0 * u));
+            let response = ui.interact(area, ui.scope_id().with(("order", LIBRARIES)), Sense::click());
+            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                picked = Some(LIBRARIES);
+            }
         } else {
-            pen.text(pos2(left, y), At::Left, "Name", 12.0, Weight::Regular, oled::DIM, rect.width());
+            let name = if self.split && !self.has_shares() { "Name · reading libraries…" } else { "Name" };
+            pen.text(pos2(left, y), At::Left, name, 12.0, Weight::Regular, oled::DIM, rect.width() * 0.5);
         }
         for ((order, letter, _), (name, inset)) in SORTS.into_iter().zip([("CPU", CPU), ("Memory", MEMORY)]) {
             let end = pos2(rect.right() - 17.0 * u - inset * unit, y);
@@ -339,8 +431,16 @@ impl Tasks {
     }
 }
 
-/// One process: its name, a bar of its share of the processors, that share and its memory.
-fn row(ui: &mut Ui, unit: f32, lit: bool, p: &Process) -> egui::Response {
+/// What a row says between its name and its memory.
+enum Figures {
+    /// A process's share of the processors.
+    Process(f32),
+    /// How many processes have the library; 0 says nothing.
+    Library(usize),
+}
+
+/// One row: its name, a process's share of the processors with a bar or a library's users, and its memory.
+fn row(ui: &mut Ui, unit: f32, lit: bool, name: &str, figures: Figures, memory: u64) -> egui::Response {
     let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW * unit), Sense::click());
     let pen = Pen::new(ui, unit);
     if lit {
@@ -352,15 +452,24 @@ fn row(ui: &mut Ui, unit: f32, lit: bool, p: &Process) -> egui::Response {
     // A short bar next to the figures: the name has the rest.
     let bar_left = row.right() - 224.0 * unit;
     let name_room = bar_left - left - 12.0 * unit;
-    pen.text(pos2(left, y), At::Left, &p.name, 14.0, Weight::Regular, oled::INK, name_room);
-    if bar_left > left {
-        let bar = Rect::from_min_max(pos2(bar_left, y - 3.0 * unit), pos2(bar_left + 56.0 * unit, y + 3.0 * unit));
-        // Loads are small shares of all the processors: the bar is full at a tenth.
-        pen.bar(bar, p.cpu * 11.0);
+    pen.text(pos2(left, y), At::Left, name, 14.0, Weight::Regular, oled::INK, name_room);
+    match figures {
+        Figures::Process(cpu) => {
+            if bar_left > left {
+                let max = pos2(bar_left + 56.0 * unit, y + 3.0 * unit);
+                // Loads are small shares of all the processors: the bar is full at a tenth.
+                pen.bar(Rect::from_min_max(pos2(bar_left, y - 3.0 * unit), max), cpu * 11.0);
+            }
+            let cpu = format!("{:.1}%", cpu * 100.0);
+            pen.text(right(CPU), At::Right, &cpu, 14.0, Weight::Regular, oled::SOFT, row.width());
+        }
+        Figures::Library(0) => {}
+        Figures::Library(users) => {
+            let users = format!("{users} process{}", if users == 1 { "" } else { "es" });
+            pen.text(right(CPU), At::Right, &users, 12.0, Weight::Regular, oled::DIM, row.width());
+        }
     }
-    let cpu = format!("{:.1}%", p.cpu * 100.0);
-    pen.text(right(CPU), At::Right, &cpu, 14.0, Weight::Regular, oled::SOFT, row.width());
-    pen.text(right(MEMORY), At::Right, &system::human(p.memory), 14.0, Weight::Regular, oled::SOFT, row.width());
+    pen.text(right(MEMORY), At::Right, &system::human(memory), 14.0, Weight::Regular, oled::SOFT, row.width());
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -381,6 +490,42 @@ mod tests {
 
     fn all() -> Vec<Process> {
         vec![process(1, "firefox", 0.1, 900), process(2, "rio", 0.3, 100), process(3, "mpd", 0.2, 500)]
+    }
+
+    /// The listed rows: a process by its pid, a library as 100 and its position.
+    fn rows(tasks: &Tasks) -> Vec<u32> {
+        let all = all();
+        let pid = |row| match row {
+            Row::Process(i) => all[i].pid,
+            Row::Library(i) => 100 + i as u32,
+        };
+        tasks.listed(&all).into_iter().map(pid).collect()
+    }
+
+    #[test]
+    fn the_libraries_are_listed_apart_only_when_asked_for() {
+        let library = system::Library { name: "libLLVM.so".into(), memory: 600, users: 2 };
+        let split = Split { apart: true, libraries: vec![library], own: [((1, 7), 200)].into() };
+        let whole = Split { own: [((1, 7), 400)].into(), ..Default::default() };
+        let mut tasks = Tasks::default();
+        tasks.got(split.clone());
+        assert!(!tasks.has_shares(), "not by default");
+        // By default a process has its share of what it has with others.
+        tasks.got(whole.clone());
+        assert_eq!(rows(&tasks), [3, 1, 2]);
+        tasks.prompt.mode = Mode::Sort;
+        press(&mut tasks, Key::B);
+        assert!(tasks.split && !tasks.has_shares());
+        tasks.got(whole);
+        assert!(!tasks.has_shares(), "asked for before");
+        tasks.got(split);
+        // Firefox has 200 of its own, and the process that could not be read what it had.
+        assert_eq!(rows(&tasks), [100, 3, 1, 2]);
+        tasks.reset();
+        assert!(tasks.split && tasks.has_shares(), "kept until read anew");
+        tasks.pick_sort(LIBRARIES);
+        assert!(!tasks.split);
+        assert_eq!(rows(&tasks), [1, 3, 2]);
     }
 
     #[test]
@@ -411,15 +556,15 @@ mod tests {
     fn listed_by_the_processor_or_the_memory_inverted_and_searched() {
         let mut tasks = Tasks::default();
         assert!(tasks.prompt.takes_text());
-        assert_eq!(tasks.listed(&all()), [0, 2, 1]);
+        assert_eq!(rows(&tasks), [1, 3, 2]);
         tasks.pick_sort('c');
-        assert_eq!(tasks.listed(&all()), [1, 2, 0]);
+        assert_eq!(rows(&tasks), [2, 3, 1]);
         tasks.pick_sort('m');
         tasks.pick_sort(INVERT);
-        assert_eq!(tasks.listed(&all()), [1, 2, 0]);
+        assert_eq!(rows(&tasks), [2, 3, 1]);
         tasks.prompt.open_search();
         tasks.prompt.query = "mpd".into();
-        assert_eq!(tasks.listed(&all()), [2]);
+        assert_eq!(rows(&tasks), [3]);
     }
 
     #[test]
