@@ -1,10 +1,8 @@
 // Not ported: A3 made heavier and more solid, after Tidal's dark theme: pure black, bold headings, filled blocks instead
-// of hairlines. The same layout in three fonts, and once with square corners (the desktop's rule today).
-// The fonts in fonts-try/ are OFL, fetched from google/fonts to compare.
+// of hairlines. In Figtree, with round corners and once with square ones (the desktop's rule today).
 {
 const [W, H] = (Q.get('size') ?? '1920x1080').split('x').map(Number);
-document.head.insertAdjacentHTML('beforeend', '<style>' + [['Figtree', 'Figtree'], ['Mulish', 'Mulish'], ['Hanken', 'Hanken']]
-  .map(([n, f]) => `@font-face{font-family:try-${n};src:url(fonts-try/${f}.ttf);font-weight:100 900}`).join('') + '</style>');
+document.head.insertAdjacentHTML('beforeend', '<style>@font-face{font-family:try-Figtree;src:url(fonts/Figtree.ttf);font-weight:100 900}</style>');
 const abs = (x, y, w, h, css = '') => `position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;${css}`;
 const box = (x, y, w, h, css, inner = '') => `<div style="${abs(x, y, w, h, css)}">${inner}</div>`;
 const R = 'text-align:right;', C = 'text-align:center;', NUM = 'font-variant-numeric:tabular-nums;';
@@ -29,11 +27,10 @@ const spark = (x, y, w, h, f) => {
 const CORES = [34, 8, 61, 5, 12, 22, 3, 100];
 const PROCS = [['firefox', '8.2%', '1.4 GB'], ['rio', '3.1%', '212 MB'], ['compositor', '1.7%', '96 MB'], ['Isolated Web Co', '1.2%', '640 MB']];
 
-for (const [id, title, font, r, boxes = true, lighter = 0] of [['look-a4-figtree', 'A4: Figtree', 'Figtree', 8], ['look-a4-mulish', 'A4: Mulish', 'Mulish', 8],
-  ['look-a4-hanken', 'A4: Hanken Grotesk', 'Hanken', 8], ['look-a4-square', 'A4: square', 'Figtree', 0]]) {
+for (const [id, title, r, boxes = true, lighter = 0] of [['look-a4-figtree', 'A4: Figtree', 8], ['look-a4-square', 'A4: square', 0]]) {
   // Text centred on `y`.
   const tx = (x, y, w, size, color, s, weight = 600, css = '') => box(x, y - size, w, size * 2,
-    `font-family:try-${font};font-weight:${weight - lighter};font-size:${size}px;line-height:${size * 2}px;color:${color};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${css}`, s);
+    `font-family:try-Figtree;font-weight:${weight - lighter};font-size:${size}px;line-height:${size * 2}px;color:${color};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${css}`, s);
   const card = (x, y, w, h, fill = CARD) => !boxes && fill === CARD ? '' : box(x, y, w, h, `background:${fill};border-radius:${r}px`);
   const bar = (x, y, w, f) => box(x, y, w, 10, `background:${TRACK};border-radius:${r / 2}px`) + box(x, y, Math.max(4, w * f), 10, `background:${TEXT};border-radius:${r / 2}px`);
   const icon = (n, x, y) => `<svg style="${abs(x, y - 11, 22, 22)}" width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.6"><path d="${PATHS[n]}"/></svg>`;
