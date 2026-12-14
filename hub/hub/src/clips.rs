@@ -53,11 +53,14 @@ use wayland_protocols_wlr::data_control::v1::client::{
 /// The key of `hub.toml` that keeps the history on disk.
 pub const SAVE: &str = "clipboard_save";
 
-/// The history's bounds: entries, one text, one picture's file, and all of them together with their thumbnails.
+/// The key of `hub.toml` that says how much memory the history may hold, in MiB.
+pub const SIZE: &str = "clipboard_size";
+/// The history's bounds: entries, one text, one picture's file, and all of them together with their thumbnails unless
+/// the config says otherwise.
 const ENTRIES: usize = 200;
 const TEXT_MAX: usize = 1 << 20;
 const IMAGE_MAX: usize = 8 << 20;
-const TOTAL_MAX: usize = 32 << 20;
+const TOTAL_MAX: usize = 16 << 20;
 /// The largest picture decoded, in pixels (an 8K screen), and its thumbnail.
 const PIXELS_MAX: u64 = 36_000_000;
 const THUMB: (u32, u32) = (320, 240);
@@ -201,10 +204,17 @@ impl Entry {
 }
 
 /// The entries, newest first, within the bounds and each content once.
-#[derive(Default)]
 struct History {
     entries: Vec<Entry>,
     last: u64,
+    /// The most bytes all entries may hold.
+    total: usize,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self { entries: Vec::new(), last: 0, total: TOTAL_MAX }
+    }
 }
 
 impl History {
@@ -236,12 +246,19 @@ impl History {
         self.last = id;
         self.entries.insert(0, Entry { clip, mime, data });
         self.entries.truncate(ENTRIES);
-        let mut total = 0;
-        self.entries.retain(|e| {
-            total += e.size();
-            total <= TOTAL_MAX
-        });
+        self.trim();
         true
+    }
+
+    /// Drops the oldest until the rest are within `total`. Says whether any went.
+    fn trim(&mut self) -> bool {
+        let (before, mut held) = (self.entries.len(), 0);
+        let total = self.total;
+        self.entries.retain(|e| {
+            held += e.size();
+            held <= total
+        });
+        self.entries.len() != before
     }
 
     fn remove(&mut self, id: u64) -> bool {
@@ -285,7 +302,7 @@ impl History {
     /// Adds what `path` holds; a part that is damaged ends it.
     fn load(&mut self, path: &Path) -> io::Result<()> {
         let mut bytes = Vec::new();
-        File::open(path)?.take(2 * TOTAL_MAX as u64).read_to_end(&mut bytes)?;
+        File::open(path)?.take(2 * self.total as u64).read_to_end(&mut bytes)?;
         let mut rest = bytes.strip_prefix(MAGIC).ok_or(io::ErrorKind::InvalidData)?;
         let mut part = || {
             let (length, after) = rest.split_first_chunk::<4>()?;
@@ -569,8 +586,17 @@ impl State {
         self.save_at.get_or_insert_with(|| Instant::now() + SAVE_AFTER);
     }
 
-    /// Reads the config's word on keeping the history.
+    /// Reads the config's word on the history's size and on keeping it.
     fn configure(&mut self) {
+        match crate::paper::WALLPAPER.number(SIZE) {
+            Ok(size) => {
+                self.history.total = size.map_or(TOTAL_MAX, |mib| (mib as usize).saturating_mul(1 << 20));
+                if self.history.trim() {
+                    self.changed();
+                }
+            }
+            Err(err) => eprintln!("hub: {err}"),
+        }
         match crate::paper::WALLPAPER.switch(SAVE) {
             Ok(keep) => {
                 let keep = keep.unwrap_or(false);
@@ -934,6 +960,10 @@ mod tests {
         }
         assert!(history.entries.iter().map(Entry::size).sum::<usize>() <= TOTAL_MAX);
         assert!(history.entries.len() < ENTRIES);
+        // A smaller size from the config drops the oldest at once.
+        history.total = 3 << 20;
+        assert!(history.trim() && !history.trim());
+        assert!(history.entries.iter().map(Entry::size).sum::<usize>() <= 3 << 20);
     }
 
     #[test]

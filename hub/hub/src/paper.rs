@@ -25,7 +25,7 @@ const TYPOS: &str = "open_typos";
 pub const WALLPAPER: wallpaper::App = wallpaper::App {
     name: "hub",
     scaled: true,
-    others: &[PROCESSES, BACKGROUND, WALLPAPERS, AT_ONCE, LETTERS, TYPOS, crate::clips::SAVE],
+    others: &[PROCESSES, BACKGROUND, WALLPAPERS, AT_ONCE, LETTERS, TYPOS, crate::clips::SAVE, crate::clips::SIZE],
 };
 
 /// What the config says of the hub itself.

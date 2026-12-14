@@ -24,8 +24,9 @@ owner has 3 s to hand over, a paster is let go after 10 s without taking more.
 
 ## Bounds
 
-200 entries; a text up to 1 MiB; a picture's file up to 8 MiB and 36 million pixels; 32 MiB for everything with the
-thumbnails (320x240 at most). The oldest go first; what is too large is not kept. Each content is kept once: copied
+200 entries; a text up to 1 MiB; a picture's file up to 8 MiB and 36 million pixels; 16 MiB for everything with the
+thumbnails (320x240 at most), or what `clipboard_size` in `hub.toml` says, in MiB (looked at when the hub starts, when
+`clp` is opened and before each write). The oldest go first; what is too large is not kept. Each content is kept once: copied
 again, it moves to the top.
 
 ## Taking and dropping

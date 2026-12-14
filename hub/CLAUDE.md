@@ -22,7 +22,7 @@ binary). Shell commands run from the repository root.
   looks are drafted in `deskkit/mockup/` first (root `CLAUDE.md`, "Drafting UI"), then ported; do not tune numbers here.
 - Both lists behave as the player's do, except that their searches are open from the start.
 - Configuration: the wallpaper (`wallpaper`, `blur`, `dim`, all optional) from `~/.config/desk/theme.toml`, overridden key
-  by key by `~/.config/desk/hub.toml` (`../wallpaper/`, prepared by `hub wallpaper`); in `hub.toml` also `processes = true` for a processes' column beside the apps, off by default (followed while the hub runs), `background_stats = false` not to read the card's figures while it is away
+  by key by `~/.config/desk/hub.toml` (`../wallpaper/`, prepared by `hub wallpaper`); in `hub.toml` also `processes = true` for a processes' column beside the apps, off by default (followed while the hub runs), `clipboard_size` the clipboard history's bound in MiB (16; `docs/clipboard.md`), `background_stats = false` not to read the card's figures while it is away
   (on by default, `docs/mini.md`), and the environment variable `HUB_ICON_THEME`. The compositor's side (the `hub` namespace, Super, the autostart) is in
   `compositor/compositor/src/config.rs`.
 
