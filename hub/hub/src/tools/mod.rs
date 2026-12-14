@@ -7,11 +7,12 @@
 pub mod audio;
 pub mod blu;
 pub mod clp;
+pub mod mpd;
 pub mod net;
 pub mod pic;
 pub mod wrk;
 
-use deskkit::{keys::Keymap, prompt::Prompt};
+use deskkit::{keys::Keymap, mini::Sound, nav::Direction, prompt::Prompt};
 use egui::{Context, Event, Rect, Ui};
 
 /// Where and how a tool is drawn.
@@ -27,6 +28,16 @@ pub struct Place<'a> {
     pub pointed: bool,
     /// The keybinds list is open.
     pub help: bool,
+}
+
+/// What the mini hub's header says while a tool is shown.
+pub enum Header {
+    /// The machine in brief: the tool has nothing more to say.
+    Brief,
+    /// What matters about the tool's subject, as (name, value).
+    Info(Vec<(String, String)>),
+    /// The output and the input in use.
+    Sound(Option<Sound>, Option<Sound>),
 }
 
 pub trait Tool {
@@ -50,6 +61,21 @@ pub trait Tool {
     }
     /// The focus left.
     fn leave(&mut self) {}
+    /// Shift with a motion: goes to the panel that way (a directory, a list). Says whether it has panels and took it;
+    /// else the key is the hub's, for its columns.
+    fn panel(&mut self, _way: Direction) -> bool {
+        false
+    }
+    /// The machine is read again: what changes by itself is looked at anew.
+    fn sample(&mut self) {}
+    /// It takes all of the hub's room, or the whole of the mini hub's card with no header over it.
+    fn fills(&self) -> bool {
+        false
+    }
+    /// Esc had nothing left to close in it: it is to be left. Says so once.
+    fn left(&mut self) -> bool {
+        false
+    }
     /// A key while it has the focus. Says whether the keybinds list was asked for.
     fn event(&mut self, event: &Event, keys: &Keymap) -> bool;
     fn show(&mut self, ui: &mut Ui, place: Place);
@@ -60,5 +86,10 @@ pub trait Tool {
     /// What matters about its subject at a glance, as (name, value), for a view with no room for the machine's panel.
     fn info(&self) -> Vec<(String, String)> {
         Vec::new()
+    }
+    /// The mini hub's header while it is shown.
+    fn header(&self) -> Header {
+        let info = self.info();
+        if info.is_empty() { Header::Brief } else { Header::Info(info) }
     }
 }

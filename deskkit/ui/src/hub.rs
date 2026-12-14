@@ -355,6 +355,8 @@ pub(crate) fn key_list(keys: &Keymap, sorts: &[(char, &str)], processes: bool) -
     let sorts: Vec<_> = sorts.iter().copied().chain(orders).collect();
     let mut pairs = routing::single_list_help(keys, &sorts);
     pairs.insert(1, ("Space".into(), "Actions".into()));
+    let [_, back, _, on] = keys.focus().map(|(_, bind)| bind.label());
+    pairs.push((format!("{back}, {on}"), "Folders, inputs, network lists".into()));
     pairs.push((format!("{}, R, A", keys.view.label()), "Networks: next list, rescan, add".into()));
     let options = keys.options.label();
     pairs.push((format!("{options}, C D E X"), "Network: connect, disconnect, edit, forget".into()));

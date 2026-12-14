@@ -116,6 +116,7 @@ fn a_network_that_fails_can_be_tried_again_waited_for_or_forgotten() {
 #[test]
 fn rescan_is_a_letter_once_the_search_is_left() {
     let mut n = listed();
+    press(&mut n, Key::F);
     assert_eq!(press(&mut n, Key::R), None, "typed");
     press(&mut n, Key::Escape);
     assert_eq!(press(&mut n, Key::R), Some(Act::Rescan));

@@ -27,6 +27,7 @@ edition = "2024"
 [workspace.dependencies]
 protocol = { path = "compositor/protocol" }
 mpdgrid-core = { path = "player/core" }
+mpdgrid = { path = "player/egui", default-features = false }
 deskkit = { path = "deskkit/ui" }
 authkit = { path = "authkit" }
 wallpaper = { path = "wallpaper" }

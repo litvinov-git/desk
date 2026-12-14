@@ -251,6 +251,11 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "hub outputs", show: hub_outputs, keys: None },
     Specimen { name: "hub outputs failed", show: hub_outputs_failed, keys: None },
     Specimen { name: "hub outputs empty", show: hub_outputs_empty, keys: None },
+    Specimen { name: "hub inputs", show: hub_inputs, keys: None },
+    Specimen { name: "mini cores", show: mini_cores, keys: None },
+    Specimen { name: "mini cores many", show: mini_cores_many, keys: None },
+    Specimen { name: "mini sound", show: mini_sound, keys: None },
+    Specimen { name: "mini sound none", show: mini_sound_none, keys: None },
     Specimen { name: "hub windows", show: hub_windows, keys: None },
     Specimen { name: "hub windows listing", show: hub_windows_listing, keys: None },
     Specimen { name: "hub windows empty", show: hub_windows_empty, keys: None },
@@ -261,6 +266,7 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "hub pictures empty", show: hub_pictures_empty, keys: None },
     Specimen { name: "hub pictures busy", show: hub_pictures_busy, keys: None },
     Specimen { name: "hub pictures failed", show: hub_pictures_failed, keys: None },
+    Specimen { name: "hub pictures folder", show: hub_pictures_folder, keys: None },
     Specimen { name: "hub pictures small", show: hub_pictures_small, keys: None },
     Specimen { name: "hub bluetooth", show: hub_bluetooth, keys: None },
     Specimen { name: "hub bluetooth listing", show: hub_bluetooth_listing, keys: None },
@@ -1255,8 +1261,14 @@ fn lone_outputs(ui: &mut Ui, cx: &Ctx, event: OutputEvent) {
 }
 
 fn hub_outputs(ui: &mut Ui, _: &mut State, cx: &Ctx) {
-    let output =
-        |description: &str, default| Output { name: description.into(), description: description.into(), default };
+    let output = |description: &str, default| Output {
+        name: description.into(),
+        description: description.into(),
+        default,
+        input: false,
+        level: Some(0.6),
+        muted: false,
+    };
     let outputs = vec![
         output("Built-in Audio Analog Stereo", true),
         output("WH-1000XM4", false),
@@ -1271,6 +1283,55 @@ fn hub_outputs_failed(ui: &mut Ui, _: &mut State, cx: &Ctx) {
 
 fn hub_outputs_empty(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     lone_outputs(ui, cx, OutputEvent::Listed(Vec::new()));
+}
+
+fn hub_inputs(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let input = |description: &str, default| Output {
+        name: description.into(),
+        description: description.into(),
+        default,
+        input: true,
+        level: Some(0.8),
+        muted: false,
+    };
+    let (rect, scale) = lone_column(ui);
+    let mut outputs = Outputs::default();
+    let inputs = vec![input("Internal Microphone", true), input("USB Camera Analog Mono", false)];
+    outputs.got(OutputEvent::Listed(inputs));
+    outputs.panel(deskkit::nav::Direction::Right);
+    outputs.show(ui, rect, scale, scale, &Default::default(), true, cx.pointed, false);
+}
+
+/// The mini hub's card with its header drawn by `head`.
+fn mini_head(ui: &mut Ui, head: impl FnOnce(&mut Ui, &deskkit::mini::Areas)) {
+    let areas = deskkit::mini::areas(ui.max_rect());
+    deskkit::mini::frame(ui, &areas);
+    head(ui, &areas);
+}
+
+fn mini_cores(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let (reading, _) = fake_machine();
+    mini_head(ui, |ui, areas| deskkit::mini::cores(ui, areas, "14:32", "Mon, 14 December", &reading));
+}
+
+fn mini_cores_many(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let (mut reading, _) = fake_machine();
+    reading.cores = (0..64).map(|i| (i * 37 % 101) as f32 / 100.0).collect();
+    mini_head(ui, |ui, areas| deskkit::mini::cores(ui, areas, "14:32", "Mon, 14 December", &reading));
+}
+
+fn mini_sound(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let sound = |name: &str, level, muted| deskkit::mini::Sound { name: name.into(), level, muted };
+    let output =
+        sound("HDMI / DisplayPort 3 of a graphics card with a very long name, Digital Stereo", Some(1.3), false);
+    let input = sound("Internal Microphone", Some(0.8), true);
+    mini_head(ui, |ui, areas| {
+        deskkit::mini::sound(ui, areas, "14:32", "Mon, 14 December", Some(&output), Some(&input));
+    });
+}
+
+fn mini_sound_none(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    mini_head(ui, |ui, areas| deskkit::mini::sound(ui, areas, "14:32", "Mon, 14 December", None, None));
 }
 
 /// The hub as it is by default: the machine and the apps, which stay in the middle. The apps repeat, to fill a large
@@ -1820,6 +1881,16 @@ fn hub_pictures_failed(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     let failed = PictureEvent::Failed("theme.toml has a mistake in it, so it was left as it is".into());
     let room = lone_column(ui);
     lone_pictures(ui, st, cx, room, vec![fake_pictures(), failed]);
+}
+
+fn hub_pictures_folder(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    let (rect, scale) = lone_column(ui);
+    let mut pictures = Pictures::default();
+    pictures.got(fake_pictures());
+    pictures.panel(deskkit::nav::Direction::Right);
+    let ctx = ui.ctx().clone();
+    let thumbnail = |path: &std::path::Path| Some(landscape(&ctx, &mut st.covers, fake_hash(&path.to_string_lossy())));
+    pictures.show(ui, rect, scale, scale, &Default::default(), true, cx.pointed, false, thumbnail);
 }
 
 fn hub_pictures_small(ui: &mut Ui, st: &mut State, cx: &Ctx) {

@@ -107,6 +107,37 @@ pub fn weighted<'a, const N: usize>(items: impl Iterator<Item = [(&'a str, u32);
     scored.into_iter().map(|(_, i)| i).collect()
 }
 
+/// The fewest letters that a slip is looked for in: fewer are a slip away from nearly anything.
+const SLIP: usize = 3;
+
+/// Whether `a` and `b` are the same but for one slip of the fingers: a letter wrong, missing or extra, or two next to
+/// each other the wrong way round.
+fn slipped(a: &[char], b: &[char]) -> bool {
+    let same = a.iter().zip(b).take_while(|(a, b)| a == b).count();
+    let (a, b) = (&a[same..], &b[same..]);
+    let swapped = a.len() > 1 && b.len() > 1 && a[0] == b[1] && a[1] == b[0] && a[2..] == b[2..];
+    a.is_empty() && b.len() <= 1
+        || b.is_empty() && a.len() <= 1
+        || !a.is_empty() && !b.is_empty() && (a[1..] == b[1..] || a[1..] == b[..] || a[..] == b[1..])
+        || swapped
+}
+
+/// The items with a word that starts as `query` would without one slip, in their order: what to list when nothing
+/// matches. Only for a single word of three letters or more.
+pub fn typos<S: AsRef<str>>(items: impl Iterator<Item = S>, query: &str) -> Vec<usize> {
+    let query: Vec<char> = query.trim().chars().map(|c| fold(c, false)).collect();
+    if query.len() < SLIP || query.iter().any(|c| c.is_whitespace()) {
+        return Vec::new();
+    }
+    let close = |text: &str| {
+        text.split(|c: char| !c.is_alphanumeric()).any(|word| {
+            let word: Vec<char> = word.chars().map(|c| fold(c, false)).collect();
+            (query.len() - 1..=query.len() + 1).any(|n| n <= word.len() && slipped(&word[..n], &query))
+        })
+    };
+    items.enumerate().filter(|(_, item)| close(item.as_ref())).map(|(i, _)| i).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +148,19 @@ mod tests {
         assert_eq!(fuzzy(items.iter(), "mzz"), vec![1]);
         assert_eq!(fuzzy(items.iter(), "ma")[0], 0);
         assert!(fuzzy(items.iter(), "zzzq").is_empty());
+    }
+
+    #[test]
+    fn one_slip_is_forgiven() {
+        let names = ["Firefox", "Files", "audio", "screen", "Disk Usage"];
+        for (query, found) in
+            [("frefox", 0), ("fierfox", 0), ("firrfox", 0), ("fireefox", 0), ("auido", 2), ("sreen", 3), ("usgae", 4)]
+        {
+            assert_eq!(typos(names.iter(), query), [found], "{query}");
+        }
+        for query in ["au", "xyz", "frfx", "fire fox"] {
+            assert!(typos(names.iter(), query).is_empty(), "{query}");
+        }
     }
 
     #[test]

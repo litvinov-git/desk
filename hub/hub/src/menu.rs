@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use deskkit::actions::{Action, Menu};
+use deskkit::actions::{Action, Menu, Opening};
 use egui::Context;
 use protocol::{Command, Outcome, Reply, Request};
 
@@ -31,25 +31,29 @@ pub enum Pane {
     Clp,
     Wrk,
     Pic,
+    Mpd,
 }
 
 #[derive(Default)]
 pub struct Panes {
     pub shown: Pane,
     pub menu: Menu,
+    /// How typing in the menu opens an action.
+    opening: Opening,
     pub net: tools::net::Net,
     pub blu: tools::blu::Blu,
     pub audio: tools::audio::Audio,
     pub clp: tools::clp::Clp,
     pub wrk: tools::wrk::Wrk,
     pub pic: tools::pic::Pic,
+    pub mpd: tools::mpd::Mpd,
 }
 
 impl Panes {
     /// Lets the tools run their programs and threads: only on the hub that runs.
     /// Without `clipboard`, the clipboard's history is left alone: it is watched once in the process.
     pub fn go_live(&mut self, ctx: &Context, clipboard: bool) {
-        for pane in [Pane::Net, Pane::Blu, Pane::Audio, Pane::Clp, Pane::Wrk, Pane::Pic] {
+        for pane in [Pane::Net, Pane::Blu, Pane::Audio, Pane::Clp, Pane::Wrk, Pane::Pic, Pane::Mpd] {
             if pane == Pane::Clp && !clipboard {
                 continue;
             }
@@ -59,13 +63,19 @@ impl Panes {
         }
     }
 
+    /// Has the menu open what is typed as `opening` says.
+    pub fn open_by(&mut self, opening: Opening) {
+        (self.opening, self.menu.how) = (opening, opening);
+    }
+
     /// Shows `pane` fresh. A tool lives only while it is shown; what it was doing is still done.
     pub fn open(&mut self, pane: Pane) {
         if let Some(tool) = self.tool() {
             tool.close();
         }
         self.shown = pane;
-        self.menu = Default::default();
+        self.menu = Menu::default();
+        self.menu.how = self.opening;
         if let Some(tool) = self.tool() {
             tool.open();
         }
@@ -92,6 +102,7 @@ impl Panes {
             Pane::Clp => &mut self.clp,
             Pane::Wrk => &mut self.wrk,
             Pane::Pic => &mut self.pic,
+            Pane::Mpd => &mut self.mpd,
         })
     }
 
@@ -105,6 +116,7 @@ impl Panes {
             Pane::Clp => &self.clp,
             Pane::Wrk => &self.wrk,
             Pane::Pic => &self.pic,
+            Pane::Mpd => &self.mpd,
         })
     }
 }
@@ -122,7 +134,14 @@ pub fn perform(action: Action) {
         // logind's, which elogind also answers.
         Action::Reboot => apps::run("loginctl reboot"),
         Action::Shut => apps::run("loginctl poweroff"),
-        Action::Top | Action::Net | Action::Blu | Action::Audio | Action::Clp | Action::Wrk | Action::Pic => {}
+        Action::Top
+        | Action::Net
+        | Action::Blu
+        | Action::Audio
+        | Action::Clp
+        | Action::Wrk
+        | Action::Pic
+        | Action::Mpd => {}
     }
 }
 

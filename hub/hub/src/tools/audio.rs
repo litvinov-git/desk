@@ -2,12 +2,14 @@
 
 use deskkit::{
     keys::Keymap,
-    outputs::{Act, Outputs},
+    mini::Sound,
+    nav::Direction,
+    outputs::{Act, Output, Outputs},
     prompt::Prompt,
 };
 use egui::{Context, Event, Ui};
 
-use super::{Place, Tool};
+use super::{Header, Place, Tool};
 use crate::audio::Picker;
 
 #[derive(Default)]
@@ -27,8 +29,10 @@ impl Audio {
             self.sent.push(act);
             return;
         };
-        let Act::Set(name) = act;
-        picker.set_default(&name);
+        match act {
+            Act::Set(name) => picker.set_default(&name, false),
+            Act::SetInput(name) => picker.set_default(&name, true),
+        }
     }
 }
 
@@ -54,6 +58,22 @@ impl Tool for Audio {
         for event in self.picker.iter().flat_map(Picker::take) {
             self.widget.got(event);
         }
+    }
+
+    fn sample(&mut self) {
+        if let Some(picker) = &self.picker {
+            picker.list();
+        }
+    }
+
+    fn panel(&mut self, way: Direction) -> bool {
+        self.widget.panel(way)
+    }
+
+    fn header(&self) -> Header {
+        let (output, input) = self.widget.defaults();
+        let sound = |d: &Output| Sound { name: d.description.clone(), level: d.level, muted: d.muted };
+        Header::Sound(output.map(sound), input.map(sound))
     }
 
     fn prompt(&self) -> &Prompt {

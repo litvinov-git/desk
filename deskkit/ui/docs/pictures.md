@@ -12,3 +12,9 @@ typing.
 
 States (gallery: `hub pictures …`): listing, listed, no directory or none in it, busy, failed, and `small`, a 700x400
 area with a note.
+
+## Directories
+
+With pictures in directories under the wallpapers' own, the head's line has a chip for each and `All` before them; Shift
+with left or right (`panel`) or a click shows one alone, its tiles named without it. A search looks within it. While
+there is something to say (an error, a note, a picture being prepared) that takes the line.

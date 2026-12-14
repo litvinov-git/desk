@@ -27,7 +27,7 @@ pub struct Ask {
 }
 
 /// The panes by name. What leaves the hub (the screenshot, the lock, the power) cannot be asked for from outside.
-const PANES: [(&str, Pane); 9] = [
+const PANES: [(&str, Pane); 10] = [
     ("apps", Pane::Apps),
     ("menu", Pane::Menu),
     ("top", Pane::Top),
@@ -37,6 +37,7 @@ const PANES: [(&str, Pane); 9] = [
     ("clp", Pane::Clp),
     ("wrk", Pane::Wrk),
     ("pic", Pane::Pic),
+    ("mpd", Pane::Mpd),
 ];
 
 /// The longest command taken.

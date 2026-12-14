@@ -7,6 +7,7 @@ use std::{
 
 use deskkit::{
     keys::Keymap,
+    nav::Direction,
     pictures::{Act, Pictures},
     prompt::Prompt,
 };
@@ -113,6 +114,10 @@ impl Tool for Pic {
 
     fn prompt(&self) -> &Prompt {
         &self.widget.prompt
+    }
+
+    fn panel(&mut self, way: Direction) -> bool {
+        self.widget.panel(way)
     }
 
     fn event(&mut self, event: &Event, keys: &Keymap) -> bool {

@@ -22,7 +22,8 @@ use crate::{
     fields::Secret,
     input::{self, Pressed},
     keys::Keymap,
-    prompt::Prompt,
+    nav::Direction,
+    prompt::{Mode, Prompt},
     routing,
     search::fuzzy,
 };
@@ -56,6 +57,10 @@ impl View {
             Self::Saved => Self::Links,
             Self::Links => Self::Wifi,
         }
+    }
+
+    fn previous(self) -> Self {
+        self.next().next()
     }
 }
 
@@ -138,6 +143,8 @@ pub struct Networks {
     chosen: Option<Item>,
     /// The verbs of the highlighted item were asked for.
     wanted: bool,
+    /// A list of networks has come, and with it whether the search stays open.
+    settled: bool,
 }
 
 /// A list's prompt: the search open and being typed, the first item highlighted.
@@ -164,6 +171,7 @@ impl Default for Networks {
             error: None,
             chosen: None,
             wanted: false,
+            settled: false,
         }
     }
 }
@@ -195,10 +203,31 @@ impl Networks {
         }
     }
 
+    /// Shift with a motion: the list before or after this one. Says whether there was nothing open that keeps the key.
+    pub fn panel(&mut self, way: Direction) -> bool {
+        if !(self.password.is_none() && self.asking.is_none() && self.form.is_none()) {
+            return false;
+        }
+        self.switch(if way.is_backward() { self.view.previous() } else { self.view.next() });
+        true
+    }
+
     /// Takes in what the machine reported.
     pub fn got(&mut self, event: Event) {
         match event {
-            Event::Listed { networks, scanning } => (self.networks, self.scanning) = (networks, scanning),
+            Event::Listed { networks, scanning } => {
+                (self.networks, self.scanning) = (networks, scanning);
+                // The search is for finding a network to join: with one joined, the keys are the list's.
+                let first = !self.settled && !self.networks.is_empty();
+                self.settled |= first;
+                if first
+                    && self.networks.iter().any(|n| n.active)
+                    && self.view == View::Wifi
+                    && self.prompt.query.is_empty()
+                {
+                    self.prompt.close_search();
+                }
+            }
             Event::Overview(overview) => self.overview = overview,
             Event::Done(_) => self.busy = None,
             Event::Password { ssid, rejected } => {
@@ -531,7 +560,9 @@ impl Networks {
             _ if input::plain(event, Key::Enter) && !asking.typed.is_empty() => {
                 let mut asking = self.password.take()?;
                 let (ssid, password) = (asking.ssid.clone(), std::mem::take(&mut asking.typed));
-                self.prompt.open_search();
+                if self.prompt.mode == Mode::Search {
+                    self.prompt.open_search();
+                }
                 self.busy = Some(Busy { says: format!("Connecting to {ssid}…"), cancel: true, then: None });
                 return Some(Act::Connect { ssid, password: Some(password) });
             }

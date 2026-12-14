@@ -1,10 +1,11 @@
-//! The sound's outputs in the apps' place: searched, the default one marked; Enter or a click makes the highlighted one
-//! the default. This module asks ([`Act`]); the app does it and tells what came of it ([`Outputs::got`]).
+//! The sound's devices in the apps' place, the outputs or (Shift with a motion) the inputs: searched, the default one
+//! marked; Enter or a click makes the highlighted one the default. This module asks ([`Act`]); the app does it and tells what came of it ([`Outputs::got`]).
 
 use crate::{
     hub::{self, At, Doing, Pen},
     items,
     keys::Keymap,
+    nav::Direction,
     prompt::Prompt,
     routing::Listed,
     search::fuzzy,
@@ -16,17 +17,22 @@ use fastframe_fonts::Weight;
 const ROW: f32 = 36.0;
 
 /// A device sound can go to.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Output {
     /// What the sound server calls it.
     pub name: String,
     /// What it is, to show.
     pub description: String,
     pub default: bool,
+    /// It records; else it plays.
+    pub input: bool,
+    /// 0 to 1, more where amplified, where the server says.
+    pub level: Option<f32>,
+    pub muted: bool,
 }
 
 /// What the machine reports.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Listed(Vec<Output>),
     /// The device of this name is now the default; a newer list follows.
@@ -38,8 +44,10 @@ pub enum Event {
 /// What is to be done.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Act {
-    /// Make the device of this name the one sound goes to.
+    /// Make the output of this name the one sound goes to.
     Set(String),
+    /// Make the input of this name the one sound comes from.
+    SetInput(String),
 }
 
 /// The list and its state.
@@ -52,15 +60,16 @@ pub struct Outputs {
     busy: bool,
     /// What went wrong, until the next key.
     error: Option<String>,
+    /// The inputs are listed.
+    inputs: bool,
 }
 
 impl Default for Outputs {
     /// The search open, the first device highlighted, the list awaited.
     fn default() -> Self {
         let mut prompt = Prompt::lit();
-        prompt.open_search();
         prompt.top = true;
-        Self { prompt, outputs: Vec::new(), listing: true, busy: false, error: None }
+        Self { prompt, outputs: Vec::new(), listing: true, busy: false, error: None, inputs: false }
     }
 }
 
@@ -77,12 +86,34 @@ impl Outputs {
         }
     }
 
-    /// The devices listed, as positions in the list: all of them, or the search's matches, best first.
+    /// The devices listed, as positions in the list: all of the side shown, or the search's matches among them, best
+    /// first.
     pub fn listed(&self) -> Vec<usize> {
+        let side: Vec<usize> = (0..self.outputs.len()).filter(|&i| self.outputs[i].input == self.inputs).collect();
         if !self.prompt.searching() {
-            return (0..self.outputs.len()).collect();
+            return side;
         }
-        fuzzy(self.outputs.iter().map(|o| o.description.as_str()), &self.prompt.query)
+        let found = fuzzy(side.iter().map(|&i| self.outputs[i].description.as_str()), &self.prompt.query);
+        found.into_iter().map(|at| side[at]).collect()
+    }
+
+    /// The default output and the default input, for a view that says what is in use.
+    pub fn defaults(&self) -> (Option<&Output>, Option<&Output>) {
+        let of = |input| self.outputs.iter().find(|o| o.default && o.input == input);
+        (of(false), of(true))
+    }
+
+    /// Shift with a motion: the outputs or the inputs.
+    pub fn panel(&mut self, way: Direction) -> bool {
+        self.side(!way.is_backward());
+        true
+    }
+
+    fn side(&mut self, inputs: bool) {
+        if inputs != self.inputs {
+            self.inputs = inputs;
+            (self.prompt.selected, self.prompt.top) = (0, true);
+        }
     }
 
     /// A key while the list has the focus. Says whether the keybinds list was asked for.
@@ -96,7 +127,8 @@ impl Outputs {
     fn pick(&mut self, at: usize) -> Option<Act> {
         let output = self.outputs.get(at).filter(|o| !o.default && !self.busy)?;
         self.busy = true;
-        Some(Act::Set(output.name.clone()))
+        let name = output.name.clone();
+        Some(if output.input { Act::SetInput(name) } else { Act::Set(name) })
     }
 
     /// Draws the card in `rect`. Returns what Enter or a click asks for.
@@ -114,24 +146,46 @@ impl Outputs {
     ) -> Option<Act> {
         let doing = Doing::of(&self.prompt, focused, help);
         let typed = focused && self.prompt.takes_text();
-        let beside = format!("{} devices", self.outputs.len());
+        let count = self.outputs.iter().filter(|o| o.input == self.inputs).count();
+        let beside = format!("{count} devices");
+        let (title, hint) = if self.inputs { ("Inputs", "Search inputs…") } else { ("Outputs", "Search outputs…") };
         let prompt = &mut self.prompt;
-        let room = hub::card(ui, rect, scale, "Outputs", &beside, doing, typed, true, keys, |ui, room, font| {
-            prompt.search_box(ui, "outputs", room, font, "Search outputs…", focused);
+        let mut room = hub::card(ui, rect, scale, title, &beside, doing, typed, false, keys, |ui, room, font| {
+            prompt.search_box(ui, "outputs", room, font, hint, focused);
         });
+        // Under the chips, as the applications' rows are: no line.
+        room.min.y = (rect.top() + 145.0 * scale).min(room.max.y);
         let pen = Pen::new(ui, scale);
-        let (says, color) = match &self.error {
-            Some(error) => (error.as_str(), ui.visuals().error_fg_color),
-            None if self.busy => ("Switching…", oled::INK),
-            None if self.listing => ("Listing…", oled::DIM),
-            None => ("Device", oled::DIM),
+        let y = hub::head_line(rect, scale);
+        let said = match &self.error {
+            Some(error) => Some((error.as_str(), ui.visuals().error_fg_color)),
+            None if self.busy => Some(("Switching…", oled::INK)),
+            None if self.listing => Some(("Listing…", oled::DIM)),
+            None => None,
         };
-        let at = pos2(rect.left() + 29.0 * scale, hub::head_line(rect, scale));
-        pen.text(at, At::Left, says, 12.0, Weight::Regular, color, rect.width() - 46.0 * scale);
+        if let Some((says, color)) = said {
+            let at = pos2(rect.left() + 29.0 * scale, y);
+            pen.text(at, At::Left, says, 12.0, Weight::Regular, color, rect.width() - 46.0 * scale);
+        } else {
+            let mut x = rect.left() + 17.0 * scale;
+            for (name, inputs) in [("Outputs", false), ("Inputs", true)] {
+                let at = pos2(x, y - 2.0 * scale);
+                let (clicked, width) = hub::chip(ui, &pen, at, name, name, None, inputs == self.inputs);
+                x += width + 8.0 * scale;
+                if clicked {
+                    self.side(inputs);
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
 
         let listed = self.listed();
         if listed.is_empty() && !self.listing {
-            let none = if self.prompt.searching() { "Nothing found" } else { "No outputs" };
+            let none = match (self.prompt.searching(), self.inputs) {
+                (true, _) => "Nothing found",
+                (false, false) => "No outputs",
+                (false, true) => "No inputs",
+            };
             let at = room.min + vec2(12.0, 18.0) * scale;
             pen.text(at, At::Left, none, 14.0, Weight::Regular, oled::DIM, room.width());
         }
@@ -170,7 +224,14 @@ mod tests {
 
     #[test]
     fn another_device_is_set_once_and_the_default_is_left() {
-        let output = |name: &str, default| Output { name: name.into(), description: name.into(), default };
+        let output = |name: &str, default| Output {
+            name: name.into(),
+            description: name.into(),
+            default,
+            input: false,
+            level: None,
+            muted: false,
+        };
         let mut outputs = Outputs::default();
         outputs.got(Event::Listed(vec![output("speakers", true), output("headset", false)]));
         assert_eq!(outputs.pick(0), None);

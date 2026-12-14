@@ -38,6 +38,11 @@ impl App {
         config::switch(self.name, key)
     }
 
+    /// The config's whole-number `key`, one of `others`; `None` without a config or without the key.
+    pub fn number(self, key: &str) -> Result<Option<u32>, String> {
+        config::count(self.name, key)
+    }
+
     /// The config's text `key`, one of `others` or `wallpaper` itself (so: whether the app has one of its own); `None`
     /// without a config or without the key.
     pub fn text(self, key: &str) -> Result<Option<String>, String> {

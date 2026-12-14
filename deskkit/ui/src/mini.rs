@@ -184,6 +184,86 @@ pub fn info(ui: &mut Ui, areas: &Areas, time: &str, date: &str, pairs: &[(String
     }
 }
 
+/// The most processors whose figures are written under their bars.
+const NUMBERED: usize = 16;
+
+/// The header of the processes: the time, and each processor's load as a bar.
+pub fn cores(ui: &mut Ui, areas: &Areas, time: &str, date: &str, reading: &Reading) {
+    let pen = Pen::new(ui, areas.scale);
+    split(&pen, areas);
+    clock(&pen, areas, time, date);
+    let u = areas.scale;
+    let at = |x: f32, y: f32| areas.head.min + vec2(x, y) * u;
+    let right = SIZE.x - 21.0;
+    let name = format!("CPU {:.0}%", reading.cpu * 100.0);
+    pen.text(at(BESIDE, 30.0), At::Left, &name, 11.0, Weight::SemiBold, oled::DIM, 160.0 * u);
+    let mut said = Vec::new();
+    if let Some(mhz) = reading.frequency {
+        said.push(format!("{:.1} GHz", mhz as f32 / 1000.0));
+    }
+    if let Some(degrees) = reading.temperature {
+        said.push(format!("{degrees:.0} °C"));
+    }
+    said.push(format!("load {:.2}", reading.load));
+    pen.text(at(right, 30.0), At::Right, &said.join(" · "), 12.0, Weight::Regular, oled::DIM, 320.0 * u);
+    let count = reading.cores.len();
+    if count == 0 {
+        return;
+    }
+    let gap = if count > 32 { 1.0 } else { 4.0 };
+    let width = ((right - BESIDE - gap * (count - 1) as f32) / count as f32).min(80.0);
+    let numbered = count <= NUMBERED;
+    let (top, bottom) = (46.0, if numbered { 112.0 } else { 128.0 });
+    for (i, &load) in reading.cores.iter().enumerate() {
+        let x = BESIDE + i as f32 * (width + gap);
+        let room = Rect::from_min_max(at(x, top), at(x + width, bottom));
+        let round = (width / 3.0).min(3.0);
+        pen.plate(room, round, oled::RAISE);
+        let lit = room.height() * load.clamp(0.0, 1.0);
+        if lit >= 1.0 {
+            let bar = Rect::from_min_max(pos2(room.left(), room.bottom() - lit), room.max);
+            pen.plate(bar, round.min(lit / 2.0), oled::INK);
+        }
+        if numbered {
+            let number = format!("{:.0}", load * 100.0);
+            let middle = at(x + width / 2.0, 127.0);
+            pen.text(middle, At::Center, &number, 11.0, Weight::Regular, oled::DIM, (width + gap) * u);
+        }
+    }
+}
+
+/// A device in use: its name, its level (0 to 1, more where amplified) and whether it is silenced.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sound {
+    pub name: String,
+    pub level: Option<f32>,
+    pub muted: bool,
+}
+
+/// The header of the sound: the time, and the output and the input in use with their levels.
+pub fn sound(ui: &mut Ui, areas: &Areas, time: &str, date: &str, output: Option<&Sound>, input: Option<&Sound>) {
+    let pen = Pen::new(ui, areas.scale);
+    split(&pen, areas);
+    clock(&pen, areas, time, date);
+    let u = areas.scale;
+    let at = |x: f32, y: f32| areas.head.min + vec2(x, y) * u;
+    let right = SIZE.x - 21.0;
+    for (name, device, top) in [("OUTPUT", output, 30.0), ("INPUT", input, 88.0)] {
+        pen.text(at(BESIDE, top), At::Left, name, 11.0, Weight::SemiBold, oled::DIM, 70.0 * u);
+        let said = match device {
+            None => "none",
+            Some(d) => &d.name,
+        };
+        let room = (right - BESIDE - 70.0) * u;
+        pen.text(at(BESIDE + 70.0, top), At::Left, said, 14.0, Weight::Medium, oled::INK, room);
+        let Some(Sound { level: Some(level), muted, .. }) = device else { continue };
+        let bar = Rect::from_min_size(at(BESIDE, top + 18.0), vec2(right - BESIDE - 70.0, 4.0) * u);
+        pen.bar(bar, if *muted { 0.0 } else { level.clamp(0.0, 1.0) });
+        let figure = if *muted { "muted".to_string() } else { format!("{:.0}%", level * 100.0) };
+        pen.text(at(right, top + 20.0), At::Right, &figure, 12.5, Weight::Regular, oled::DIM, 60.0 * u);
+    }
+}
+
 /// The keybinds list over the whole card, in two columns: `hub::keys`' list for a card that is wide and not tall.
 pub fn keys(ui: &mut Ui, areas: &Areas, keys: &Keymap, sorts: &[(char, &str)], processes: bool) {
     let u = areas.scale;

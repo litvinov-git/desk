@@ -23,3 +23,8 @@ those are written. Rows come and go with what is chosen (security, EAP method, I
 typed into: `s` save, `c` connect (saving first), `x` forget; Esc goes back, and with unsaved changes says so and goes
 back the second time. An enterprise network opens this instead of asking a password. "Add" also makes wired and WireGuard
 connections and imports a VPN file.
+
+## Search and panels
+
+The search is open at first, and closes when the first list of networks shows one that is joined, if nothing was typed.
+Shift with left or right (`panel`) goes to the list before or after.

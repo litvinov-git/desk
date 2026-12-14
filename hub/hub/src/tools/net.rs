@@ -2,6 +2,7 @@
 
 use deskkit::{
     keys::Keymap,
+    nav::Direction,
     networks::{Act, Networks},
     prompt::Prompt,
 };
@@ -67,6 +68,10 @@ impl Tool for Net {
 
     fn leave(&mut self) {
         self.widget.leave();
+    }
+
+    fn panel(&mut self, way: Direction) -> bool {
+        self.widget.panel(way)
     }
 
     fn event(&mut self, event: &Event, keys: &Keymap) -> bool {

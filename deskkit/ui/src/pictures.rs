@@ -68,13 +68,14 @@ pub struct Pictures {
     note: Option<String>,
     /// The highlight is still to be put on the wallpaper in use.
     arriving: bool,
+    /// The directory shown, as a place among `folders` with all of them before it.
+    shown: usize,
 }
 
 impl Default for Pictures {
     /// The search open, the list awaited.
     fn default() -> Self {
         let mut prompt = Prompt::lit();
-        prompt.open_search();
         prompt.top = true;
         Self {
             prompt,
@@ -86,6 +87,7 @@ impl Default for Pictures {
             error: None,
             note: None,
             arriving: false,
+            shown: 0,
         }
     }
 }
@@ -117,12 +119,49 @@ impl Pictures {
         (self.pictures.len(), current.map(|p| p.name.as_str()))
     }
 
-    /// The pictures listed, as positions in the list: all of them, or the search's matches, best first.
-    pub fn listed(&self) -> Vec<usize> {
-        if !self.prompt.searching() {
-            return (0..self.pictures.len()).collect();
+    /// The directories under the wallpapers' own that hold pictures, in order.
+    pub fn folders(&self) -> Vec<&str> {
+        let mut folders: Vec<&str> = self.pictures.iter().filter_map(|p| folder_of(&p.name)).collect();
+        folders.sort_unstable_by_key(|f| f.to_lowercase());
+        folders.dedup();
+        folders
+    }
+
+    /// The directory shown alone, if one is.
+    fn only(&self) -> Option<&str> {
+        self.shown.checked_sub(1).and_then(|at| self.folders().get(at).copied())
+    }
+
+    /// Shows the directory at `at` alone, or all of them at 0.
+    fn show_folder(&mut self, at: usize) {
+        if at != self.shown {
+            self.shown = at;
+            (self.prompt.selected, self.prompt.top, self.arriving) = (0, true, true);
         }
-        fuzzy(self.pictures.iter().map(|p| p.name.as_str()), &self.prompt.query)
+    }
+
+    /// Shift with a motion: the directory before or after. Says whether there is any to go to.
+    pub fn panel(&mut self, way: Direction) -> bool {
+        let count = self.folders().len() + 1;
+        if count == 1 {
+            return false;
+        }
+        let step = if way.is_backward() { count - 1 } else { 1 };
+        self.show_folder((self.shown + step) % count);
+        true
+    }
+
+    /// The pictures listed, as positions in the list: all of those of the directory shown, or the search's matches among
+    /// them, best first.
+    pub fn listed(&self) -> Vec<usize> {
+        let only = self.only();
+        let within = |name: &str| only.is_none_or(|folder| folder_of(name) == Some(folder));
+        let all: Vec<usize> = (0..self.pictures.len()).filter(|&i| within(&self.pictures[i].name)).collect();
+        if !self.prompt.searching() {
+            return all;
+        }
+        let found = fuzzy(all.iter().map(|&i| self.pictures[i].name.as_str()), &self.prompt.query);
+        found.into_iter().map(|at| all[at]).collect()
     }
 
     /// A key while the grid has the focus. Says whether the keybinds list was asked for.
@@ -182,8 +221,15 @@ impl Pictures {
             _ if self.listing => ("Listing…", oled::DIM),
             _ => ("Picture", oled::DIM),
         };
-        let at = pos2(rect.left() + 29.0 * scale, hub::head_line(rect, scale));
-        pen.text(at, At::Left, says, 12.0, Weight::Regular, color, rect.width() - 46.0 * scale);
+        let folders: Vec<String> = self.folders().iter().map(|f| f.to_string()).collect();
+        // The directories take the head's line while there is nothing to say.
+        if folders.is_empty() || self.error.is_some() || self.note.is_some() || self.busy {
+            let at = pos2(rect.left() + 29.0 * scale, hub::head_line(rect, scale));
+            pen.text(at, At::Left, says, 12.0, Weight::Regular, color, rect.width() - 46.0 * scale);
+        } else if let Some(at) = chips(ui, &pen, rect, scale, &folders, self.shown) {
+            self.show_folder(at);
+            ui.ctx().request_repaint();
+        }
 
         let listed = self.listed();
         // On the first list the highlight starts on the wallpaper in use.
@@ -212,14 +258,53 @@ impl Pictures {
         let lit = focused && self.prompt.item;
         let pictures = &self.pictures;
         let current = self.current.as_deref();
+        // In one directory its name says nothing on every tile.
+        let cut = self.only().map_or(0, |folder| folder.len() + 1);
         let picked = items::grid(&mut area, &mut self.prompt, lit, pointed, listed.len(), &opts, |ui, i, fit, lit| {
             let picture = &pictures[listed[i]];
             let in_use = if Some(picture.path.as_path()) == current { "in use" } else { "" };
             let texture = thumbnail(&picture.path);
-            grid::cell(ui, fit, lit, Picture::from(texture.as_ref()), &picture.name, in_use)
+            grid::cell(ui, fit, lit, Picture::from(texture.as_ref()), &picture.name[cut..], in_use)
         });
         picked.and_then(|at| listed.get(at)).copied().and_then(|i| self.pick(i))
     }
+}
+
+/// The directory part of a picture's name; `None` for one that is in the wallpapers' own.
+fn folder_of(name: &str) -> Option<&str> {
+    name.rsplit_once('/').map(|(folder, _)| folder)
+}
+
+/// "All" and the directories as chips on the head's line, the one shown filled. Where they do not fit, the first ones
+/// give way to it. Returns the place of one that was clicked.
+fn chips(ui: &mut Ui, pen: &Pen, card: Rect, unit: f32, folders: &[String], shown: usize) -> Option<usize> {
+    let names: Vec<&str> = std::iter::once("All").chain(folders.iter().map(String::as_str)).collect();
+    let wide: Vec<f32> = names
+        .iter()
+        .map(|name| {
+            let font = pen.font(13.0, Weight::SemiBold);
+            pen.painter.layout_no_wrap((*name).into(), font, oled::INK).size().x + 36.0 * unit
+        })
+        .collect();
+    let room = card.width() - 34.0 * unit;
+    let mut first = 0;
+    while first < shown && wide[first..=shown].iter().sum::<f32>() > room {
+        first += 1;
+    }
+    let mut x = card.left() + 17.0 * unit;
+    let mut picked = None;
+    for (at, name) in names.iter().enumerate().skip(first) {
+        if x + wide[at] - 8.0 * unit > card.right() - 17.0 * unit {
+            break;
+        }
+        let y = hub::head_line(card, unit) - 2.0 * unit;
+        let (clicked, width) = hub::chip(ui, pen, pos2(x, y), name, name, None, at == shown);
+        x += width + 8.0 * unit;
+        if clicked {
+            picked = Some(at);
+        }
+    }
+    picked
 }
 
 /// The head's line for apps whose own config keeps another wallpaper than the desktop's, `files` being those configs.

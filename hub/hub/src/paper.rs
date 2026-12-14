@@ -1,5 +1,5 @@
-//! The hub's config (`~/.config/desk/hub.toml`, the `wallpaper` crate): the wallpaper, and whether there is a processes'
-//! column. A thread of its own follows it, has the pictures prepared by `hub wallpaper` when it asks for others, and says
+//! The hub's config (`~/.config/desk/hub.toml`, the `wallpaper` crate): the wallpaper, whether there is a processes'
+//! column, and how typing opens a tool. A thread of its own follows it, has the pictures prepared by `hub wallpaper` when it asks for others, and says
 //! when something changed; the frame reads the picture for its screen and keeps it as a texture.
 
 use std::{
@@ -9,24 +9,40 @@ use std::{
     time::SystemTime,
 };
 
+use deskkit::actions::Opening;
 use egui::{Color32, ColorImage, Context, TextureHandle, TextureOptions};
 
 /// The key that leaves the processes' column out.
 const PROCESSES: &str = "processes";
 /// The key that names the directory `pic` picks wallpapers from.
 pub const WALLPAPERS: &str = "wallpapers";
-pub const WALLPAPER: wallpaper::App =
-    wallpaper::App { name: "hub", scaled: true, others: &[PROCESSES, WALLPAPERS, crate::clips::SAVE] };
+/// The keys of how typing in the actions opens one: without Enter, from how many letters, with slips forgiven.
+const AT_ONCE: &str = "open_at_once";
+const LETTERS: &str = "open_letters";
+const TYPOS: &str = "open_typos";
+pub const WALLPAPER: wallpaper::App = wallpaper::App {
+    name: "hub",
+    scaled: true,
+    others: &[PROCESSES, WALLPAPERS, AT_ONCE, LETTERS, TYPOS, crate::clips::SAVE],
+};
+
+/// What the config says of the hub itself.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct Settings {
+    /// The processes have a column.
+    pub processes: bool,
+    pub opening: Opening,
+}
 
 /// Which pictures are to be shown: when they were prepared, or none.
 type Version = Option<SystemTime>;
 
 pub struct Paper {
     ask: Sender<()>,
-    answer: Receiver<(Version, bool)>,
+    answer: Receiver<(Version, Settings)>,
     directory: Option<PathBuf>,
     version: Version,
-    processes: bool,
+    settings: Settings,
     /// By the screen's size in pixels.
     textures: HashMap<[u32; 2], Option<TextureHandle>>,
 }
@@ -37,9 +53,15 @@ fn version() -> Option<Version> {
     Some(asked.and_then(|_| wallpaper::prepared(&WALLPAPER.directory()?)))
 }
 
-/// Whether the config asks for the processes' column; without a word on it, it does not.
-fn processes() -> Result<bool, String> {
-    Ok(WALLPAPER.switch(PROCESSES)?.unwrap_or(false))
+/// The settings as the config has them; what it says nothing of is the default.
+pub fn settings() -> Result<Settings, String> {
+    let default = Opening::default();
+    let opening = Opening {
+        at_once: WALLPAPER.switch(AT_ONCE)?.unwrap_or(default.at_once),
+        letters: WALLPAPER.number(LETTERS)?.map_or(default.letters, |n| n as usize),
+        typos: WALLPAPER.switch(TYPOS)?.unwrap_or(default.typos),
+    };
+    Ok(Settings { processes: WALLPAPER.switch(PROCESSES)?.unwrap_or(false), opening })
 }
 
 impl Paper {
@@ -49,15 +71,15 @@ impl Paper {
         let (tell, answer) = channel();
         // What is prepared already is in the first frame.
         let first = version().flatten();
-        let column = processes().unwrap_or(false);
+        let start = settings().unwrap_or_default();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let (mut tried, mut told, mut complaint) = (None, (first, column), String::new());
+            let (mut tried, mut told, mut complaint) = (None, (first, start), String::new());
             while asked.recv().is_ok() {
                 // Those that piled up while a picture was prepared are one.
                 while asked.try_recv().is_ok() {}
                 let mut trouble = WALLPAPER.refresh(&mut tried).err().unwrap_or_default();
-                let column = processes().unwrap_or_else(|err| {
+                let read = settings().unwrap_or_else(|err| {
                     trouble = err;
                     told.1
                 });
@@ -65,7 +87,7 @@ impl Paper {
                     eprintln!("hub: {trouble}");
                 }
                 complaint = trouble;
-                let now = (version().unwrap_or(told.0), column);
+                let now = (version().unwrap_or(told.0), read);
                 if now != told {
                     told = now;
                     if tell.send(now).is_err() {
@@ -77,7 +99,7 @@ impl Paper {
         });
         let _ = ask.send(());
         let directory = WALLPAPER.directory();
-        Self { ask, answer, directory, version: first, processes: column, textures: HashMap::new() }
+        Self { ask, answer, directory, version: first, settings: start, textures: HashMap::new() }
     }
 
     /// Has the thread look again.
@@ -87,18 +109,17 @@ impl Paper {
 
     /// Whether there is something else to show since last asked.
     pub fn changed(&mut self) -> bool {
-        let Some((version, processes)) = self.answer.try_iter().last() else { return false };
+        let Some((version, settings)) = self.answer.try_iter().last() else { return false };
         if version != self.version {
             self.version = version;
             self.textures.clear();
         }
-        self.processes = processes;
+        self.settings = settings;
         true
     }
 
-    /// Whether the processes have a column.
-    pub fn processes(&self) -> bool {
-        self.processes
+    pub fn settings(&self) -> Settings {
+        self.settings
     }
 
     /// The picture for a screen of `size` pixels.

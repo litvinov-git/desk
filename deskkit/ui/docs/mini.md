@@ -16,3 +16,9 @@ a smaller rectangle. Black with a thin border, round corners, a thin line under 
 - `list_unit(areas, ctx)`: the unit of the list in the body: nine tenths of the card's, with the UI zoom.
 
 Gallery specimens: `hub mini`, `hub mini bare`, `hub mini info`, `hub mini info long`, `hub mini keys`.
+
+## Headers of tools
+
+`cores` is the header over the processes: every processor's load as a bar, its figure under it up to 16 of them.
+`sound` is the one over the sound devices: the output and the input in use, with their levels (`Sound`). Both keep the
+clock at the left.

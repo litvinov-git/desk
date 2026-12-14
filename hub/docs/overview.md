@@ -76,3 +76,19 @@ EGL. Source in `hub/src/`:
 - No recents or favourites, no localized names. SVG icons with an embedded raster picture come out empty (`resvg` is
   built without `raster-images`).
 - The layer surface gets its output from `wl_output`; a hot-plugged output gets a surface when it appears.
+
+## Tools: opening, leaving, panels
+
+- A tool opens as soon as what is typed in the actions can only mean it (`deskkit/ui/docs/menu.md`). In `hub.toml`,
+  followed while the hub runs: `open_at_once = false` asks for Enter again, `open_letters = 3` waits for that many
+  letters (default 1), `open_typos = false` forgives no slip.
+- In a tool the first Esc leaves the search field, so that the motion keys move; the next closes it or leaves the tool.
+  Sound, Bluetooth and the pictures start with no search; the networks keep theirs only while none is joined.
+- Shift with a motion goes first to the tool's panels (`Tool::panel`: the pictures' directories, outputs and inputs,
+  the network lists), then to the hub's columns.
+- `mpd` (`tools/mpd.rs`) is the player's own view (`mpdgrid::Player`, `player/egui` as a library) on the whole screen,
+  or on the whole of the mini hub's card, one page at a time there. It reads the player's config
+  (`~/.config/mpdgrid/config.toml`), connects while it is shown and registers no media controls. It has the player's
+  keys, and the hub sees only the Esc that leaves it.
+- The mini hub's header says what the tool's subject is (`Tool::header`): processors over `top`, the devices in use over
+  `audio`.

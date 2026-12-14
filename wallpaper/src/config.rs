@@ -64,6 +64,18 @@ pub(crate) fn word(name: &str, key: &str) -> Result<Option<String>, String> {
     string(&text, key).map_err(|err| format!("{}: {err}", path.display()))
 }
 
+/// A whole number of the app's own in the same file; `None` without a config or without the key.
+pub(crate) fn count(name: &str, key: &str) -> Result<Option<u32>, String> {
+    let Some((text, path, _)) = text(name)? else { return Ok(None) };
+    whole(&text, key).map_err(|err| format!("{}: {err}", path.display()))
+}
+
+fn whole(text: &str, key: &str) -> Result<Option<u32>, String> {
+    let table: toml::Table = toml::from_str(text).map_err(|err| err.to_string())?;
+    let whole = |value: &toml::Value| value.as_integer().and_then(|n| u32::try_from(n).ok());
+    table.get(key).map(|value| whole(value).ok_or_else(|| format!("{key} is a whole number"))).transpose()
+}
+
 fn string(text: &str, key: &str) -> Result<Option<String>, String> {
     let table: toml::Table = toml::from_str(text).map_err(|err| err.to_string())?;
     let string = |value: &toml::Value| value.as_str().map(str::to_string);
@@ -163,6 +175,8 @@ mod tests {
         assert_eq!(string("mine = \"a\"", "mine"), Ok(Some("a".into())));
         assert_eq!(string("blur = 3", "mine"), Ok(None));
         assert!(string("mine = 1", "mine").is_err());
+        assert_eq!(whole("mine = 2", "mine"), Ok(Some(2)));
+        assert!(whole("mine = -1", "mine").is_err() && whole("mine = true", "mine").is_err());
         let picture = |path: &str, options| Ok(Some(Picture { path: path.into(), options }));
         assert_eq!(parse("wallpaper = \"~/a.jpg\""), picture("/home/a/a.jpg", Options::default()));
         let sharp = Options { blur: 0.0, dim: 30 };

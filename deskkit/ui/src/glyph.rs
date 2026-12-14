@@ -39,6 +39,8 @@ pub enum Glyph {
     Picture,
     Phone,
     Gamepad,
+    /// Two joined notes, for the music.
+    Music,
 }
 
 /// Draws `glyph` centred on `centre`, `size` points square.
@@ -97,6 +99,11 @@ pub fn paint(painter: &Painter, glyph: Glyph, centre: Pos2, size: f32, color: Co
             line(&[(4.5, 7.5), (6.5, 7.5)]);
             line(&[(5.5, 6.5), (5.5, 8.5)]);
             line(&[(10.0, 7.5), (11.5, 7.5)]);
+        }
+        Glyph::Music => {
+            circle(4.5, 12.0, 2.0);
+            circle(11.5, 11.0, 2.0);
+            line(&[(6.5, 12.0), (6.5, 4.0), (13.5, 3.0), (13.5, 11.0)]);
         }
         Glyph::Clipboard => {
             rect(3.5, 3.0, 9.0, 11.5);

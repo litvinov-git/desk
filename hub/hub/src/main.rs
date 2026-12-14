@@ -23,7 +23,7 @@ mod wl;
 mod zoom;
 
 const USAGE: &str = "usage: hub [--list]
-       hub mini [apps|menu|top|net|blu|audio|clp|wrk|pic]
+       hub mini [apps|menu|top|net|blu|audio|clp|wrk|pic|mpd]
                         show the running hub's mini card, or put it away
        hub wallpaper    prepare the wallpaper now (the hub also does, when the config has changed)
 The wallpaper, its blur and dimming are set in ~/.config/desk/theme.toml, and ~/.config/desk/hub.toml overrides them:

@@ -285,7 +285,6 @@ impl Default for Devices {
     /// The search open, the first device highlighted, the list awaited.
     fn default() -> Self {
         let mut prompt = Prompt::lit();
-        prompt.open_search();
         prompt.top = true;
         Self {
             prompt,
@@ -989,6 +988,7 @@ mod tests {
     #[test]
     fn scan_and_power_are_letters_once_the_search_is_left() {
         let mut d = listed();
+        press(&mut d, Key::F);
         assert_eq!(press(&mut d, Key::S), None, "typed");
         press(&mut d, Key::Escape);
         assert_eq!(press(&mut d, Key::S), Some(Act::Scan(true)));
