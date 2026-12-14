@@ -3,6 +3,7 @@
 
 use crate::{
     glyph::Glyph,
+    hub::Place,
     hub::{self, Doing},
     input, items,
     keys::Keymap,
@@ -10,7 +11,7 @@ use crate::{
     routing::Listed,
     search, theme,
 };
-use egui::{Rect, Ui};
+use egui::Ui;
 
 /// A widget to show, or something to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,18 +251,8 @@ impl Menu {
     }
 
     /// Draws the card in `rect`. Returns the action picked by Enter or a click, or by what has just been typed.
-    #[allow(clippy::too_many_arguments)]
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        rect: Rect,
-        scale: f32,
-        unit: f32,
-        keys: &Keymap,
-        focused: bool,
-        pointed: bool,
-        help: bool,
-    ) -> Option<Action> {
+    pub fn show(&mut self, ui: &mut Ui, place: Place) -> Option<Action> {
+        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
         let doing = Doing::of(&self.prompt, focused, help);
         let typed = focused && self.prompt.takes_text();
         let prompt = &mut self.prompt;

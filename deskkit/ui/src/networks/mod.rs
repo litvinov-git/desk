@@ -25,6 +25,7 @@ use crate::{
     nav::Direction,
     prompt::{Mode, Prompt},
     routing,
+    routing::Over,
     search::fuzzy,
 };
 use egui::{Event as Input, Key};
@@ -499,19 +500,18 @@ impl Networks {
             return (self.type_password(event), false);
         }
         if let Some(item) = self.asking.clone() {
-            if input::plain(event, Key::Escape) {
-                self.asking = None;
-                return (None, false);
-            }
             if let Some(letter) = input::typed(event)
                 && let Some(&(verb, ..)) = VERBS.iter().find(|v| v.1 == letter && self.verbs(&item).contains(&v.0))
             {
                 return (self.carry(verb, item), false);
             }
-            match routing::command(keys, event, Some(&self.prompt)) {
-                routing::Command::Move(crate::nav::Nav::Enter) => return (None, false),
-                routing::Command::Move(_) => self.asking = None,
-                _ => return (None, false),
+            match routing::over(keys, event, &self.prompt) {
+                Over::Dismiss => {
+                    self.asking = None;
+                    return (None, false);
+                }
+                Over::Move => self.asking = None,
+                Over::Stay => return (None, false),
             }
         }
         if !self.prompt.takes_text() {

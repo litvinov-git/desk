@@ -3,6 +3,7 @@
 //! app does it and tells what came of it ([`Windows::got`]).
 
 use crate::{
+    hub::Place,
     hub::{self, At, Doing, Pen},
     input, items,
     keys::Keymap,
@@ -11,7 +12,7 @@ use crate::{
     search, theme,
     theme::oled,
 };
-use egui::{Event as Input, Key, Rect, TextureHandle, Ui, pos2, vec2};
+use egui::{Event as Input, Key, TextureHandle, Ui, pos2};
 use fastframe_fonts::Weight;
 
 /// The key that closes the highlighted window, besides Delete.
@@ -125,19 +126,13 @@ impl Windows {
     }
 
     /// Draws the card in `rect`; `icon` gives the picture of an application id. Returns what a key or a click asks for.
-    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut Ui,
-        rect: Rect,
-        scale: f32,
-        unit: f32,
-        keys: &Keymap,
-        focused: bool,
-        pointed: bool,
-        help: bool,
+        place: Place,
         mut icon: impl FnMut(&egui::Context, &str) -> Option<TextureHandle>,
     ) -> Option<Act> {
+        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
         let doing = Doing::of(&self.prompt, focused, help);
         let typed = focused && self.prompt.takes_text();
         let count = if self.known { self.windows.len() } else { 0 };
@@ -147,15 +142,8 @@ impl Windows {
             prompt.search_box(ui, "windows", room, font, &hint, focused);
         });
         let listed = self.listed();
-        if self.prompt.top {
-            self.chosen = None;
-        }
         // The highlight goes with its window when a new list moves it.
-        if let Some(at) = self.chosen.and_then(|c| listed.iter().position(|&i| self.windows[i].id == c))
-            && at != self.prompt.selected
-        {
-            (self.prompt.selected, self.prompt.reveal) = (at, true);
-        }
+        self.prompt.keep_on(&mut self.chosen, |&c| listed.iter().position(|&i| self.windows[i].id == c));
 
         let pen = Pen::new(ui, scale);
         let y = hub::head_line(rect, scale);
@@ -168,11 +156,9 @@ impl Windows {
         let mut wide = rect.width() - 46.0 * scale;
         let mut clicked = false;
         if self.error.is_none() && !listed.is_empty() {
-            // A little smaller than the chips elsewhere, to stay between the lines.
-            let small = Pen { unit: scale * 0.85, ..pen.clone() };
+            let small = pen.small();
             let key = (doing == Doing::Browsing).then_some(CLOSE);
-            let font = small.font(13.0, Weight::Regular);
-            let width = small.painter.layout_no_wrap("Close".into(), font, oled::DIM).size().x + 28.0 * small.unit;
+            let width = hub::chip_width(&small, "Close", key);
             let at = pos2(rect.right() - 17.0 * scale - width, y);
             (clicked, _) = hub::chip(ui, &small, at, "close", "Close", key, false);
             wide -= width + 8.0 * scale;
@@ -181,8 +167,7 @@ impl Windows {
 
         if listed.is_empty() && self.known {
             let none = if self.prompt.searching() { "Nothing found" } else { "No windows" };
-            let at = room.min + vec2(12.0, 18.0) * scale;
-            pen.text(at, At::Left, none, 14.0, Weight::Regular, oled::DIM, room.width());
+            hub::nothing(&pen, room, none);
         }
         let size = ROW * unit / theme::metrics(ui.ctx()).row;
         let mut list = hub::list_ui(ui, room, "windows");
@@ -229,6 +214,8 @@ impl Windows {
 
 #[cfg(test)]
 mod tests {
+    use egui::{Rect, vec2};
+
     use super::*;
 
     fn window(id: u64, app: &str, title: &str) -> Window {
@@ -255,7 +242,11 @@ mod tests {
         let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 400.0));
         let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
         let mut output = ctx.run_ui(input, |ui| {
-            act = windows.show(ui, screen, 1.0, 1.0, &keys, true, false, false, |_, _| None);
+            act = windows.show(
+                ui,
+                Place { rect: screen, scale: 1.0, unit: 1.0, keys: &keys, focused: true, pointed: false, help: false },
+                |_, _| None,
+            );
         });
         output.textures_delta.clear();
         act

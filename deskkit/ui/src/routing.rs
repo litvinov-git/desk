@@ -32,6 +32,27 @@ pub enum Command {
     Other,
 }
 
+/// What a key does to something open over a list, an item's actions or a question, when it is none of its letters.
+pub enum Over {
+    /// Esc: give it up.
+    Dismiss,
+    /// A move: it is given up, and the list may make the move.
+    Move,
+    /// It stays open. Enter is here: it may be the one that opened it, pressed again, so it never confirms or moves.
+    Stay,
+}
+
+/// See [`Over`].
+pub fn over<T>(keys: &Keymap, event: &Event, prompt: &Prompt<T>) -> Over {
+    if crate::input::plain(event, egui::Key::Escape) {
+        return Over::Dismiss;
+    }
+    match command(keys, event, Some(prompt)) {
+        Command::Move(nav) if nav != Nav::Enter => Over::Move,
+        _ => Over::Stay,
+    }
+}
+
 /// Which command `event` is, given the prompt of the focused page (`None` for a page without one). While a prompt takes
 /// letters only moves (Enter, the arrows) and Esc are commands; the rest is [`Command::Other`].
 pub fn command<T>(keys: &Keymap, event: &Event, prompt: Option<&Prompt<T>>) -> Command {

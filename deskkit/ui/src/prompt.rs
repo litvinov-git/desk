@@ -106,6 +106,19 @@ impl<T> Prompt<T> {
         !std::mem::replace(&mut self.item, true)
     }
 
+    /// The highlight goes with its item when a new list orders them differently: `chosen` is what it was on, and
+    /// `position` finds that in the list as it is now. A highlight sent to the top is on nothing in particular.
+    pub fn keep_on<K>(&mut self, chosen: &mut Option<K>, position: impl FnOnce(&K) -> Option<usize>) {
+        if self.top {
+            *chosen = None;
+        }
+        if let Some(at) = chosen.as_ref().and_then(position)
+            && at != self.selected
+        {
+            (self.selected, self.reveal) = (at, true);
+        }
+    }
+
     /// A move that is meant for the highlight: recorded unless the sort list is open, which takes letters only.
     pub fn go(&mut self, nav: Nav) {
         if self.mode != Mode::Sort {

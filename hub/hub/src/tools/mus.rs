@@ -3,11 +3,15 @@
 //! its own keys, as in its window; Esc or `q` with nothing open in it leaves it. It connects while it is shown, and registers
 //! no media controls: those are the player's own program's.
 
-use deskkit::{hub, keys::Keymap, prompt::Prompt};
+use deskkit::{
+    hub::{self, Place},
+    keys::Keymap,
+    prompt::Prompt,
+};
 use egui::{Context, Event, Key, Ui, UiBuilder};
 use mpdgrid::{Player, backend::Backend, config::Config};
 
-use super::{Place, Tool};
+use super::Tool;
 
 /// Narrower than this, in points, the two pages take turns.
 const BOTH: f32 = 1000.0;
@@ -59,8 +63,6 @@ impl Tool for Mus {
             }
         }
     }
-
-    fn update(&mut self) {}
 
     fn prompt(&self) -> &Prompt {
         &self.prompt

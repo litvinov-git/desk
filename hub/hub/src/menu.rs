@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use deskkit::actions::{Action, Menu, Opening};
+use deskkit::actions::{ACTIONS, Action, Menu, Opening};
 use egui::Context;
 use protocol::Command;
 
@@ -30,6 +30,35 @@ pub enum Pane {
     Mus,
 }
 
+/// The menu's widgets and what has the apps' place for each. A new one is also a field of `Panes`, in `tool_of` and in
+/// `shown_tool`, unless it is the hub's own.
+const WIDGETS: [(Action, Pane); 8] = [
+    (Action::Top, Pane::Top),
+    (Action::Net, Pane::Net),
+    (Action::Blu, Pane::Blu),
+    (Action::Aud, Pane::Aud),
+    (Action::Clp, Pane::Clp),
+    (Action::Wrk, Pane::Wrk),
+    (Action::Pic, Pane::Pic),
+    (Action::Mus, Pane::Mus),
+];
+
+impl Pane {
+    /// The widget an action shows; none for one that is done outside.
+    pub fn of(action: Action) -> Option<Pane> {
+        WIDGETS.iter().find(|w| w.0 == action).map(|w| w.1)
+    }
+
+    /// The pane called `name`: the apps, the menu, or a widget by the menu's name for it.
+    pub fn named(name: &str) -> Option<Pane> {
+        match name {
+            "apps" => Some(Pane::Apps),
+            "menu" => Some(Pane::Menu),
+            _ => ACTIONS.iter().find(|a| a.1 == name).and_then(|a| Pane::of(a.0)),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Panes {
     pub shown: Pane,
@@ -49,7 +78,7 @@ impl Panes {
     /// Lets the tools run their programs and threads: only on the hub that runs.
     /// Without `clipboard`, the clipboard's history is left alone: it is watched once in the process.
     pub fn go_live(&mut self, ctx: &Context, clipboard: bool) {
-        for pane in [Pane::Net, Pane::Blu, Pane::Aud, Pane::Clp, Pane::Wrk, Pane::Pic, Pane::Mus] {
+        for (_, pane) in WIDGETS {
             if pane == Pane::Clp && !clipboard {
                 continue;
             }
@@ -133,13 +162,7 @@ pub fn perform(action: Action) {
         // With systemd these are `systemctl`'s, and its `loginctl` has neither; elogind's `loginctl` has both.
         Action::Reboot => apps::run("systemctl reboot || loginctl reboot"),
         Action::Shut => apps::run("systemctl poweroff || loginctl poweroff"),
-        Action::Top
-        | Action::Net
-        | Action::Blu
-        | Action::Aud
-        | Action::Clp
-        | Action::Wrk
-        | Action::Pic
-        | Action::Mus => {}
+        // The widgets.
+        _ => {}
     }
 }

@@ -4,13 +4,14 @@ use std::collections::HashMap;
 
 use deskkit::{
     hub,
+    hub::Place,
     keys::Keymap,
     prompt::Prompt,
     windows::{Act, Windows},
 };
 use egui::{Context, Event, TextureHandle, TextureOptions, Ui};
 
-use super::{Header, Place, Tool};
+use super::{Header, Link, Tool, wake};
 use crate::{
     apps::{self, App},
     icons::{self, Lookup},
@@ -20,14 +21,10 @@ use crate::{
 #[derive(Default)]
 pub struct Wrk {
     pub widget: Windows,
-    live: Option<Context>,
-    picker: Option<Picker>,
+    pub link: Link<Picker, Act>,
     /// A window was gone to.
     done: bool,
     icons: Icons,
-    /// What was asked where nothing runs.
-    #[cfg(test)]
-    pub sent: Vec<Act>,
 }
 
 /// The pictures of the windows' applications, loaded once each. Empty where nothing runs.
@@ -74,38 +71,33 @@ fn app_of<'a>(apps: &'a [App], app: &str) -> Option<&'a App> {
 impl Wrk {
     fn ask(&mut self, act: Act) {
         self.done |= matches!(act, Act::Focus(_));
-        let Some(picker) = &self.picker else {
-            #[cfg(test)]
-            self.sent.push(act);
-            return;
-        };
-        picker.ask(act);
+        self.link.ask(act, Picker::ask);
     }
 }
 
 impl Tool for Wrk {
     fn go_live(&mut self, ctx: &Context) {
-        self.live = Some(ctx.clone());
+        self.link.go_live(ctx);
     }
 
     fn open(&mut self) {
         self.widget = Windows::default();
         self.done = false;
-        self.picker = self.live.clone().map(|ctx| Picker::new(move || ctx.request_repaint()));
-        if self.picker.is_some() {
+        self.link.open(|ctx| Picker::new(wake(ctx)));
+        if self.link.backend.is_some() {
             // Read anew: applications come and go.
             self.icons = Icons { apps: apps::load(), lookup: Some(Lookup::new()), textures: HashMap::new() };
         }
     }
 
     fn close(&mut self) {
-        self.picker = None;
+        self.link.close();
         self.widget = Windows::default();
         self.icons = Icons::default();
     }
 
     fn update(&mut self) {
-        for event in self.picker.iter().flat_map(Picker::take) {
+        for event in self.link.backend.iter().flat_map(Picker::take) {
             self.widget.got(event);
         }
     }
@@ -120,9 +112,7 @@ impl Tool for Wrk {
 
     fn show(&mut self, ui: &mut Ui, p: Place) {
         let icons = &mut self.icons;
-        let act = self
-            .widget
-            .show(ui, p.rect, p.scale, p.unit, p.keys, p.focused, p.pointed, p.help, |ctx, app| icons.get(ctx, app));
+        let act = self.widget.show(ui, p, |ctx, app| icons.get(ctx, app));
         if let Some(act) = act {
             self.ask(act);
         }
@@ -153,7 +143,7 @@ mod tests {
         assert!(!wrk.done());
         wrk.ask(Act::Focus(3));
         assert!(wrk.done() && !wrk.done());
-        assert_eq!(wrk.sent, [Act::Close(3), Act::Focus(3)]);
+        assert_eq!(wrk.link.sent, [Act::Close(3), Act::Focus(3)]);
     }
 
     #[test]

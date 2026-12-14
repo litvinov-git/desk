@@ -30,26 +30,8 @@ pub struct Ask {
     pub token: Option<String>,
 }
 
-/// The panes by name. What leaves the hub (the screenshot, the lock, the power) cannot be asked for from outside.
-const PANES: [(&str, Pane); 10] = [
-    ("apps", Pane::Apps),
-    ("menu", Pane::Menu),
-    ("top", Pane::Top),
-    ("net", Pane::Net),
-    ("blu", Pane::Blu),
-    ("aud", Pane::Aud),
-    ("clp", Pane::Clp),
-    ("wrk", Pane::Wrk),
-    ("pic", Pane::Pic),
-    ("mus", Pane::Mus),
-];
-
 /// The longest command taken.
 pub const LONGEST: usize = 512;
-
-pub fn pane(name: &str) -> Option<Pane> {
-    PANES.iter().find(|p| p.0 == name).map(|p| p.1)
-}
 
 pub fn parse(bytes: &[u8]) -> Option<Ask> {
     let text = std::str::from_utf8(bytes).ok()?;
@@ -59,7 +41,7 @@ pub fn parse(bytes: &[u8]) -> Option<Ask> {
         return None;
     }
     let pane = match words.next() {
-        Some(name) => Some(pane(name)?),
+        Some(name) => Some(Pane::named(name)?),
         None => None,
     };
     let token = (!token.is_empty()).then(|| token.to_string());

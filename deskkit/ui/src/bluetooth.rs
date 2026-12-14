@@ -7,15 +7,15 @@
 
 use crate::{
     glyph::Glyph,
+    hub::Place,
     hub::{self, At, Doing, Pen},
     input, items,
     keys::Keymap,
-    nav::Nav,
     prompt::Prompt,
+    routing::Over,
     routing::{self, Listed},
     search::fuzzy,
     theme::{self, oled},
-    widgets,
 };
 use egui::{Event as Input, Key, Rect, Sense, Ui, pos2, vec2};
 use fastframe_fonts::Weight;
@@ -389,10 +389,6 @@ impl Devices {
         if let Some(Open::Verbs(id) | Open::Forget(id)) = &self.open {
             let id = id.clone();
             let confirming = matches!(self.open, Some(Open::Forget(_)));
-            if input::plain(event, Key::Escape) {
-                self.open = None;
-                return (None, false);
-            }
             if confirming {
                 if letter == Some('x') {
                     return (self.forget(id), false);
@@ -402,10 +398,13 @@ impl Devices {
             {
                 return (self.carry(verb, id), false);
             }
-            match routing::command(keys, event, Some(&self.prompt)) {
-                routing::Command::Move(Nav::Enter) => return (None, false),
-                routing::Command::Move(_) => self.open = None,
-                _ => return (None, false),
+            match routing::over(keys, event, &self.prompt) {
+                Over::Dismiss => {
+                    self.open = None;
+                    return (None, false);
+                }
+                Over::Move => self.open = None,
+                Over::Stay => return (None, false),
             }
         }
         if input::plain(event, Key::Escape)
@@ -576,18 +575,8 @@ impl Devices {
     }
 
     /// Draws the card in `rect`. Returns what a click asks for.
-    #[allow(clippy::too_many_arguments)]
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        rect: Rect,
-        scale: f32,
-        unit: f32,
-        keys: &Keymap,
-        focused: bool,
-        pointed: bool,
-        help: bool,
-    ) -> Option<Act> {
+    pub fn show(&mut self, ui: &mut Ui, place: Place) -> Option<Act> {
+        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
         // With a question or a device's verbs open, the list's keys do nothing: none are shown.
         let taken = self.question.is_some() || self.open.is_some();
         let doing = if taken && focused && !help { Doing::Typing } else { Doing::of(&self.prompt, focused, help) };
@@ -611,15 +600,8 @@ impl Devices {
         let mut act = self.head(ui, &pen, rect, focused && doing == Doing::Browsing);
 
         let listed = self.listed();
-        if self.prompt.top {
-            self.chosen = None;
-        }
         // The highlight goes with its device when a new list orders them differently.
-        if let Some(at) = self.chosen.as_ref().and_then(|c| listed.iter().position(|&i| &self.devices[i].id == c))
-            && at != self.prompt.selected
-        {
-            (self.prompt.selected, self.prompt.reveal) = (at, true);
-        }
+        self.prompt.keep_on(&mut self.chosen, |c| listed.iter().position(|&i| &self.devices[i].id == c));
         if listed.is_empty() {
             let none = match self.adapter {
                 _ if self.listing => "",
@@ -629,8 +611,7 @@ impl Devices {
                 _ if self.scanning => "No devices yet",
                 _ => "No devices",
             };
-            let at = room.min + vec2(12.0, 18.0) * scale;
-            pen.text(at, At::Left, none, 14.0, Weight::Regular, oled::DIM, room.width());
+            hub::nothing(&pen, room, none);
         }
         let size = ROW * unit / theme::metrics(ui.ctx()).row;
         let mut list = hub::list_ui(ui, room, "bluetooth");
@@ -663,8 +644,7 @@ impl Devices {
         let u = pen.unit;
         let y = hub::head_line(rect, u);
         let (left, right) = (rect.left() + 29.0 * u, rect.right() - 17.0 * u);
-        // A little smaller than the chips elsewhere, to stay between the lines.
-        let small = Pen { unit: u * 0.85, ..pen.clone() };
+        let small = pen.small();
         let say = |text: &str, color, room: f32| {
             pen.text(pos2(left, y), At::Left, text, 12.0, Weight::Regular, color, room);
         };
@@ -701,8 +681,8 @@ impl Devices {
             Some(Open::Forget(id)) => {
                 let id = id.clone();
                 // At the other end from the chip that asked, so that a second click in place forgets nothing.
-                let cancel = chip_width(&small, "Cancel", None);
-                let forget = chip_width(&small, "Forget", Some('x'));
+                let cancel = hub::chip_width(&small, "Cancel", None);
+                let forget = hub::chip_width(&small, "Forget", Some('x'));
                 let x = right - cancel - 8.0 * u - forget;
                 say(&format!("Forget {}?", self.name(&id)), oled::INK, x - left - 12.0 * u);
                 let (yes, _) = hub::chip(ui, &small, pos2(x, y), "confirm", "Forget", Some('x'), false);
@@ -726,18 +706,18 @@ impl Devices {
         let mut x = right;
         let (mut act_power, mut act_scan, mut act_cancel) = (false, false, false);
         if pairing.is_some() {
-            x -= chip_width(&small, "Cancel", None);
+            x -= hub::chip_width(&small, "Cancel", None);
             act_cancel = hub::chip(ui, &small, pos2(x, y), "cancel", "Cancel", None, false).0;
             x -= 8.0 * u;
         } else {
             if let Some((name, on)) = power {
-                x -= chip_width(&small, name, None);
+                x -= hub::chip_width(&small, name, None);
                 let key = keyed.then_some(POWER);
                 act_power = hub::chip(ui, &small, pos2(x, y), "power", name, key, on).0;
                 x -= 8.0 * u;
             }
             if self.adapter == Adapter::On {
-                x -= chip_width(&small, "Scan", None);
+                x -= hub::chip_width(&small, "Scan", None);
                 let key = keyed.then_some(SCAN);
                 act_scan = hub::chip(ui, &small, pos2(x, y), "scan", "Scan", key, self.scanning).0;
                 x -= 8.0 * u;
@@ -819,7 +799,7 @@ impl Devices {
             Asked::Confirm(_) | Asked::Allow | Asked::Service(_) => &[("Yes", Some(YES)), ("No", Some(NO))],
             _ => &[("Cancel", None)],
         };
-        let total: f32 = chips.iter().map(|c| chip_width(pen, c.0, None) + 8.0 * u).sum::<f32>() - 8.0 * u;
+        let total: f32 = chips.iter().map(|c| hub::chip_width(pen, c.0, None) + 8.0 * u).sum::<f32>() - 8.0 * u;
         let (mut left, y) = (x - total / 2.0, room.top() + if code.is_some() { 132.0 } else { 88.0 } * u);
         let mut picked = None;
         for &(chip, key) in chips {
@@ -835,19 +815,6 @@ impl Devices {
             _ => self.answer(Reply::No),
         }
     }
-}
-
-/// How wide [`hub::chip`] draws a chip: a key that is not in its name is written before it.
-fn chip_width(pen: &Pen, name: &str, key: Option<char>) -> f32 {
-    let font = pen.font(13.0, Weight::Regular);
-    let text = match key {
-        Some(key) => {
-            let key = key.to_uppercase().to_string();
-            pen.painter.layout_job(widgets::marked(&key, name, font, oled::INK, oled::DIM, true))
-        }
-        None => pen.painter.layout_no_wrap(name.into(), font, oled::DIM),
-    };
-    text.size().x + 28.0 * pen.unit
 }
 
 /// A code in threes, to be read and compared.

@@ -2,17 +2,19 @@
 
 use deskkit::{
     clips::{Act, Clips},
+    hub::Place,
     keys::Keymap,
     prompt::Prompt,
 };
 use egui::{Context, Event, Ui};
 
-use super::{Header, Place, Tool};
+use super::{Header, Tool};
 use crate::clips::Watcher;
 
 #[derive(Default)]
 pub struct Clp {
     pub widget: Clips,
+    /// Unlike the other tools' backends it is started with the hub, to record from then on.
     watcher: Option<Watcher>,
     /// An entry was taken: the visit is over.
     taken: bool,
@@ -89,7 +91,7 @@ impl Tool for Clp {
     }
 
     fn show(&mut self, ui: &mut Ui, p: Place) {
-        let act = self.widget.show(ui, p.rect, p.scale, p.unit, p.keys, p.focused, p.pointed, p.help);
+        let act = self.widget.show(ui, p);
         if let Some(act) = act {
             self.ask(act);
         }

@@ -7,11 +7,12 @@
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
+    hub::Place,
     hub::{self, At, Doing, Pen},
     input, items,
     keys::Keymap,
-    nav::Nav,
     prompt::Prompt,
+    routing::Over,
     routing::{self, Listed},
     theme::{self, oled},
 };
@@ -209,11 +210,8 @@ impl Clips {
                 (self.clips, self.listing, self.found) = (clips, false, None);
                 self.clearing &= !self.clips.is_empty();
                 // The highlight goes with its entry when something new came above it.
-                let chosen = self.chosen.filter(|_| !self.prompt.top);
                 let listed = self.listed();
-                if let Some(at) = chosen.and_then(|id| listed.iter().position(|&i| self.clips[i].id == id)) {
-                    (self.prompt.selected, self.prompt.reveal) = (at, true);
-                }
+                self.prompt.keep_on(&mut self.chosen, |&id| listed.iter().position(|&i| self.clips[i].id == id));
             }
             Event::Off(why) => (self.off, self.listing) = (Some(why), false),
         }
@@ -282,18 +280,12 @@ impl Clips {
     pub fn event(&mut self, event: &Input, keys: &Keymap) -> (Option<Act>, bool) {
         let repeated = matches!(event, Input::Key { repeat: true, .. });
         if self.clearing {
-            if input::plain(event, Key::Escape) {
-                self.leave();
-                return (None, false);
-            }
             return match input::typed(event) {
                 Some(YES) => (self.answer(true), false),
                 Some(NO) => (self.answer(false), false),
                 _ => {
-                    // A move goes back to the list; Enter does neither, so that nothing is dropped by it.
-                    if matches!(routing::command(keys, event, Some(&self.prompt)),
-                        routing::Command::Move(nav) if nav != Nav::Enter)
-                    {
+                    // Esc or a move goes back to the list.
+                    if !matches!(routing::over(keys, event, &self.prompt), Over::Stay) {
                         self.leave();
                     }
                     (None, false)
@@ -329,18 +321,8 @@ impl Clips {
     }
 
     /// Draws the card in `rect`. Returns what Enter or a click asks for.
-    #[allow(clippy::too_many_arguments)]
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        rect: Rect,
-        scale: f32,
-        unit: f32,
-        keys: &Keymap,
-        focused: bool,
-        pointed: bool,
-        help: bool,
-    ) -> Option<Act> {
+    pub fn show(&mut self, ui: &mut Ui, place: Place) -> Option<Act> {
+        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
         let asking = self.clearing && focused && !help;
         let doing = if asking { Doing::Typing } else { Doing::of(&self.prompt, focused, help) };
         let typed = focused && self.prompt.takes_text();
@@ -363,8 +345,7 @@ impl Clips {
                 () if self.off.is_some() => "No history",
                 () => "Nothing copied yet",
             };
-            let at = list_room.min + vec2(12.0, 18.0) * scale;
-            pen.text(at, At::Left, none, 14.0, Weight::Regular, oled::DIM, list_room.width());
+            hub::nothing(&pen, list_room, none);
         }
         let size = ROW * unit / theme::metrics(ui.ctx()).row;
         let mut list = hub::list_ui(ui, list_room, "clips");
@@ -406,12 +387,8 @@ impl Clips {
         let u = pen.unit;
         let y = hub::head_line(rect, u);
         let (left, right) = (rect.left() + 29.0 * u, rect.right() - 17.0 * u);
-        // A little smaller than the chips elsewhere, to stay between the lines.
-        let small = Pen { unit: u * 0.85, ..pen.clone() };
-        let width = |name: &str| {
-            let font = small.font(13.0, Weight::Regular);
-            small.painter.layout_no_wrap(name.into(), font, oled::DIM).size().x + 28.0 * small.unit
-        };
+        let small = pen.small();
+        let width = |name: &str| hub::chip_width(&small, name, None);
         if self.clearing {
             let says = match self.clips.len() {
                 1 => "Clear the only entry?".to_string(),

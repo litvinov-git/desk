@@ -138,7 +138,7 @@ keys for list behaviour. If it does, that belongs in deskkit.
    specimen name with dashes.
 2. Tune with the sliders; "Export theme.toml" for the look, "Copy layout spec" for x, y, w, h, font and colour tokens.
 3. Port into `deskkit/ui/src/` from the spec. Do not tune numbers by prose in egui: change the draft and re-port.
-4. Specimen in `deskkit/gallery/src/specimens.rs` (`ALL`), on fake data, using the same code as the app, in the states
+4. Specimen in `deskkit/gallery/src/specimens/` (listed in `ALL`, `specimens.rs`), on fake data, using the same code as the app, in the states
    that break layout (short, long, empty). With a list or grid give it `Keys` so the window's keys work on it.
 5. Doc in `deskkit/ui/docs/`, and `lib.rs` / `lib.md` for a new module.
 

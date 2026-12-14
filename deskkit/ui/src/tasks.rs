@@ -8,10 +8,12 @@
 
 use crate::{
     glyph::Glyph,
+    hub::Place,
     hub::{self, At, Doing, Hint, Pen},
     items,
     keys::Keymap,
     prompt::{INVERT, Mode, Prompt},
+    routing::Over,
     routing::{self, Listed},
     search::fuzzy,
     system::{self, Process, ProcessOrder, Reading, Split},
@@ -202,20 +204,18 @@ impl Tasks {
             self.error = None;
         }
         if self.asking.is_some() {
-            if crate::input::plain(event, egui::Key::Escape) {
-                self.asking = None;
-                return (None, false);
-            }
             if let Some(letter) = crate::input::typed(event)
                 && let Some(&(signal, ..)) = ACTIONS.iter().find(|a| a.1 == letter)
             {
                 return (self.act(signal), false);
             }
-            match routing::command(keys, event, Some(&self.prompt)) {
-                // A second Enter does nothing; a move gives the actions up and moves.
-                routing::Command::Move(crate::nav::Nav::Enter) => return (None, false),
-                routing::Command::Move(_) => self.asking = None,
-                _ => return (None, false),
+            match routing::over(keys, event, &self.prompt) {
+                Over::Dismiss => {
+                    self.asking = None;
+                    return (None, false);
+                }
+                Over::Move => self.asking = None,
+                Over::Stay => return (None, false),
             }
         }
         match routing::list_event(keys, event, &mut self.prompt) {
@@ -253,19 +253,8 @@ impl Tasks {
 
     /// Draws the card in `rect`: `scale` is the draft's unit for the card, `unit` for what is listed. Returns what a
     /// click on an action asks for.
-    #[allow(clippy::too_many_arguments)]
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        rect: Rect,
-        scale: f32,
-        unit: f32,
-        keys: &Keymap,
-        reading: &Reading,
-        focused: bool,
-        pointed: bool,
-        help: bool,
-    ) -> Option<Act> {
+    pub fn show(&mut self, ui: &mut Ui, place: Place, reading: &Reading) -> Option<Act> {
+        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
         let pen = Pen::new(ui, scale);
         let typed = focused && self.prompt.takes_text();
         let room = hub::search_frame(&pen, rect, typed);
@@ -282,15 +271,9 @@ impl Tasks {
             self.asking = None;
         }
         // The highlight goes with its process.
-        if self.prompt.top {
-            self.chosen = None;
-        }
-        if let Some(chosen) = &self.chosen
-            && let Some(at) = listed.iter().position(|&row| self.choice(row, all).as_ref() == Some(chosen))
-            && at != self.prompt.selected
-        {
-            (self.prompt.selected, self.prompt.reveal) = (at, true);
-        }
+        let found =
+            self.chosen.as_ref().and_then(|c| listed.iter().position(|&row| self.choice(row, all).as_ref() == Some(c)));
+        self.prompt.keep_on(&mut self.chosen, |_| found);
         let before = self.prompt.selected;
 
         // Under the columns' names.
@@ -355,8 +338,7 @@ impl Tasks {
             let mut x = left + used + 8.0 * u;
             x += pen.text(pos2(x, y), At::Left, &pid, 14.0, Weight::Regular, oled::DIM, room) + 16.0 * u;
             let mut act = None;
-            // A little smaller than the chips elsewhere, to stay between the lines.
-            let small = Pen { unit: u * 0.85, ..pen.clone() };
+            let small = pen.small();
             for (signal, letter, name) in ACTIONS {
                 let name = crate::text::capitalized(name);
                 let key = focused.then_some(letter);
@@ -535,7 +517,19 @@ mod tests {
             let mut tasks = Tasks::default();
             let input = egui::RawInput { screen_rect: Some(card), ..Default::default() };
             let mut output = ctx.run_ui(input, |ui| {
-                tasks.show(ui, card, 1.0, unit, &Keymap::default(), &reading, false, false, false);
+                tasks.show(
+                    ui,
+                    Place {
+                        rect: card,
+                        scale: 1.0,
+                        unit,
+                        keys: &Keymap::default(),
+                        focused: false,
+                        pointed: false,
+                        help: false,
+                    },
+                    &reading,
+                );
             });
             output.textures_delta.clear();
             let right = |text: &str| {

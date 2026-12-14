@@ -2,53 +2,45 @@
 
 use deskkit::{
     bluetooth::{Act, Devices},
+    hub::Place,
     keys::Keymap,
     prompt::Prompt,
 };
 use egui::{Context, Event, Ui};
 
-use super::{Header, Place, Tool};
+use super::{Header, Link, Tool, wake};
 use crate::blu::{Backend, Machine};
 
 #[derive(Default)]
 pub struct Blu {
     pub widget: Devices,
-    live: Option<Context>,
-    backend: Option<Backend>,
-    /// What was asked where nothing runs.
-    #[cfg(test)]
-    pub sent: Vec<Act>,
+    pub link: Link<Backend, Act>,
 }
 
 impl Blu {
     fn ask(&mut self, act: Act) {
-        let Some(backend) = &self.backend else {
-            #[cfg(test)]
-            self.sent.push(act);
-            return;
-        };
-        backend.ask(act);
+        self.link.ask(act, Backend::ask);
     }
 }
 
 impl Tool for Blu {
     fn go_live(&mut self, ctx: &Context) {
-        self.live = Some(ctx.clone());
+        self.link.go_live(ctx);
     }
 
     fn open(&mut self) {
         self.widget = Devices::default();
         // The new one lists at once, and scans for a while.
-        self.backend = self.live.clone().map(|ctx| Backend::new(Machine::default(), move || ctx.request_repaint()));
+        self.link.open(|ctx| Backend::new(Machine::default(), wake(ctx)));
     }
 
     fn close(&mut self) {
-        self.backend = None;
+        self.link.close();
         self.widget = Devices::default();
     }
 
     fn update(&mut self) {
-        for event in self.backend.iter().flat_map(Backend::take) {
+        for event in self.link.backend.iter().flat_map(Backend::take) {
             self.widget.got(event);
         }
     }
@@ -78,7 +70,7 @@ impl Tool for Blu {
     }
 
     fn show(&mut self, ui: &mut Ui, p: Place) {
-        let act = self.widget.show(ui, p.rect, p.scale, p.unit, p.keys, p.focused, p.pointed, p.help);
+        let act = self.widget.show(ui, p);
         if let Some(act) = act {
             self.ask(act);
         }

@@ -1,6 +1,7 @@
 //! The sound's quick settings: `deskkit::outputs` over `crate::audio`.
 
 use deskkit::{
+    hub::Place,
     keys::Keymap,
     mini::Sound,
     nav::Direction,
@@ -9,17 +10,13 @@ use deskkit::{
 };
 use egui::{Context, Event, Ui};
 
-use super::{Header, Place, Tool};
+use super::{Header, Link, Tool, wake};
 use crate::audio::Picker;
 
 #[derive(Default)]
 pub struct Aud {
     pub widget: Outputs,
-    live: Option<Context>,
-    picker: Option<Picker>,
-    /// What was asked where nothing runs.
-    #[cfg(test)]
-    pub sent: Vec<Act>,
+    pub link: Link<Picker, Act>,
 }
 
 impl Aud {
@@ -31,48 +28,45 @@ impl Aud {
     }
 
     fn ask(&mut self, act: Act) {
-        let Some(picker) = &self.picker else {
-            #[cfg(test)]
-            self.sent.push(act);
-            return;
-        };
-        match act {
+        self.link.ask(act, |picker, act| match act {
             Act::Set(name) => picker.set_default(&name, false),
             Act::SetInput(name) => picker.set_default(&name, true),
             Act::Change { name, input, change: Change::Level(level) } => picker.set_volume(&name, input, level),
             Act::Change { name, input, change: Change::Mute } => picker.mute(&name, input),
+        });
+    }
+
+    fn list(&self) {
+        if let Some(picker) = &self.link.backend {
+            picker.list();
         }
     }
 }
 
 impl Tool for Aud {
     fn go_live(&mut self, ctx: &Context) {
-        self.live = Some(ctx.clone());
+        self.link.go_live(ctx);
     }
 
     fn open(&mut self) {
         self.widget = Outputs::default();
-        self.picker = self.live.clone().map(|ctx| Picker::new(move || ctx.request_repaint()));
-        if let Some(picker) = &self.picker {
-            picker.list();
-        }
+        self.link.open(|ctx| Picker::new(wake(ctx)));
+        self.list();
     }
 
     fn close(&mut self) {
-        self.picker = None;
+        self.link.close();
         self.widget = Outputs::default();
     }
 
     fn update(&mut self) {
-        for event in self.picker.iter().flat_map(Picker::take) {
+        for event in self.link.backend.iter().flat_map(Picker::take) {
             self.widget.got(event);
         }
     }
 
     fn sample(&mut self) {
-        if let Some(picker) = &self.picker {
-            picker.list();
-        }
+        self.list();
     }
 
     fn panel(&mut self, way: Direction) -> bool {
@@ -98,7 +92,7 @@ impl Tool for Aud {
     }
 
     fn show(&mut self, ui: &mut Ui, p: Place) {
-        let act = self.widget.show(ui, p.rect, p.scale, p.unit, p.keys, p.focused, p.pointed, p.help);
+        let act = self.widget.show(ui, p);
         if let Some(act) = act {
             self.ask(act);
         }

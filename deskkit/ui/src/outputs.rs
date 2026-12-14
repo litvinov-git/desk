@@ -5,6 +5,7 @@
 
 use crate::{
     glyph::Glyph,
+    hub::Place,
     hub::{self, At, Doing, Pen},
     input::{self, Pressed},
     items,
@@ -210,18 +211,8 @@ impl Outputs {
     }
 
     /// Draws the card in `rect`. Returns what Enter or a click asks for.
-    #[allow(clippy::too_many_arguments)]
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        rect: Rect,
-        scale: f32,
-        unit: f32,
-        keys: &Keymap,
-        focused: bool,
-        pointed: bool,
-        help: bool,
-    ) -> Option<Act> {
+    pub fn show(&mut self, ui: &mut Ui, place: Place) -> Option<Act> {
+        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
         let doing = Doing::of(&self.prompt, focused, help);
         let typed = focused && self.prompt.takes_text();
         let count = self.outputs.iter().filter(|o| o.input == self.inputs).count();
@@ -265,8 +256,7 @@ impl Outputs {
                 (false, false) => "No outputs",
                 (false, true) => "No inputs",
             };
-            let at = room.min + vec2(12.0, 18.0) * scale;
-            pen.text(at, At::Left, none, 14.0, Weight::Regular, oled::DIM, room.width());
+            hub::nothing(&pen, room, none);
         }
         let size = ROW * unit / theme::metrics(ui.ctx()).row;
         let mut list = hub::list_ui(ui, room, "outputs");

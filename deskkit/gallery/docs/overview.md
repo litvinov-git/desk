@@ -20,8 +20,8 @@ Two regions, the **sidebar** (the specimens as a list) and the **page** (the spe
 It uses `file::install_watched`, so editing `~/.config/desk/theme.toml` restyles it live. "three widths" shows the specimen
 at 320, 560 and 900 pt side by side.
 
-## Specimens (`specimens.rs`)
-`ALL` holds every component, and every screen and state the apps have, named for what is shown, not for the app:
+## Specimens (`specimens.rs`, `specimens/`)
+`specimens.rs` has the table and the shared state, `specimens/` a module per card or family of screens. `ALL` holds every component, and every screen and state the apps have, named for what is shown, not for the app:
 - lists and pages: **item grid** (search, sort, highlight, Enter; albums with generated covers), **item list**, **cover
   page**, **split layout**, **playbar** (a fake player: play, seek, next, previous);
 - detail pane: **detail pane**, **detail empty** (nothing to add to), **detail name** (naming a playlist);

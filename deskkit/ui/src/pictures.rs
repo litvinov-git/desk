@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::{
     grid,
+    hub::Place,
     hub::{self, At, Doing, Pen},
     image::Picture,
     input, items,
@@ -187,19 +188,13 @@ impl Pictures {
 
     /// Draws the card in `rect`; `thumbnail` gives a picture's small copy once it has one. Returns what Enter or a
     /// click asks for.
-    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut Ui,
-        rect: Rect,
-        scale: f32,
-        unit: f32,
-        keys: &Keymap,
-        focused: bool,
-        pointed: bool,
-        help: bool,
+        place: Place,
         mut thumbnail: impl FnMut(&Path) -> Option<TextureHandle>,
     ) -> Option<Act> {
+        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
         let doing = Doing::of(&self.prompt, focused, help);
         let typed = focused && self.prompt.takes_text();
         let hint = match self.pictures.len() {
@@ -242,8 +237,7 @@ impl Pictures {
             } else {
                 format!("No jpg or png pictures in {}", self.folder)
             };
-            let at = room.min + vec2(12.0, 18.0) * scale;
-            pen.text(at, At::Left, &none, 14.0, Weight::Regular, oled::DIM, room.width() - 24.0 * scale);
+            hub::nothing(&pen, room, &none);
         }
         let mut area = hub::list_ui(ui, room, "pictures");
         area.style_mut().text_styles.values_mut().for_each(|font| font.size = 13.0 * unit);
@@ -345,7 +339,11 @@ mod tests {
         let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 400.0));
         let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
         let mut output = ctx.run_ui(input, |ui| {
-            act = pictures.show(ui, screen, 1.0, 1.0, &keys, true, false, false, |_| None);
+            act = pictures.show(
+                ui,
+                Place { rect: screen, scale: 1.0, unit: 1.0, keys: &keys, focused: true, pointed: false, help: false },
+                |_| None,
+            );
         });
         output.textures_delta.clear();
         act

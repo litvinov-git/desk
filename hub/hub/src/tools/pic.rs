@@ -6,6 +6,7 @@ use std::{
 };
 
 use deskkit::{
+    hub::Place,
     keys::Keymap,
     nav::Direction,
     pictures::{Act, Pictures},
@@ -13,7 +14,7 @@ use deskkit::{
 };
 use egui::{Context, Event, TextureHandle, TextureOptions, Ui};
 
-use super::{Header, Place, Tool};
+use super::{Header, Link, Tool, wake};
 use crate::wallpapers::{Got, Picker};
 
 /// How many small pictures are kept as textures: more than any screen shows at once.
@@ -22,12 +23,8 @@ const KEPT: usize = 64;
 #[derive(Default)]
 pub struct Pic {
     pub widget: Pictures,
-    live: Option<Context>,
-    picker: Option<Picker>,
+    pub link: Link<Picker, Act>,
     thumbnails: Thumbnails,
-    /// What was asked where nothing runs.
-    #[cfg(test)]
-    pub sent: Vec<Act>,
 }
 
 /// The textures of the tiles that were drawn last.
@@ -67,37 +64,26 @@ impl Thumbnails {
     }
 }
 
-impl Pic {
-    fn ask(&mut self, act: Act) {
-        let Some(picker) = &self.picker else {
-            #[cfg(test)]
-            self.sent.push(act);
-            return;
-        };
-        picker.ask(act);
-    }
-}
-
 impl Tool for Pic {
     fn go_live(&mut self, ctx: &Context) {
-        self.live = Some(ctx.clone());
+        self.link.go_live(ctx);
     }
 
     fn open(&mut self) {
         self.widget = Pictures::default();
         self.thumbnails = Thumbnails::default();
-        self.picker = self.live.clone().map(|ctx| Picker::new(move || ctx.request_repaint()));
+        self.link.open(|ctx| Picker::new(wake(ctx)));
     }
 
     fn close(&mut self) {
-        self.picker = None;
+        self.link.close();
         self.widget = Pictures::default();
         self.thumbnails = Thumbnails::default();
     }
 
     fn update(&mut self) {
-        let Some(ctx) = &self.live else { return };
-        for got in self.picker.iter().flat_map(Picker::take) {
+        let Some(ctx) = self.link.ctx() else { return };
+        for got in self.link.backend.iter().flat_map(Picker::take) {
             match got {
                 Got::Pictures(event) => self.widget.got(event),
                 // Asked for again when its tile is next drawn.
@@ -126,12 +112,10 @@ impl Tool for Pic {
 
     fn show(&mut self, ui: &mut Ui, p: Place) {
         self.thumbnails.frame += 1;
-        let (thumbnails, picker) = (&mut self.thumbnails, self.picker.as_ref());
-        let act = self.widget.show(ui, p.rect, p.scale, p.unit, p.keys, p.focused, p.pointed, p.help, |path| {
-            thumbnails.get(picker, path)
-        });
+        let (thumbnails, picker) = (&mut self.thumbnails, self.link.backend.as_ref());
+        let act = self.widget.show(ui, p, |path| thumbnails.get(picker, path));
         if let Some(act) = act {
-            self.ask(act);
+            self.link.ask(act, Picker::ask);
         }
     }
 
@@ -150,10 +134,10 @@ mod tests {
     fn nothing_runs_until_the_hub_does_and_what_is_picked_is_noted() {
         let mut pic = Pic::default();
         pic.open();
-        assert!(pic.picker.is_none());
+        assert!(pic.link.backend.is_none());
         let item = Item { path: "/w/a.png".into(), name: "a".into() };
         pic.widget.got(Got::Listed { pictures: vec![item], folder: "~/w".into(), current: Some("/w/a.png".into()) });
-        pic.ask(Act::Set("/w/a.png".into()));
-        assert_eq!(pic.sent, [Act::Set("/w/a.png".into())]);
+        pic.link.ask(Act::Set("/w/a.png".into()), Picker::ask);
+        assert_eq!(pic.link.sent, [Act::Set("/w/a.png".into())]);
     }
 }

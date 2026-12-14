@@ -12,22 +12,59 @@ pub mod net;
 pub mod pic;
 pub mod wrk;
 
-use deskkit::{keys::Keymap, mini::Sound, nav::Direction, prompt::Prompt};
-use egui::{Context, Event, Rect, Ui};
+use deskkit::{hub::Place, keys::Keymap, mini::Sound, nav::Direction, prompt::Prompt};
+use egui::{Context, Event, Ui};
 
-/// Where and how a tool is drawn.
-pub struct Place<'a> {
-    pub rect: Rect,
-    /// The scale of the card, and that of what follows the UI zoom (its list).
-    pub scale: f32,
-    pub unit: f32,
-    pub keys: &'a Keymap,
-    /// The keys come here.
-    pub focused: bool,
-    /// The pointer moved this frame.
-    pub pointed: bool,
-    /// The keybinds list is open.
-    pub help: bool,
+/// A tool's line to its backend, which is made only once the hub runs; until then what is asked is noted, for the tests.
+pub struct Link<B, A> {
+    ctx: Option<Context>,
+    pub backend: Option<B>,
+    /// What was asked where nothing runs.
+    #[cfg(test)]
+    pub sent: Vec<A>,
+    #[cfg(not(test))]
+    sent: std::marker::PhantomData<A>,
+}
+
+impl<B, A> Default for Link<B, A> {
+    fn default() -> Self {
+        Self { ctx: None, backend: None, sent: Default::default() }
+    }
+}
+
+impl<B, A> Link<B, A> {
+    pub fn go_live(&mut self, ctx: &Context) {
+        self.ctx = Some(ctx.clone());
+    }
+
+    /// Starts the backend anew, if the hub runs.
+    pub fn open(&mut self, start: impl FnOnce(Context) -> B) {
+        self.backend = self.ctx.clone().map(start);
+    }
+
+    pub fn close(&mut self) {
+        self.backend = None;
+    }
+
+    /// The hub's context, once it runs.
+    pub fn ctx(&self) -> Option<&Context> {
+        self.ctx.as_ref()
+    }
+
+    pub fn ask(&mut self, act: A, send: impl FnOnce(&B, A)) {
+        match &self.backend {
+            Some(backend) => send(backend, act),
+            #[cfg(test)]
+            None => self.sent.push(act),
+            #[cfg(not(test))]
+            None => {}
+        }
+    }
+}
+
+/// What a backend calls from its thread when it has something to report.
+pub fn wake(ctx: Context) -> impl Fn() + Clone + Send + Sync + 'static {
+    move || ctx.request_repaint()
 }
 
 /// What the mini hub's header says while a tool is shown.
@@ -85,13 +122,8 @@ pub trait Tool {
     fn done(&mut self) -> bool {
         false
     }
-    /// What matters about its subject at a glance, as (name, value), for a view with no room for the machine's panel.
-    fn info(&self) -> Vec<(String, String)> {
-        Vec::new()
-    }
     /// The mini hub's header while it is shown.
     fn header(&self) -> Header {
-        let info = self.info();
-        if info.is_empty() { Header::Brief } else { Header::Info(info) }
+        Header::Brief
     }
 }

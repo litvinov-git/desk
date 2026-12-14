@@ -244,6 +244,41 @@ pub fn chip(ui: &mut Ui, pen: &Pen, left: Pos2, id: &str, name: &str, key: Optio
     (response.clicked(), width)
 }
 
+/// How wide [`chip`] draws a chip: a key that is not in its name is written before it.
+pub fn chip_width(pen: &Pen, name: &str, key: Option<char>) -> f32 {
+    let font = pen.font(13.0, Weight::Regular);
+    let text = match key {
+        Some(key) => {
+            let key = key.to_uppercase().to_string();
+            pen.painter.layout_job(widgets::marked(&key, name, font, oled::INK, oled::DIM, true))
+        }
+        None => pen.painter.layout_no_wrap(name.into(), font, oled::DIM),
+    };
+    text.size().x + 28.0 * pen.unit
+}
+
+/// What a card says in its list's `room` when it has nothing to list.
+pub fn nothing(pen: &Pen, room: Rect, says: &str) {
+    let u = pen.unit;
+    let at = room.min + vec2(12.0, 18.0) * u;
+    pen.text(at, At::Left, says, 14.0, Weight::Regular, oled::DIM, room.width() - 24.0 * u);
+}
+
+/// Where and how a card is drawn.
+pub struct Place<'a> {
+    pub rect: Rect,
+    /// The scale of the card, and that of what follows the UI zoom (its list).
+    pub scale: f32,
+    pub unit: f32,
+    pub keys: &'a Keymap,
+    /// The keys come here.
+    pub focused: bool,
+    /// The pointer moved this frame.
+    pub pointed: bool,
+    /// The keybinds list is open.
+    pub help: bool,
+}
+
 /// Where a card's search box is.
 pub fn search_rect(card: Rect, unit: f32) -> Rect {
     Rect::from_min_max(

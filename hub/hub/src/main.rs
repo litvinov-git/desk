@@ -49,7 +49,7 @@ fn main() {
         }
         Some("mini") if std::env::args().len() <= 3 => {
             let pane = std::env::args().nth(2);
-            if pane.as_deref().is_some_and(|name| mini::pane(name).is_none()) {
+            if pane.as_deref().is_some_and(|name| menu::Pane::named(name).is_none()) {
                 exit(USAGE);
             }
             if let Err(err) = mini::send(pane.as_deref()) {
@@ -101,4 +101,17 @@ fn single_instance() -> Option<std::fs::File> {
     let file = std::fs::File::create(dir.join(format!("hub-{display}.lock"))).ok()?;
     // Safety: flock on a file descriptor we own.
     (unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0).then_some(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_usage_names_every_pane() {
+        let listed = USAGE.split_once("mini [").and_then(|(_, rest)| rest.split_once(']')).unwrap().0;
+        assert!(listed.split('|').all(|name| menu::Pane::named(name).is_some()));
+        let widgets = deskkit::actions::ACTIONS.iter().filter(|a| menu::Pane::of(a.0).is_some()).count();
+        assert_eq!(listed.split('|').count(), 2 + widgets);
+    }
 }

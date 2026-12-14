@@ -12,7 +12,8 @@ EGL. Source in `hub/src/`:
 | `usage.rs` | how often each application was launched from the hub | no |
 | `mini.rs`, `wl/mini.rs` | the mini hub, the card over the windows (`mini.md`): the socket that `hub mini` and the compositor write to, the focused monitor, the connection, following the lock; its surfaces | `wl/mini.rs` |
 | `ui.rs` | the egui side: the three columns, the focus between them, launching and ending processes, using `deskkit` (`focus`, `hub`, `items`, `monitor`, `prompt`, `routing`, `system`, `tasks`) | no |
-| `menu.rs` | what takes the apps' place (the actions, processes, networks, outputs), and what is done outside: the pickers' threads, the screenshot, the lock, the power | no |
+| `menu.rs` | what takes the apps' place (`Pane`, the table of the menu's widgets), and what is done outside: the screenshot, the lock, the power | no |
+| `tools/` | one module per tool: a `deskkit` card with its backend, behind the `Tool` trait; the backend is held in a `Link`, which starts it only on the running hub and in tests notes what was asked | no |
 | `net.rs`, `net/` | the network tool's backend: NetworkManager over D-Bus, a thread that lives while the tool is shown (`network.md`) | no |
 | `memory.rs` | reads the processes' shares of the memory (PSS) on a thread per reading, while their list is shown: every 4 s, or 10 s with the libraries apart | no |
 | `audio.rs` | the sound, through `pactl`: the sound settings' backend (defaults, volumes, mute; a thread that lives while its list is shown) and the volumes of the two devices in use | no |

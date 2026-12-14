@@ -42,6 +42,11 @@ impl Pen {
         Self { painter: painter.clone(), unit, ctx: painter.ctx().clone() }
     }
 
+    /// A little smaller: for the chips of a card's head, to stay between its lines.
+    pub fn small(&self) -> Self {
+        Self { unit: self.unit * 0.85, ..self.clone() }
+    }
+
     pub fn font(&self, size: f32, weight: Weight) -> FontId {
         FontId::new(size * self.unit, theme::weighted(&self.ctx, weight))
     }

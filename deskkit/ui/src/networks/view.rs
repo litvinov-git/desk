@@ -7,6 +7,7 @@ use super::{ADD, Act, CANCEL, Connectivity, Item, Kind, Networks, ON, RESCAN, VE
 use crate::{
     fields,
     glyph::Glyph,
+    hub::Place,
     hub::{self, At, Doing, Pen},
     items,
     keys::Keymap,
@@ -70,25 +71,10 @@ fn chips_width<T>(pen: &Pen, all: &[Chip<T>]) -> f32 {
     all.iter().map(width).sum::<f32>() + 8.0 * pen.unit * all.len().saturating_sub(1) as f32
 }
 
-/// The chips of the head are a little smaller than elsewhere, to stay between the lines.
-fn small(pen: &Pen) -> Pen {
-    Pen { unit: pen.unit * 0.85, ..pen.clone() }
-}
-
 impl Networks {
     /// Draws the card in `rect`. Returns what a click asks for.
-    #[allow(clippy::too_many_arguments)]
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        rect: Rect,
-        scale: f32,
-        unit: f32,
-        keys: &Keymap,
-        focused: bool,
-        pointed: bool,
-        help: bool,
-    ) -> Option<Act> {
+    pub fn show(&mut self, ui: &mut Ui, place: Place) -> Option<Act> {
+        let Place { rect, scale, unit, keys, focused, pointed, help } = place;
         if self.form.is_some() {
             return self.show_form(ui, rect, scale, unit, keys, focused, pointed, help);
         }
@@ -145,7 +131,7 @@ impl Networks {
         let y = hub::head_line(rect, u);
         let (left, right) = (rect.left() + 29.0 * u, rect.right() - 17.0 * u);
         let room = right - left;
-        let small = small(pen);
+        let small = pen.small();
         if let Some(asking) = &self.password {
             let says = if asking.rejected { "Wrong password for" } else { "Password for" };
             let says = format!("{says} {}", asking.ssid);
@@ -262,15 +248,8 @@ impl Networks {
     fn list(&mut self, ui: &mut Ui, room: Rect, unit: f32, focused: bool, pointed: bool) -> Option<Act> {
         let pen = Pen::new(ui, unit);
         let entries = self.entries();
-        if self.prompt.top {
-            self.chosen = None;
-        }
         // The highlight goes with its item when a new list orders them differently.
-        if let Some(at) = self.chosen.as_ref().and_then(|c| entries.iter().position(|e| &e.item == c))
-            && at != self.prompt.selected
-        {
-            (self.prompt.selected, self.prompt.reveal) = (at, true);
-        }
+        self.prompt.keep_on(&mut self.chosen, |c| entries.iter().position(|e| &e.item == c));
         let before = self.prompt.selected;
         if entries.is_empty() && !(self.view == View::Wifi && self.scanning) {
             let none = if self.prompt.searching() {
@@ -283,8 +262,7 @@ impl Networks {
                     View::Links => "Nothing here",
                 }
             };
-            let at = room.min + vec2(12.0 * pen.unit, 18.0 * pen.unit);
-            pen.text(at, At::Left, none, 14.0, Weight::Regular, oled::DIM, room.width());
+            hub::nothing(&pen, room, none);
         }
         let size = ROW * unit / theme::metrics(ui.ctx()).row;
         let mut list = hub::list_ui(ui, room, "networks");
@@ -339,7 +317,7 @@ impl Networks {
 
         // What can be done with the whole of it, where the list's search is.
         let y = rect.top() + 69.0 * u;
-        let small = small(&pen);
+        let small = pen.small();
         let mut all = Vec::new();
         if let Some(busy) = &self.busy {
             if busy.cancel {
