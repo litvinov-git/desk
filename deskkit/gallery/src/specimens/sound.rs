@@ -50,3 +50,24 @@ pub(super) fn hub_inputs(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     outputs.panel(deskkit::nav::Direction::Right);
     outputs.show(ui, Place { rect, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false });
 }
+
+pub(super) fn hub_profiles(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let profile = |card: &str, description: &str, active| CardProfile {
+        card: card.into(),
+        name: description.into(),
+        device: card.into(),
+        description: description.into(),
+        active,
+    };
+    let rect = lone_column(ui);
+    let mut outputs = Outputs::default();
+    outputs.got(OutputEvent::Listed(Vec::new()));
+    outputs.got(OutputEvent::Profiles(vec![
+        profile("WH-1000XM4", "High Fidelity Playback (A2DP Sink, codec LDAC)", true),
+        profile("WH-1000XM4", "Headset Head Unit (HSP/HFP, codec mSBC)", false),
+        profile("WH-1000XM4", "Off", false),
+        profile("Built-in Audio", "Analog Stereo Duplex", true),
+    ]));
+    outputs.panel(deskkit::nav::Direction::Left);
+    outputs.show(ui, Place { rect, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false });
+}

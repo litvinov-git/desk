@@ -16,7 +16,7 @@ EGL. Source in `hub/src/`:
 | `tools/` | one module per tool: a `deskkit` card with its backend, behind the `Tool` trait; the backend is held in a `Link`, which starts it only on the running hub and in tests notes what was asked | no |
 | `net.rs`, `net/` | the network tool's backend: NetworkManager over D-Bus, a thread that lives while the tool is shown (`network.md`) | no |
 | `memory.rs` | reads the processes' shares of the memory (PSS) on a thread per reading, while their list is shown: every 4 s, or 10 s with the libraries apart | no |
-| `audio.rs` | the sound, through `pactl`: the sound settings' backend (defaults, volumes, mute; a thread that lives while its list is shown) and the volumes of the two devices in use | no |
+| `audio.rs` | the sound, through `pactl`: the sound settings' backend (defaults, volumes, mute, the cards' profiles; a thread that lives while its list is shown) and the volumes of the two devices in use | no |
 | `status.rs`, `status/wifi.rs` | Wi-Fi (nl80211), Bluetooth (sysfs, rfkill, BlueZ over D-Bus), volume (through `audio.rs`), screen brightness, read on their own thread | no |
 | `pages.rs` | lets go of LLVM's code, which Mesa links in and the Intel driver never runs, once drawing has started | no |
 | `zoom.rs` | the Ctrl +/- zoom: kept in `$XDG_STATE_HOME/hub/zoom`, pointer input divided by it | no |
@@ -93,8 +93,8 @@ EGL. Source in `hub/src/`:
   (`deskkit::hub::QUIT`) leaves for the apps where Esc would leave: with nothing open in the tool, no search typed and
   no sort being picked; in a search field it types.
   Sound, Bluetooth and the pictures start with no search; the networks keep theirs only while none is joined.
-- Shift with a motion goes first to the tool's panels (`Tool::panel`: the pictures' directories, outputs and inputs,
-  the network lists), then to the hub's columns.
+- Shift with a motion goes first to the tool's panels (`Tool::panel`: the pictures' directories, the sound's outputs,
+  inputs and profiles, the network lists), then to the hub's columns.
 - `mus` (`tools/mus.rs`) is the player's own view (`mpdgrid::Player`, `player/egui` as a library) on the whole screen,
   or on the whole of the mini hub's card, one page at a time there. It reads the player's config
   (`~/.config/mpdgrid/config.toml`), connects while it is shown and registers no media controls. It has the player's

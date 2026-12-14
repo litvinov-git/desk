@@ -7,10 +7,11 @@ devices start with none, so that the motion keys move (the networks': `networks.
 - `actions::Menu`: `ACTIONS` in the order listed, what cannot be taken back last: top, net, blu, aud, clp, wrk, pic, mus,
   screen, lock, logout, reboot, shut. `show` returns the one picked.
 - `networks::Networks`: the network, several lists and a form of its own (`networks.md`).
-- `outputs::Outputs`: the sound's quick settings: the outputs or, by the chips and `panel`, the inputs, the default
-  marked, each with its volume's slider and mute button. Enter or a click makes one the default; Left and Right (or the
+- `outputs::Outputs`: the sound's quick settings, in three lists turned by the chips and `panel`: the outputs, the
+  inputs and the cards' profiles (a headset's better sound, or its worse with a microphone). A device is listed with the
+  default marked, its volume's slider and mute button; Enter or a click makes it the default; Left and Right (or the
   sideways motions) change the highlighted one's volume by 5%, `m` (`MUTE`) mutes it, both once the search field is
-  left. `defaults` says which two are in use, `turn` changes one of them.
+  left. A profile is listed with its card and the one in use marked `active`; Enter or a click puts the card in it. `defaults` says which two are in use, `turn` changes one of them.
 
 Keys follow the desktop's (`hub::unsorted_event`); no sort. Each key is hinted once, and only while it works. The
 gallery's `hub actions …`, `hub networks …` and `hub outputs …` specimens show their states.

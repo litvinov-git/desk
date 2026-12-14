@@ -1,7 +1,7 @@
-//! The sound's quick settings in the apps' place, the outputs or (Shift with a motion) the inputs: searched, the default
-//! one marked, each with its volume; Enter or a click makes the highlighted one the default, the arrows or the sideways
-//! motions turn it down and up, `m` mutes it. This module asks ([`Act`]); the app does it and tells what came of it
-//! ([`Outputs::got`]).
+//! The sound's quick settings in the apps' place, the outputs, the inputs or the cards' profiles (Shift with a motion):
+//! searched, the one in use marked, each device with its volume; Enter or a click makes the highlighted device the default
+//! or puts its card in the highlighted profile, the arrows or the sideways motions turn a device down and up, `m` mutes
+//! it. This module asks ([`Act`]); the app does it and tells what came of it ([`Outputs::got`]).
 
 use crate::{
     card::{self, Card, Chip, Level, Say},
@@ -40,11 +40,39 @@ pub struct Output {
     pub muted: bool,
 }
 
+/// One of the ways a sound card can work: a headset's better sound, or its worse with a microphone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Profile {
+    /// What the sound server calls the card, and the profile.
+    pub card: String,
+    pub name: String,
+    /// What they are, to show.
+    pub device: String,
+    pub description: String,
+    /// The card is in it.
+    pub active: bool,
+}
+
+/// What is listed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Side {
+    #[default]
+    Outputs,
+    Inputs,
+    Profiles,
+}
+
+impl Side {
+    const ALL: [(Self, &str); 3] = [(Self::Outputs, "Outputs"), (Self::Inputs, "Inputs"), (Self::Profiles, "Profiles")];
+}
+
 /// What the machine reports.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Listed(Vec<Output>),
-    /// The device of this name is now the default; a newer list follows.
+    /// The cards' profiles.
+    Profiles(Vec<Profile>),
+    /// The device of this name is now the default, or the card in the profile of it; a newer list follows.
     Done(String),
     /// What was asked failed: one line to show.
     Failed(String),
@@ -66,6 +94,8 @@ pub enum Act {
     Set(String),
     /// Make the input of this name the one sound comes from.
     SetInput(String),
+    /// Put the card of this name in the profile of this one.
+    Profile { card: String, profile: String },
     /// Change the volume of the device of this name.
     Change { name: String, input: bool, change: Change },
 }
@@ -80,8 +110,8 @@ pub struct Outputs {
     busy: bool,
     /// What went wrong, until the next key.
     error: Option<String>,
-    /// The inputs are listed.
-    inputs: bool,
+    profiles: Vec<Profile>,
+    side: Side,
 }
 
 impl Default for Outputs {
@@ -89,7 +119,8 @@ impl Default for Outputs {
     fn default() -> Self {
         let mut prompt = Prompt::lit();
         prompt.top = true;
-        Self { prompt, outputs: Vec::new(), listing: true, busy: false, error: None, inputs: false }
+        let (outputs, profiles, side) = (Vec::new(), Vec::new(), Side::default());
+        Self { prompt, outputs, listing: true, busy: false, error: None, profiles, side }
     }
 }
 
@@ -98,6 +129,7 @@ impl Outputs {
     pub fn got(&mut self, event: Event) {
         match event {
             Event::Listed(outputs) => (self.outputs, self.listing) = (outputs, false),
+            Event::Profiles(profiles) => self.profiles = profiles,
             Event::Done(_) => self.busy = false,
             Event::Failed(error) => {
                 (self.busy, self.listing) = (false, false);
@@ -106,15 +138,28 @@ impl Outputs {
         }
     }
 
-    /// The devices listed, as positions in the list: all of the side shown, or the search's matches among them, best
-    /// first.
-    pub fn listed(&self) -> Vec<usize> {
-        let side: Vec<usize> = (0..self.outputs.len()).filter(|&i| self.outputs[i].input == self.inputs).collect();
-        if !self.prompt.searching() {
-            return side;
+    /// What the side shown lists, each as the search reads it.
+    fn shown(&self) -> Vec<(usize, String)> {
+        let of = |input| self.outputs.iter().enumerate().filter(move |(_, o)| o.input == input);
+        match self.side {
+            Side::Outputs => of(false).map(|(i, o)| (i, o.description.clone())).collect(),
+            Side::Inputs => of(true).map(|(i, o)| (i, o.description.clone())).collect(),
+            Side::Profiles => {
+                let said = |p: &Profile| format!("{} {}", p.description, p.device);
+                self.profiles.iter().enumerate().map(|(i, p)| (i, said(p))).collect()
+            }
         }
-        let found = fuzzy(side.iter().map(|&i| self.outputs[i].description.as_str()), &self.prompt.query);
-        found.into_iter().map(|at| side[at]).collect()
+    }
+
+    /// The rows listed, as positions among the devices or, on their side, the profiles: all of the side shown, or the
+    /// search's matches among them, best first.
+    pub fn listed(&self) -> Vec<usize> {
+        let side = self.shown();
+        if !self.prompt.searching() {
+            return side.into_iter().map(|s| s.0).collect();
+        }
+        let found = fuzzy(side.iter().map(|s| s.1.as_str()), &self.prompt.query);
+        found.into_iter().map(|at| side[at].0).collect()
     }
 
     /// The default output and the default input, for a view that says what is in use.
@@ -151,15 +196,17 @@ impl Outputs {
         Some(Act::Change { name: output.name.clone(), input: output.input, change })
     }
 
-    /// Shift with a motion: the outputs or the inputs.
+    /// Shift with a motion: the side before or after this one.
     pub fn panel(&mut self, way: Direction) -> bool {
-        self.side(!way.is_backward());
+        let at = Side::ALL.iter().position(|s| s.0 == self.side).unwrap_or(0);
+        let step = if way.is_backward() { Side::ALL.len() - 1 } else { 1 };
+        self.turn_to(Side::ALL[(at + step) % Side::ALL.len()].0);
         true
     }
 
-    fn side(&mut self, inputs: bool) {
-        if inputs != self.inputs {
-            self.inputs = inputs;
+    fn turn_to(&mut self, side: Side) {
+        if side != self.side {
+            self.side = side;
             (self.prompt.selected, self.prompt.top) = (0, true);
         }
     }
@@ -182,7 +229,7 @@ impl Outputs {
                 None
             };
             let mute = mute_bind().is_some_and(|bind| bind.pressed(event));
-            if step.is_some() || mute {
+            if (step.is_some() || mute) && self.side != Side::Profiles {
                 // A highlight that was dropped is brought back first.
                 if self.prompt.bring_back() {
                     return (None, false);
@@ -202,18 +249,32 @@ impl Outputs {
     }
 
     fn pick(&mut self, at: usize) -> Option<Act> {
-        let output = self.outputs.get(at).filter(|o| !o.default && !self.busy)?;
+        if self.busy {
+            return None;
+        }
+        let act = if self.side == Side::Profiles {
+            let profile = self.profiles.get(at).filter(|p| !p.active)?;
+            Act::Profile { card: profile.card.clone(), profile: profile.name.clone() }
+        } else {
+            let output = self.outputs.get(at).filter(|o| !o.default)?;
+            let name = output.name.clone();
+            if output.input { Act::SetInput(name) } else { Act::Set(name) }
+        };
         self.busy = true;
-        let name = output.name.clone();
-        Some(if output.input { Act::SetInput(name) } else { Act::Set(name) })
+        Some(act)
     }
 
     /// Draws the card in `rect`. Returns what Enter or a click asks for.
     pub fn show(&mut self, ui: &mut Ui, place: Place) -> Option<Act> {
-        let count = self.outputs.iter().filter(|o| o.input == self.inputs).count();
-        let (one, many) = if self.inputs { ("input", "inputs") } else { ("output", "outputs") };
-        let hint = hub::search_hint(count, one, many);
-        let more: Vec<hub::Hint> = mute_bind().map(|bind| (bind, "Mute")).into_iter().collect();
+        let (one, many, nothing) = match self.side {
+            Side::Outputs => ("output", "outputs", "No outputs"),
+            Side::Inputs => ("input", "inputs", "No inputs"),
+            Side::Profiles => ("profile", "profiles", "No sound cards"),
+        };
+        let hint = hub::search_hint(self.shown().len(), one, many);
+        // Nothing to mute among the profiles.
+        let mute = mute_bind().filter(|_| self.side != Side::Profiles);
+        let more: Vec<hub::Hint> = mute.map(|bind| (bind, "Mute")).into_iter().collect();
         let mut card = Card { more: &more, ..Card::new("outputs", &hint) }.show(ui, &place, &mut self.prompt);
         let said = match &self.error {
             Some(error) => Some(Say::Error(error)),
@@ -224,26 +285,23 @@ impl Outputs {
         if let Some(say) = said {
             say.show(&mut card.head);
         } else {
-            let sides = [(false, "Outputs"), (true, "Inputs")]
-                .map(|(inputs, name)| Chip::new(inputs, name).on(inputs == self.inputs));
-            if let Some(inputs) = card::chips(&mut card.head, &sides) {
-                self.side(inputs);
+            let sides = Side::ALL.map(|(side, name)| Chip::new(side, name).on(side == self.side));
+            if let Some(side) = card::chips(&mut card.head, &sides) {
+                self.turn_to(side);
                 ui.ctx().request_repaint();
             }
         }
 
         let listed = self.listed();
         if listed.is_empty() && !self.listing {
-            let none = match (self.prompt.searching(), self.inputs) {
-                (true, _) => "Nothing found",
-                (false, false) => "No outputs",
-                (false, true) => "No inputs",
-            };
-            hub::nothing(&mut card.body, none);
+            hub::nothing(&mut card.body, if self.prompt.searching() { "Nothing found" } else { nothing });
         }
-        let outputs = &self.outputs;
+        let (outputs, profiles, side) = (&self.outputs, &self.profiles, self.side);
         let mut turned = None;
         let picked = card::list(&mut card.body, &mut self.prompt, &place, listed.len(), ROW, |ui, i, lit| {
+            if side == Side::Profiles {
+                return profile_row(ui, lit, &profiles[listed[i]]);
+            }
             let (response, change) = row(ui, lit, &outputs[listed[i]]);
             turned = change.map(|change| (listed[i], change)).or(turned);
             response
@@ -284,6 +342,22 @@ fn row(ui: &mut Ui, lit: bool, o: &Output) -> (egui::Response, Option<Change>) {
         });
     });
     (response, change)
+}
+
+/// One profile: what it is, that the card is in it, and the card.
+fn profile_row(ui: &mut Ui, lit: bool, p: &Profile) -> egui::Response {
+    widgets::item(ui, ROW, lit, |row| {
+        let dim = widgets::dim(row);
+        widgets::label(row, &p.device, 12.0, Weight::Regular, dim);
+        if p.active {
+            widgets::label(row, "active", 12.0, Weight::Regular, dim);
+        }
+        widgets::leading(row, |ui| {
+            let weight = if p.active { Weight::SemiBold } else { Weight::Regular };
+            let ink = widgets::ink(ui);
+            widgets::label(ui, &p.description, 14.0, weight, ink);
+        });
+    })
 }
 
 #[cfg(test)]
@@ -343,5 +417,25 @@ mod tests {
         assert_eq!(outputs.turn(true, Change::Level(0.5)), None);
         outputs.prompt.open_search();
         assert_eq!(press(&mut outputs, Key::M), None);
+    }
+
+    #[test]
+    fn a_profile_is_picked_on_its_own_side() {
+        let profile = |name: &str, active| Profile {
+            card: "headset".into(),
+            name: name.into(),
+            device: "Headset".into(),
+            description: name.into(),
+            active,
+        };
+        let mut outputs = Outputs::default();
+        outputs.got(Event::Listed(Vec::new()));
+        outputs.got(Event::Profiles(vec![profile("music", true), profile("calls", false)]));
+        outputs.panel(Direction::Left);
+        assert_eq!(outputs.listed(), [0, 1], "before the outputs is the last side");
+        assert_eq!(outputs.pick(0), None, "it is in it");
+        assert_eq!(outputs.pick(1), Some(Act::Profile { card: "headset".into(), profile: "calls".into() }));
+        outputs.panel(Direction::Right);
+        assert!(outputs.listed().is_empty());
     }
 }

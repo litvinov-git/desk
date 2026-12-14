@@ -31,6 +31,7 @@ impl Aud {
         self.link.ask(act, |picker, act| match act {
             Act::Set(name) => picker.set_default(&name, false),
             Act::SetInput(name) => picker.set_default(&name, true),
+            Act::Profile { card, profile } => picker.set_profile(&card, &profile),
             Act::Change { name, input, change: Change::Level(level) } => picker.set_volume(&name, input, level),
             Act::Change { name, input, change: Change::Mute } => picker.mute(&name, input),
         });

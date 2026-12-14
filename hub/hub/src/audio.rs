@@ -1,5 +1,5 @@
 //! The hub's sound, through `pactl` (PulseAudio's, which PipeWire answers too): the devices behind the sound settings,
-//! making one the default, their volumes and muting; and the volumes of the two in use, for `status`.
+//! making one the default, their volumes and muting; the cards' profiles; and the volumes of the two in use, for `status`.
 //!
 //! The settings run on a thread of their own, which does nothing until asked.
 
@@ -11,7 +11,7 @@ use std::{
 use deskkit::system::Volume;
 use serde_json::Value;
 
-pub use deskkit::outputs::{Event, Output};
+pub use deskkit::outputs::{Event, Output, Profile};
 
 enum Ask {
     List,
@@ -21,6 +21,8 @@ enum Ask {
     Level(String, bool, f32),
     /// Mute or unmute the device of this name.
     Mute(String, bool),
+    /// The card's name, and the profile's.
+    Profile(String, String),
 }
 
 /// The thread, from the outside. Dropping it ends the thread once it is done with what it is doing.
@@ -51,6 +53,9 @@ impl Picker {
                         }
                         Ask::Level(name, input, level) => set_volume(name, *input, *level),
                         Ask::Mute(name, input) => toggle_mute(name, *input),
+                        Ask::Profile(card, profile) => {
+                            pactl(&["set-card-profile", card, profile]).map(|_| emit(Event::Done(profile.clone())))
+                        }
                     };
                     if let Err(error) = done {
                         emit(Event::Failed(error));
@@ -58,6 +63,10 @@ impl Picker {
                 }
                 match list() {
                     Ok(outputs) => emit(Event::Listed(outputs)),
+                    Err(error) => emit(Event::Failed(error)),
+                }
+                match cards() {
+                    Ok(profiles) => emit(Event::Profiles(profiles)),
                     Err(error) => emit(Event::Failed(error)),
                 }
             }
@@ -82,6 +91,11 @@ impl Picker {
     /// Mutes the device, or unmutes it.
     pub fn mute(&self, name: &str, input: bool) {
         let _ = self.ask.send(Ask::Mute(name.to_string(), input));
+    }
+
+    /// Puts the card of this name in a profile.
+    pub fn set_profile(&self, card: &str, profile: &str) {
+        let _ = self.ask.send(Ask::Profile(card.to_string(), profile.to_string()));
     }
 
     /// The events that have not been taken, oldest first.
@@ -162,6 +176,45 @@ fn list() -> Result<Vec<Output>, String> {
     Ok(all)
 }
 
+fn cards() -> Result<Vec<Profile>, String> {
+    let json = pactl(&["-f", "json", "list", "cards"])?;
+    parse_cards(&json).ok_or_else(|| "pactl: its list of cards cannot be read".to_string())
+}
+
+/// The profiles that can be chosen of `pactl -f json list cards`: Bluetooth's cards first, as theirs are what one turns
+/// over, each card's in the server's own order of preference.
+fn parse_cards(json: &str) -> Option<Vec<Profile>> {
+    let cards: Value = serde_json::from_str(json).ok()?;
+    let mut cards: Vec<&Value> = cards.as_array()?.iter().collect();
+    cards.sort_by_key(|c| !c.get("name").and_then(Value::as_str).is_some_and(|n| n.starts_with("bluez_")));
+    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
+    let profiles = cards.into_iter().filter_map(|card| {
+        let name = text(card, "name")?;
+        let device = card.get("properties").and_then(|p| text(p, "device.description")).unwrap_or(name.clone());
+        let active = text(card, "active_profile").unwrap_or_default();
+        let mut found: Vec<(i64, Profile)> = card
+            .get("profiles")?
+            .as_object()?
+            .iter()
+            .filter(|(_, p)| p.get("available").and_then(Value::as_bool).unwrap_or(true))
+            .map(|(profile, p)| {
+                let priority = p.get("priority").and_then(Value::as_i64).unwrap_or(0);
+                let found = Profile {
+                    card: name.clone(),
+                    name: profile.clone(),
+                    device: device.clone(),
+                    description: text(p, "description").unwrap_or_else(|| profile.clone()),
+                    active: *profile == active,
+                };
+                (priority, found)
+            })
+            .collect();
+        found.sort_by_key(|(priority, _)| std::cmp::Reverse(*priority));
+        Some(found.into_iter().map(|(_, p)| p))
+    });
+    Some(profiles.flatten().collect())
+}
+
 /// The devices of `pactl -f json list sinks` (or `sources`), `default` marked. What only listens in on an output (its
 /// monitor) is not an input.
 fn parse(json: &str, default: &str, input: bool) -> Option<Vec<Output>> {
@@ -211,6 +264,18 @@ mod tests {
         assert_eq!((found[0].description.as_str(), found[0].level, found[0].muted), ("Speakers", Some(0.74), true));
         assert_eq!(parse(json, "a", true).unwrap().len(), 2, "a monitor is no input");
         assert_eq!(parse("not json", "a", false), None);
+    }
+
+    #[test]
+    fn the_profiles_are_listed_with_bluetooths_first() {
+        let json = r#"[{"name":"alsa_card.a","active_profile":"off","profiles":{"off":{"description":"Off"}}},
+            {"name":"bluez_card.b","active_profile":"a2dp","properties":{"device.description":"Headset"},
+             "profiles":{"head":{"description":"Calls","priority":1},"a2dp":{"description":"Music","priority":40},
+                         "gone":{"available":false}}}]"#;
+        let found = parse_cards(json).unwrap();
+        let said: Vec<_> = found.iter().map(|p| (p.device.as_str(), p.description.as_str(), p.active)).collect();
+        assert_eq!(said, [("Headset", "Music", true), ("Headset", "Calls", false), ("alsa_card.a", "Off", true)]);
+        assert_eq!(parse_cards("{}"), None);
     }
 
     #[test]

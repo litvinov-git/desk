@@ -334,7 +334,7 @@ pub(crate) fn key_list(keys: &Keymap, sorts: &[(char, &str)], processes: bool) -
     pairs.insert(1, ("Space".into(), "Actions".into()));
     pairs.insert(2, (QUIT.name().into(), "Quit a tool".into()));
     let [_, back, _, on] = keys.focus().map(|(_, bind)| bind.label());
-    pairs.push((format!("{back}, {on}"), "Folders, inputs, network lists".into()));
+    pairs.push((format!("{back}, {on}"), "Folders, sound and network lists".into()));
     pairs.push((format!("{}, R, A", keys.view.label()), "Networks: next list, rescan, add".into()));
     let options = keys.options.label();
     let of = |letters: Vec<char>, names: Vec<&str>| {
