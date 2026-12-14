@@ -15,6 +15,7 @@ use deskkit::{
     focus::{self, Regions},
     hub, items,
     keys::Keymap,
+    mini,
     monitor::{self, Set},
     prompt::{INVERT, Mode, Prompt},
     routing::{self, Listed},
@@ -31,6 +32,7 @@ use crate::{
     menu::{self, Pane, Panes},
     paper::Paper,
     status::Watch,
+    tools::Place,
     usage::Usage,
 };
 
@@ -53,6 +55,8 @@ pub enum Start {
     Command(String),
     /// One of the hub's own actions that leaves it: the screenshot, the lock, the power.
     System(Action),
+    /// A tool did what the visit was for: nothing is started.
+    Leave,
 }
 
 impl Start {
@@ -61,6 +65,7 @@ impl Start {
             Self::App(app) => app.launch(),
             Self::Command(command) => apps::run(command),
             Self::System(action) => menu::perform(*action),
+            Self::Leave => {}
         }
     }
 }
@@ -124,6 +129,14 @@ pub struct Hub {
     icon_px: u32,
     /// The pointer has just arrived over the hub: where it rests is not a move.
     arrived: bool,
+    /// This is the mini hub (`deskkit::mini`): one card, no wallpaper, put away by Esc.
+    mini: bool,
+    /// The mini hub asks to be put away.
+    close: bool,
+    /// The network in use, for the mini hub's header.
+    connection: mini::Connection,
+    /// This hub's clipboard tool is the one that watches.
+    has_clipboard: bool,
 }
 
 impl Hub {
@@ -159,9 +172,51 @@ impl Hub {
             textures: HashMap::new(),
             icon_px: hub::ICON as u32,
             arrived: false,
+            mini: false,
+            close: false,
+            connection: Default::default(),
+            has_clipboard: true,
         };
         hub.tick(true);
         hub
+    }
+
+    /// The mini hub, with its own state: what is typed or shown in the hub and in it do not disturb each other.
+    pub fn mini(ctx: &Context) -> Self {
+        Self { mini: true, has_clipboard: false, ..Self::new(ctx) }
+    }
+
+    /// The mini hub is brought up: fresh, on `pane`.
+    pub fn summoned(&mut self, pane: Pane) {
+        self.usage = Usage::load();
+        self.shown();
+        self.switch(pane);
+        // The processors' load since the mini hub was last up says little: it is read again shortly.
+        self.reading = self.sampler.read();
+        self.connection = crate::mini::connection();
+        self.time = Local::now();
+        self.read_at = Instant::now() - STATS_EVERY + AFTER_ACT;
+    }
+
+    /// The mini hub is put away: the tool shown is closed and what was typed is gone.
+    pub fn dismissed(&mut self) {
+        self.close = false;
+        self.launch = None;
+        self.restart();
+    }
+
+    /// Puts `pane` up, as picked from the menu.
+    pub fn switch(&mut self, pane: Pane) {
+        self.open(pane);
+    }
+
+    pub fn pane(&self) -> Pane {
+        self.panes.shown
+    }
+
+    /// Whether the mini hub asked to be put away, once.
+    pub fn take_close(&mut self) -> bool {
+        std::mem::take(&mut self.close)
     }
 
     /// Shows the config's wallpaper and the columns it asks for, and follows it.
@@ -171,7 +226,23 @@ impl Hub {
 
     /// Lets the pickers of networks and outputs run their programs: only on the hub that runs.
     pub fn go_live(&mut self, ctx: &Context) {
-        self.panes.go_live(ctx);
+        // The mini hub borrows the hub's watcher of the clipboard when it shows it.
+        self.panes.go_live(ctx, self.has_clipboard);
+    }
+
+    /// The clipboard's tool watches the clipboard all the time, so there is one in the process: a hub showing it takes
+    /// it from `other`, which leaves it if it was shown there too. Says whether it changed hands.
+    pub fn borrow_clipboard(&mut self, other: &mut Hub) -> bool {
+        if self.panes.shown != Pane::Clp || self.has_clipboard || !other.has_clipboard {
+            return false;
+        }
+        if other.panes.shown == Pane::Clp {
+            other.open(Pane::Apps);
+        }
+        std::mem::swap(&mut self.panes.clp, &mut other.panes.clp);
+        std::mem::swap(&mut self.has_clipboard, &mut other.has_clipboard);
+        self.open(Pane::Clp);
+        true
     }
 
     /// The hub got the keyboard (it was shown): a fresh search, the first application highlighted. The applications are listed again.
@@ -204,7 +275,11 @@ impl Hub {
             self.read_at = Instant::now();
             self.reading = self.sampler.read();
             self.history.push(&self.reading);
-            self.watch.ask();
+            if self.mini {
+                self.connection = crate::mini::connection();
+            } else {
+                self.watch.ask();
+            }
             if let Some(paper) = &self.paper {
                 paper.ask();
             }
@@ -234,6 +309,9 @@ impl Hub {
     }
 
     pub fn show(&mut self, ui: &mut Ui) {
+        if self.mini {
+            return self.show_card(ui);
+        }
         if let Some(status) = self.watch.take() {
             self.status = status;
         }
@@ -290,6 +368,38 @@ impl Hub {
         }
     }
 
+    /// The mini hub: the header, and under it what has the apps' place.
+    fn show_card(&mut self, ui: &mut Ui) {
+        self.panes.update();
+        self.focus = Region::Apps;
+        let areas = mini::areas(ui.max_rect());
+        mini::frame(ui, &areas);
+        let mut regions = Regions::default();
+        regions.add(Region::Apps, focus::area(areas.card));
+        if let Some(act) = self.keys_in(ui, &regions) {
+            self.carry_out(act);
+        }
+        if self.help {
+            let sorts = SORTS.map(|(_, letter, name, _)| (letter, name));
+            mini::keys(ui, &areas, &self.keys, &sorts, self.panes.shown == Pane::Top);
+        }
+        let pointed = focus::pointed(ui) && !std::mem::take(&mut self.arrived);
+        if self.help {
+            return;
+        }
+        // What the tool says about its subject, else the machine in brief.
+        let said = self.panes.shown_tool().map(|tool| tool.info()).unwrap_or_default();
+        let (time, date) = (self.time.time(), self.time.date());
+        if said.is_empty() {
+            let brief = mini::Brief { time: &time, date: &date, reading: &self.reading, connection: &self.connection };
+            mini::brief(ui, &areas, brief);
+        } else {
+            mini::info(ui, &areas, &time, &date, &said);
+        }
+        let unit = mini::list_unit(&areas, ui.ctx());
+        self.middle(ui, areas.body, areas.scale, unit, pointed);
+    }
+
     /// Changes the machine, and shows the change before it is read back.
     fn set(&mut self, set: Set) {
         let status = &mut self.status;
@@ -323,20 +433,21 @@ impl Hub {
                     self.carry_out(act);
                 }
             }
-            Pane::Net => {
-                let networks = &mut self.panes.networks;
-                let act = networks.show(ui, rect, scale, unit, &self.keys, focused, pointed, help);
-                if let Some(act) = act {
-                    self.panes.ask_network(act);
+            Pane::Net | Pane::Blu | Pane::Audio | Pane::Clp | Pane::Wrk | Pane::Pic => {
+                let place = Place { rect, scale, unit, keys: &self.keys, focused, pointed, help };
+                if let Some(tool) = self.panes.tool() {
+                    tool.show(ui, place);
                 }
+                self.after_tool();
             }
-            Pane::Audio => {
-                let outputs = &mut self.panes.outputs;
-                let act = outputs.show(ui, rect, scale, unit, &self.keys, focused, pointed, help);
-                if let Some(act) = act {
-                    self.panes.ask_output(act);
-                }
-            }
+        }
+    }
+
+    /// Leaves the tool shown if it has done what the visit was for.
+    fn after_tool(&mut self) {
+        if self.panes.tool().is_some_and(|tool| tool.done()) {
+            self.open(Pane::Apps);
+            self.launch = Some(Start::Leave);
         }
     }
 
@@ -345,7 +456,11 @@ impl Hub {
         match action {
             Action::Top => self.open(Pane::Top),
             Action::Net => self.open(Pane::Net),
+            Action::Blu => self.open(Pane::Blu),
             Action::Audio => self.open(Pane::Audio),
+            Action::Clp => self.open(Pane::Clp),
+            Action::Wrk => self.open(Pane::Wrk),
+            Action::Pic => self.open(Pane::Pic),
             Action::Screen | Action::Lock | Action::Reboot | Action::Shut => self.launch = Some(Start::System(action)),
         }
     }
@@ -369,14 +484,19 @@ impl Hub {
             (Region::Tasks, _) | (Region::Apps, Pane::Top) => &self.tasks.prompt,
             (Region::Apps, Pane::Apps) => &self.prompt,
             (Region::Apps, Pane::Menu) => &self.panes.menu.prompt,
-            (Region::Apps, Pane::Net) => &self.panes.networks.prompt,
-            (Region::Apps, Pane::Audio) => &self.panes.outputs.prompt,
+            // Only a tool is left.
+            (Region::Apps, _) => self.panes.shown_tool().map_or(&self.prompt, |tool| tool.prompt()),
         }
     }
 
-    /// A password is being typed: every key is part of it.
-    fn typing_password(&self) -> bool {
-        self.focus == Region::Apps && self.panes.shown == Pane::Net && self.panes.networks.typing_password()
+    /// Something is being typed that every key is part of.
+    fn captured(&self) -> bool {
+        self.focus == Region::Apps && self.panes.shown_tool().is_some_and(|tool| tool.captures())
+    }
+
+    /// The applications with nothing searched for and no order being picked.
+    fn at_root(&self) -> bool {
+        self.panes.shown == Pane::Apps && !self.prompt.searching() && self.prompt.mode != Mode::Sort
     }
 
     /// Whether Esc now leaves what has the apps' place: nothing searched for, and nothing open over its list.
@@ -384,8 +504,7 @@ impl Hub {
         let at_rest = match self.panes.shown {
             Pane::Apps => return false,
             Pane::Top => self.tasks.asking().is_none(),
-            Pane::Net => self.panes.networks.at_rest(),
-            Pane::Menu | Pane::Audio => true,
+            _ => self.panes.shown_tool().is_none_or(|tool| tool.at_rest()),
         };
         let prompt = self.focused_prompt();
         self.focus == Region::Apps && at_rest && !prompt.searching() && prompt.mode != Mode::Sort
@@ -394,7 +513,7 @@ impl Hub {
     /// A click takes the focus to its column; a moving pointer does while no search is being typed.
     fn pointer(&mut self, ui: &Ui, regions: &Regions<Region>) {
         let clicked = ui.input(|i| i.pointer.any_pressed());
-        let typing = self.focused_prompt().takes_text() || self.typing_password();
+        let typing = self.focused_prompt().takes_text() || self.captured();
         let moved = focus::pointed(ui) && !self.arrived && !typing;
         if let Some(region) = focus::under_pointer(ui, clicked || moved, regions) {
             self.focus_on(region);
@@ -405,7 +524,9 @@ impl Hub {
         if region != self.focus {
             self.focus = region;
             self.tasks.leave();
-            self.panes.networks.leave();
+            if let Some(tool) = self.panes.tool() {
+                tool.leave();
+            }
         }
     }
 
@@ -422,10 +543,11 @@ impl Hub {
                 self.help = !routing::closes_help(&self.keys, &event);
                 continue;
             }
-            if self.typing_password() {
-                if let (Some(asked), _) = self.panes.networks.event(&event, &self.keys) {
-                    self.panes.ask_network(asked);
+            if self.captured() {
+                if let Some(tool) = self.panes.tool() {
+                    tool.event(&event, &self.keys);
                 }
+                self.after_tool();
                 continue;
             }
             if space(&event) && !typed && self.focused_prompt().query.is_empty() {
@@ -445,6 +567,11 @@ impl Hub {
                 self.open(Pane::Apps);
                 continue;
             }
+            // The last step of the mini hub's Esc puts it away.
+            if self.mini && deskkit::input::plain(&event, Key::Escape) && self.at_root() {
+                self.close = true;
+                continue;
+            }
             match (self.focus, self.panes.shown) {
                 (Region::Apps, Pane::Apps) => match routing::list_event(&self.keys, &event, &mut self.prompt) {
                     Listed::Sort(letter) => self.pick_sort(letter),
@@ -457,14 +584,12 @@ impl Hub {
                     self.help |= help;
                 }
                 (Region::Apps, Pane::Menu) => self.help |= self.panes.menu.event(&event, &self.keys),
-                (Region::Apps, Pane::Net) => {
-                    let (asked, help) = self.panes.networks.event(&event, &self.keys);
-                    if let Some(asked) = asked {
-                        self.panes.ask_network(asked);
+                (Region::Apps, _) => {
+                    if let Some(tool) = self.panes.tool() {
+                        self.help |= tool.event(&event, &self.keys);
                     }
-                    self.help |= help;
+                    self.after_tool();
                 }
-                (Region::Apps, Pane::Audio) => self.help |= self.panes.outputs.event(&event, &self.keys),
             }
         }
         routing::take_used(ui, self.help);
@@ -715,6 +840,7 @@ mod tests {
             Start::App(app) => app.name,
             Start::Command(command) => format!("$ {command}"),
             Start::System(action) => format!("{action:?}"),
+            Start::Leave => "leave".into(),
         })
     }
 
@@ -1088,19 +1214,122 @@ mod tests {
         }
     }
 
+    /// One frame of the mini hub; says every text it draws.
+    fn card(ctx: &Context, hub: &mut Hub, events: Vec<Event>) -> Vec<String> {
+        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, deskkit::mini::SIZE));
+        let input = RawInput { screen_rect, events, ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| hub.show(ui));
+        output.textures_delta.clear();
+        let text = |s: &egui::epaint::ClippedShape| match &s.shape {
+            Shape::Text(t) => Some(t.galley.text().to_string()),
+            _ => None,
+        };
+        output.shapes.iter().filter_map(text).collect()
+    }
+
+    /// A mini hub with apps `a`, `b`, `c`, drawn twice so that its search takes keys.
+    fn mini_hub() -> (Context, Hub) {
+        let (ctx, mut hub) = (Context::default(), hub_of(3));
+        hub.mini = true;
+        hub.processes = false;
+        hub.read_at = Instant::now() + Duration::from_secs(600);
+        card(&ctx, &mut hub, Vec::new());
+        card(&ctx, &mut hub, Vec::new());
+        (ctx, hub)
+    }
+
+    fn key(ctx: &Context, hub: &mut Hub, key: Key, text: &str) -> Vec<String> {
+        let mut drawn = card(ctx, hub, stroke(key, Default::default(), text));
+        let up =
+            Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers: Default::default() };
+        drawn.extend(card(ctx, hub, vec![up]));
+        drawn
+    }
+
+    #[test]
+    fn the_mini_hub_is_one_card_with_the_machine_in_brief_over_the_apps() {
+        let (ctx, mut hub) = mini_hub();
+        let drawn = card(&ctx, &mut hub, Vec::new());
+        for text in ["CPU", "MEMORY", "NETWORK", "APPLICATIONS", "a", "b"] {
+            assert!(drawn.iter().any(|t| t == text), "{text}: {drawn:?}");
+        }
+        assert!(!drawn.iter().any(|t| t == "PROCESSES" || t == "SYSTEM"));
+        key(&ctx, &mut hub, Key::B, "b");
+        assert_eq!(hub.prompt.query, "b");
+        key(&ctx, &mut hub, Key::Enter, "");
+        assert_eq!(launched(&mut hub), Some("b".into()));
+    }
+
+    #[test]
+    fn escape_unwinds_the_mini_hub_and_then_puts_it_away() {
+        let (ctx, mut hub) = mini_hub();
+        key(&ctx, &mut hub, Key::Escape, "");
+        assert!(hub.take_close(), "a fresh one goes at once");
+        hub.dismissed();
+        card(&ctx, &mut hub, Vec::new());
+        card(&ctx, &mut hub, Vec::new());
+        key(&ctx, &mut hub, Key::B, "b");
+        assert_eq!(hub.prompt.query, "b");
+        // Out of the field, then the search, then the card.
+        for _ in 0..2 {
+            key(&ctx, &mut hub, Key::Escape, "");
+            assert!(!hub.take_close());
+        }
+        assert_eq!(hub.prompt.query, "");
+        key(&ctx, &mut hub, Key::Escape, "");
+        assert!(hub.take_close());
+        // From a pane: back to the apps first.
+        hub.switch(Pane::Audio);
+        card(&ctx, &mut hub, Vec::new());
+        card(&ctx, &mut hub, Vec::new());
+        key(&ctx, &mut hub, Key::Escape, "");
+        assert_eq!((hub.pane(), hub.take_close()), (Pane::Apps, false));
+        key(&ctx, &mut hub, Key::Escape, "");
+        assert!(hub.take_close());
+    }
+
+    #[test]
+    fn the_mini_hub_has_the_actions_and_is_put_away_clean() {
+        let (ctx, mut hub) = mini_hub();
+        key(&ctx, &mut hub, Key::Space, " ");
+        assert_eq!(hub.pane(), Pane::Menu);
+        key(&ctx, &mut hub, Key::Enter, "");
+        assert_eq!(hub.pane(), Pane::Top);
+        key(&ctx, &mut hub, Key::Z, "z");
+        hub.dismissed();
+        assert_eq!((hub.pane(), hub.tasks.prompt.query.as_str(), hub.prompt.query.as_str()), (Pane::Apps, "", ""));
+    }
+
+    #[test]
+    fn the_clipboard_is_with_the_hub_that_shows_it() {
+        let ((_, mut mini), (_, mut hub)) = (mini_hub(), shown());
+        mini.has_clipboard = false;
+        hub.open(Pane::Clp);
+        assert!(!mini.borrow_clipboard(&mut hub), "the mini hub is not showing it");
+        mini.switch(Pane::Clp);
+        assert!(mini.borrow_clipboard(&mut hub));
+        assert_eq!(
+            (mini.has_clipboard, hub.has_clipboard, hub.pane(), mini.pane()),
+            (true, false, Pane::Apps, Pane::Clp)
+        );
+        hub.open(Pane::Clp);
+        assert!(hub.borrow_clipboard(&mut mini));
+        assert_eq!((hub.has_clipboard, mini.pane()), (true, Pane::Apps));
+    }
+
     #[test]
     fn a_network_is_asked_for_with_its_password_and_nothing_runs() {
         use deskkit::networks::{Act, Event as Got, Network};
         let (ctx, mut hub) = shown();
         run_action(&ctx, &mut hub, "net");
-        assert_eq!(hub.panes.sent, [menu::Sent::Network(Act::Rescan)]);
+        assert_eq!(hub.panes.net.sent, [Act::Rescan]);
         let cafe = Network { ssid: "cafe".into(), signal: 50, secured: true, saved: false, active: false };
-        hub.panes.networks.got(Got::Listed { networks: vec![cafe], scanning: false });
+        hub.panes.net.widget.got(Got::Listed { networks: vec![cafe], scanning: false });
         frame(&ctx, &mut hub, Vec::new());
         press(&ctx, &mut hub, Key::Enter);
-        let connect = |password| menu::Sent::Network(Act::Connect { ssid: "cafe".into(), password });
-        assert_eq!(hub.panes.sent.last(), Some(&connect(None)));
-        hub.panes.networks.got(Got::Password { ssid: "cafe".into(), rejected: false });
+        let connect = |password| Act::Connect { ssid: "cafe".into(), password };
+        assert_eq!(hub.panes.net.sent.last(), Some(&connect(None)));
+        hub.panes.net.widget.got(Got::Password { ssid: "cafe".into(), rejected: false });
         frame(&ctx, &mut hub, Vec::new());
         // Space, capitals and `?` are all part of it.
         space_bar(&ctx, &mut hub);
@@ -1108,8 +1337,8 @@ mod tests {
         typed(&ctx, &mut hub, Key::Questionmark, "?");
         assert_eq!((hub.panes.shown, hub.focus, hub.help), (Pane::Net, Region::Apps, false));
         press(&ctx, &mut hub, Key::Enter);
-        assert_eq!(hub.panes.sent.last(), Some(&connect(Some(" L?".into()))));
-        assert_eq!(hub.panes.networks.prompt.query, "");
+        assert_eq!(hub.panes.net.sent.last(), Some(&connect(Some(" L?".into()))));
+        assert_eq!(hub.panes.net.widget.prompt.query, "");
     }
 
     #[test]
@@ -1118,10 +1347,10 @@ mod tests {
         let (ctx, mut hub) = shown();
         run_action(&ctx, &mut hub, "audio");
         let output = |name: &str, default| Output { name: name.into(), description: name.into(), default };
-        hub.panes.outputs.got(Got::Listed(vec![output("speakers", true), output("headset", false)]));
+        hub.panes.audio.widget.got(Got::Listed(vec![output("speakers", true), output("headset", false)]));
         frame(&ctx, &mut hub, Vec::new());
         press(&ctx, &mut hub, Key::ArrowDown);
         press(&ctx, &mut hub, Key::Enter);
-        assert_eq!(hub.panes.sent.last(), Some(&menu::Sent::Output(Act::Set("headset".into()))));
+        assert_eq!(hub.panes.audio.sent.last(), Some(&Act::Set("headset".into())));
     }
 }

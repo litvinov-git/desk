@@ -13,7 +13,10 @@ use egui::{Color32, ColorImage, Context, TextureHandle, TextureOptions};
 
 /// The key that leaves the processes' column out.
 const PROCESSES: &str = "processes";
-pub const WALLPAPER: wallpaper::App = wallpaper::App { name: "hub", scaled: true, others: &[PROCESSES] };
+/// The key that names the directory `pic` picks wallpapers from.
+pub const WALLPAPERS: &str = "wallpapers";
+pub const WALLPAPER: wallpaper::App =
+    wallpaper::App { name: "hub", scaled: true, others: &[PROCESSES, WALLPAPERS, crate::clips::SAVE] };
 
 /// Which pictures are to be shown: when they were prepared, or none.
 type Version = Option<SystemTime>;

@@ -91,13 +91,7 @@ pub fn separators(ui: &Ui, columns: &Columns) {
 /// Gives `ui` the hub's colours, and paints the ground it stands on: black, or `wallpaper` covering the screen, its
 /// middle kept.
 pub fn look(ui: &mut Ui, wallpaper: Option<&TextureHandle>) {
-    let style = ui.style_mut();
-    let visuals = &mut style.visuals;
-    visuals.panel_fill = oled::GROUND;
-    visuals.weak_text_color = Some(oled::DIM);
-    visuals.widgets.noninteractive.fg_stroke.color = oled::INK;
-    visuals.widgets.inactive.fg_stroke.color = oled::INK;
-    visuals.text_cursor.stroke.color = oled::INK;
+    colours(ui);
     if wallpaper.is_some() {
         // A list fades out into the ground's colour, which over a picture is a dark band.
         ui.spacing_mut().scroll.fade.strength = 0.0;
@@ -110,6 +104,16 @@ pub fn look(ui: &mut Ui, wallpaper: Option<&TextureHandle>) {
         let uv = Rect::from_center_size(pos2(0.5, 0.5), shown / size);
         ui.painter().image(picture.id(), screen, uv, Color32::WHITE);
     }
+}
+
+/// Gives `ui` the hub's colours.
+pub fn colours(ui: &mut Ui) {
+    let visuals = &mut ui.style_mut().visuals;
+    visuals.panel_fill = oled::GROUND;
+    visuals.weak_text_color = Some(oled::DIM);
+    visuals.widgets.noninteractive.fg_stroke.color = oled::INK;
+    visuals.widgets.inactive.fg_stroke.color = oled::INK;
+    visuals.text_cursor.stroke.color = oled::INK;
 }
 
 /// A key and what it does, as the bar at a card's foot shows them.
@@ -345,15 +349,20 @@ pub fn keys(ui: &mut Ui, rect: Rect, scale: f32, keys: &Keymap, sorts: &[(char, 
 }
 
 /// What the keybinds list says, as (key, what it does).
-fn key_list(keys: &Keymap, sorts: &[(char, &str)], processes: bool) -> Vec<(String, String)> {
+pub(crate) fn key_list(keys: &Keymap, sorts: &[(char, &str)], processes: bool) -> Vec<(String, String)> {
     let orders = tasks::SORTS.map(|(_, letter, name)| (letter, name));
     let orders = orders.into_iter().filter(|_| processes);
     let sorts: Vec<_> = sorts.iter().copied().chain(orders).collect();
     let mut pairs = routing::single_list_help(keys, &sorts);
     pairs.insert(1, ("Space".into(), "Actions".into()));
-    pairs.push(("R".into(), "Networks: rescan".into()));
+    pairs.push((format!("{}, R, A", keys.view.label()), "Networks: next list, rescan, add".into()));
     let options = keys.options.label();
-    pairs.push((format!("{options}, C D X"), "Network: connect, disconnect, forget".into()));
+    pairs.push((format!("{options}, C D E X"), "Network: connect, disconnect, edit, forget".into()));
+    pairs.push(("S, O".into(), "Bluetooth: scan, on or off".into()));
+    pairs.push((format!("{options}, P C D T X"), "Device: pair, connect, disconnect, trust, forget".into()));
+    pairs.push(("Delete, D".into(), "Clipboard: delete an entry".into()));
+    pairs.push(("Shift+Delete, C".into(), "Clipboard: clear".into()));
+    pairs.push(("Delete, C, middle click".into(), "Window: close".into()));
     if processes {
         let [_, left, _, right] = keys.focus().map(|(_, bind)| bind.label());
         pairs.insert(2, (format!("{left}, {right}"), "Apps, processes".into()));
@@ -397,7 +406,31 @@ fn entry_row(
     icon: Option<&TextureHandle>,
     mark: &str,
 ) -> Response {
-    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), row_height(unit)), Sense::click());
+    beside_row(ui, unit, ROW, lit, Entry { name, about, icon, mark }, "", false)
+}
+
+/// What a row of [`beside_row`] is of: its name, the muted line under it, and its icon, or `mark` in its place.
+#[derive(Clone, Copy)]
+pub struct Entry<'a> {
+    pub name: &'a str,
+    pub about: &'a str,
+    pub icon: Option<&'a TextureHandle>,
+    pub mark: &'a str,
+}
+
+/// An app's row of `height` (the draft's) with a few words at its right end, `beside`, which `strong` makes as bright as
+/// the name (the one in use).
+pub fn beside_row(
+    ui: &mut Ui,
+    unit: f32,
+    height: f32,
+    lit: bool,
+    entry: Entry<'_>,
+    beside: &str,
+    strong: bool,
+) -> Response {
+    let Entry { name, about, icon, mark } = entry;
+    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), height * unit), Sense::click());
     let pen = Pen::new(ui, unit);
     if lit {
         pen.plate(row, 10.0, oled::RAISE);
@@ -413,7 +446,13 @@ fn entry_row(
         }
     }
     let left = row.left() + 62.0 * unit;
-    let room = row.right() - 12.0 * unit - left;
+    let mut right = row.right() - 12.0 * unit;
+    if !beside.is_empty() {
+        let color = if strong { oled::INK } else { oled::DIM };
+        let used = pen.text(pos2(right, middle), At::Right, beside, 12.0, Weight::Regular, color, row.width() * 0.4);
+        right -= used + 12.0 * unit;
+    }
+    let room = right - left;
     let line = |y: f32, text: &str, size: f32, weight: Weight, color: Color32| {
         pen.text(pos2(left, y), At::Left, text, size, weight, color, room);
     };

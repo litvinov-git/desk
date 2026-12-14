@@ -38,6 +38,12 @@ impl App {
         config::switch(self.name, key)
     }
 
+    /// The config's text `key`, one of `others` or `wallpaper` itself (so: whether the app has one of its own); `None`
+    /// without a config or without the key.
+    pub fn text(self, key: &str) -> Result<Option<String>, String> {
+        config::word(self.name, key)
+    }
+
     /// Where the prepared pictures are, under `$XDG_DATA_HOME` or `~/.local/share`.
     pub fn directory(self) -> Option<PathBuf> {
         Some(base("XDG_DATA_HOME", ".local/share")?.join(format!("desk/{}-wallpaper", self.name)))

@@ -23,7 +23,7 @@ use zbus::{
     zvariant::{OwnedObjectPath, OwnedValue},
 };
 
-mod wifi;
+pub mod wifi;
 
 /// How long BlueZ may take to answer.
 const BUS_TIMEOUT: Duration = Duration::from_secs(2);

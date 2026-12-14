@@ -10,7 +10,14 @@ This is the `hub/` project of the desk monorepo (see the root `CLAUDE.md`). One 
 binary). Shell commands run from the repository root.
 
 - `docs/overview.md`: how it fits together (the modules, the compositor's side, what could not be verified).
+- `docs/mini.md`: the mini hub, the card over the windows (`hub mini [pane]`, Super+M): its surfaces, its state and what
+  it shares with the hub.
+- `docs/bluetooth.md`: the Bluetooth tool (`src/blu.rs`), its pairing agent and its test against a mock BlueZ.
 - `docs/design.md`: what the look is after; read it before changing how anything looks.
+- `docs/network.md`: the network tool's backend (`src/net.rs`): NetworkManager over D-Bus, where secrets go, and the
+  stand-in NetworkManager it is tested against. Never try it on the user's network.
+- `docs/clipboard.md`: the clipboard's history (`src/clips.rs`): what is recorded and what never, its bounds, the
+  `clipboard_save` key of `hub.toml`, and its test against a throwaway compositor.
 - The look comes from `deskkit` (`deskkit/ui/src/hub.rs`: its own colours, columns, app row; `monitor.rs`: the machine; `tasks.rs`: the processes; `actions.rs`, `networks.rs`, `outputs.rs`: what takes the apps' place). New
   looks are drafted in `deskkit/mockup/` first (root `CLAUDE.md`, "Drafting UI"), then ported; do not tune numbers here.
 - Both lists behave as the player's do, except that their searches are open from the start.

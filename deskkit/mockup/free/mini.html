@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hub: mini</title>
+<!-- The mini hub: a launcher-sized card over the windows (760x580), in the hub's look: black, thin grey lines, no
+     boxes inside. A header of what is worth a glance (or what the tool shown says about itself) over the card that
+     takes the apps' place. After the hub (focus-box.html); the one strip of information over a searched list is
+     Raycast's and Finder's general shape. Fake data. `?tool` shows a tool's header. Sizes are what
+     deskkit/ui/src/mini.rs draws. -->
+<style>
+  :root { --bg:#000000; --raise:#1d1b1f; --line:#312f33; --edge:#3f3e42; --ink:#d6d5da; --mute:#949297; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { background:#2a3140; overflow:hidden; }
+  body { color:var(--ink); font:14px/1.35 Inter, "Inter Variable", system-ui, sans-serif; font-variant-numeric:tabular-nums; width:900px; height:660px; }
+  #mini { position:absolute; left:70px; top:40px; width:760px; height:580px; background:var(--bg); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  .abs { position:absolute; white-space:nowrap; }
+  .label { font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--mute); }
+  .value { font-size:19px; font-weight:600; }
+  .under { font-size:12.5px; color:var(--mute); }
+  .bar { height:4px; border-radius:2px; background:var(--raise); } .bar i { display:block; height:100%; border-radius:2px; background:var(--ink); }
+  .line { position:absolute; left:17px; right:17px; height:1px; background:var(--line); }
+  .search { position:absolute; left:17px; right:17px; top:49px; height:44px; background:var(--raise); border:1px solid #817f84; border-radius:10px; color:var(--mute); padding:12px 43px; }
+  .chip { position:absolute; top:105px; height:32px; border-radius:8px; border:1px solid var(--line); padding:6px 14px; font-size:13px; color:var(--mute); }
+  .chip.on { background:var(--ink); border-color:var(--ink); color:#000; font-weight:600; }
+  .row { position:absolute; left:17px; right:17px; height:52px; border-radius:9px; }
+  .row.sel { background:var(--raise); }
+  .row i { position:absolute; left:11px; top:10px; width:32px; height:32px; border-radius:8px; background:#3f3e42; }
+  .row b { position:absolute; left:56px; top:7px; font-size:13.5px; font-weight:500; }
+  .row span { position:absolute; left:56px; top:27px; font-size:11.3px; color:var(--mute); }
+</style>
+<div id="mini">
+  <div id="head"></div>
+  <div class="line" style="top:149px"></div>
+  <div id="body" style="position:absolute; left:0; right:0; top:150px; bottom:0">
+    <div class="abs label" style="left:21px; top:15px; color:var(--ink); font-size:12px">Applications</div>
+    <div class="abs under" style="right:21px; top:15px; font-size:12px">84 installed</div>
+    <div class="search">Search applications…</div>
+    <div class="chip" style="left:17px">A–Z</div><div class="chip" style="left:74px">New</div><div class="chip on" style="left:135px">Often</div>
+    <div id="rows"></div>
+  </div>
+</div>
+<script>
+const head = document.getElementById('head');
+const add = (parent, cls, css, text) => { const e = document.createElement('div'); e.className = cls; e.style.cssText = css; e.textContent = text || ''; parent.appendChild(e); return e; };
+function stat(x, w, label, value, under, fraction) {
+  add(head, 'abs label', `left:${x}px; top:36px`, label);
+  add(head, 'abs value', `left:${x}px; top:56px; width:${w}px; overflow:hidden; text-overflow:ellipsis`, value);
+  add(head, 'abs under', `left:${x}px; top:86px; width:${w}px; overflow:hidden; text-overflow:ellipsis`, under);
+  if (fraction !== undefined) add(head, 'abs bar', `left:${x}px; top:112px; width:${w}px`).innerHTML = `<i style="width:${fraction * 100}%"></i>`;
+}
+add(head, 'abs', 'left:19px; top:30px; font-size:50px; font-weight:600; letter-spacing:-.04em; line-height:1.1', '14:32');
+add(head, 'abs under', 'left:21px; top:96px; font-size:13px', 'Monday, 14 December');
+if (location.search) {
+  // A tool's figures stand where the machine's do.
+  [['Network', 'Kitchen 5 GHz'], ['Signal', '74%'], ['Address', '192.168.1.24/24']]
+    .forEach(([l, v], i) => stat(245 + i * 165, 149, l, v, ''));
+} else {
+  const xs = [245, 370, 495, 620];
+  stat(xs[0], 104, 'Battery', '82%', 'On battery', .82);
+  stat(xs[1], 104, 'CPU', '12%', '16 threads', .12);
+  stat(xs[2], 104, 'Memory', '6.2 GB', 'of 15.6 GB', .4);
+  stat(xs[3], 119, 'Network', 'Kitchen 5 GHz', 'Wi-Fi · -52 dBm');
+}
+const rows = document.getElementById('rows');
+['Firefox|Web browser', 'Rio|Terminal', 'Telegram|Messaging', 'mpdgrid|Music player', 'Files|File manager']
+  .forEach((s, i) => { const [n, a] = s.split('|'); const r = add(rows, 'row' + (i ? '' : ' sel'), `top:${145 + i * 52}px`); r.innerHTML = `<i></i><b>${n}</b><span>${a}</span>`; });
+</script>

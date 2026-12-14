@@ -11,9 +11,11 @@ EGL. Source in `hub/src/`:
 | `clock.rs` | local time via `localtime_r`, as text | no |
 | `paper.rs` | `hub.toml`: a thread that follows it (the wallpaper, `processes`) and has the pictures prepared (`hub wallpaper`, the `wallpaper` crate), and the texture for each screen size | no |
 | `usage.rs` | how often each application was launched from the hub | no |
+| `mini.rs`, `wl/mini.rs` | the mini hub, the card over the windows (`mini.md`): `hub mini`'s socket, the focused monitor, the connection; its surfaces | `wl/mini.rs` |
 | `ui.rs` | the egui side: the three columns, the focus between them, launching and ending processes, using `deskkit` (`focus`, `hub`, `items`, `monitor`, `prompt`, `routing`, `system`, `tasks`) | no |
 | `menu.rs` | what takes the apps' place (the actions, processes, networks, outputs), and what is done outside: the pickers' threads, the screenshot, the lock, the power | no |
-| `net.rs`, `audio.rs` | the pickers' backends (`nmcli`, `pactl`), each a thread that lives while its list is shown | no |
+| `net.rs`, `net/` | the network tool's backend: NetworkManager over D-Bus, a thread that lives while the tool is shown (`network.md`) | no |
+| `audio.rs` | the output picker's backend (`pactl`), a thread that lives while its list is shown | no |
 | `status.rs`, `status/wifi.rs` | Wi-Fi (nl80211), Bluetooth (sysfs, rfkill, BlueZ over D-Bus), volume (`wpctl`, else `pactl`), screen brightness, read on their own thread | no |
 | `zoom.rs` | the Ctrl +/- zoom: kept in `$XDG_STATE_HOME/hub/zoom`, pointer input divided by it | no |
 | `input.rs` | Wayland key events as egui events | keysyms |

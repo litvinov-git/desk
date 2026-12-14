@@ -31,6 +31,14 @@ pub enum Glyph {
     Screen,
     Power,
     Restart,
+    /// A board with a clip, for the clipboard.
+    Clipboard,
+    /// A window with its title bar.
+    Window,
+    /// A framed picture, for the wallpaper.
+    Picture,
+    Phone,
+    Gamepad,
 }
 
 /// Draws `glyph` centred on `centre`, `size` points square.
@@ -69,6 +77,39 @@ pub fn paint(painter: &Painter, glyph: Glyph, centre: Pos2, size: f32, color: Co
         line(&[(8.0, 12.5), (8.0, 15.0)]);
     };
     match glyph {
+        Glyph::Phone => {
+            rect(4.5, 1.5, 7.0, 13.0);
+            line(&[(7.0, 12.0), (9.0, 12.0)]);
+        }
+        Glyph::Gamepad => {
+            closed(&[
+                (4.5, 4.5),
+                (11.5, 4.5),
+                (14.0, 7.0),
+                (15.0, 12.0),
+                (12.5, 12.5),
+                (10.5, 10.0),
+                (5.5, 10.0),
+                (3.5, 12.5),
+                (1.0, 12.0),
+                (2.0, 7.0),
+            ]);
+            line(&[(4.5, 7.5), (6.5, 7.5)]);
+            line(&[(5.5, 6.5), (5.5, 8.5)]);
+            line(&[(10.0, 7.5), (11.5, 7.5)]);
+        }
+        Glyph::Clipboard => {
+            rect(3.5, 3.0, 9.0, 11.5);
+            rect(6.0, 1.5, 4.0, 3.0);
+        }
+        Glyph::Window => {
+            rect(2.0, 3.0, 12.0, 10.0);
+            line(&[(2.0, 6.0), (14.0, 6.0)]);
+        }
+        Glyph::Picture => {
+            rect(2.0, 3.0, 12.0, 10.0);
+            line(&[(3.0, 11.5), (6.5, 8.0), (8.5, 10.0), (10.5, 8.5), (13.0, 11.0)]);
+        }
         Glyph::Screen => {
             rect(1.5, 3.0, 13.0, 9.0);
             line(&[(5.5, 14.5), (10.5, 14.5)]);

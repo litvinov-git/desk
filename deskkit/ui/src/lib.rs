@@ -5,14 +5,17 @@
 //!   egui events), `prompt` (search, sort and the highlighted item of a list or grid), `focus` (which region has the
 //!   focus), `search` (fuzzy matching), `text` (small formatting helpers).
 //! - Components: `widgets` (key guide, list rows, inline field), `items` (a list or a grid with the highlight built in),
-//!   `grid` (its tiles), `image` (a picture), `page` (a picture with details), `playbar`, `hub` (the launcher's look, app rows and three columns), `monitor` (the machine's panel), `tasks` (the processes, to search, sort and kill), `actions`, `networks`, `outputs` (what the hub's Space menu puts in the apps' place), `glyph` (its line drawings), `layout` (margins and the side panel).
+//!   `fields` (name and value rows edited in place), `grid` (its tiles), `image` (a picture), `page` (a picture with details), `playbar`, `hub` (the launcher's look, app rows and three columns), `monitor` (the machine's panel), `tasks` (the processes, to search, sort and kill), `actions`, `networks`, `outputs`, `clips`, `windows`, `pictures` (what the hub's Space menu puts in the apps' place), `glyph` (its line drawings), `layout` (margins and the side panel).
 //! - The machine: `system` (processor, memory, disk, network, battery and process readings).
 //! - `pen`: what the hub's and the lock's look is drawn with.
 //! - Screens drawn without a GPU: `password` (the field), `lock` (the lock screen), `grant` (the grant prompt), `capture` (the screenshot
 //!   overlay), `raster` (egui painted on the CPU).
 
 pub mod actions;
+pub mod bluetooth;
 pub mod capture;
+pub mod clips;
+pub mod fields;
 pub mod file;
 pub mod focus;
 pub mod glyph;
@@ -25,6 +28,7 @@ pub mod items;
 pub mod keys;
 pub mod layout;
 pub mod lock;
+pub mod mini;
 pub mod monitor;
 pub mod nav;
 pub mod networks;
@@ -32,6 +36,7 @@ pub mod outputs;
 pub mod page;
 pub mod password;
 pub mod pen;
+pub mod pictures;
 pub mod playbar;
 pub mod prompt;
 pub mod raster;
@@ -42,3 +47,4 @@ pub mod tasks;
 pub mod text;
 pub mod theme;
 pub mod widgets;
+pub mod windows;

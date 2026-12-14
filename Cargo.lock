@@ -1848,6 +1848,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 name = "hub"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "deskkit",
  "egui",
  "egui_glow",
@@ -1855,6 +1856,7 @@ dependencies = [
  "fastframe-ui",
  "glow",
  "glutin",
+ "image",
  "libc",
  "png 0.18.1",
  "protocol",
@@ -1862,8 +1864,12 @@ dependencies = [
  "resvg",
  "serde_json",
  "smithay-client-toolkit 0.20.0",
+ "toml_edit",
  "wallpaper",
  "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
  "zbus 5.19.0",
 ]
 
@@ -4118,6 +4124,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

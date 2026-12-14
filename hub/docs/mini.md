@@ -1,0 +1,44 @@
+# The mini hub
+
+A second way to use the hub: a card the size of a large launcher over the windows, on the launchers' layer (`Top`), from
+the same process. Its look is `deskkit::mini` (`deskkit/ui/docs/mini.md`): the clock and the machine in brief (in the machine's
+place, what the tool shown says about itself, `Tool::info`) over what would have the apps' place in the hub.
+
+## Using it
+
+    hub mini [apps|menu|top|net|blu|audio|clp|wrk|pic]
+
+The desktop's compositor binds it to Super+M. It shows the card (on the pane named, else the applications), and put
+again puts it away; with another pane it switches to it. Any other compositor can bind the same command. The screenshot,
+the lock and the power cannot be asked for this way; they are in its Space menu as in the hub.
+
+Esc unwinds a step at a time (what is typed, the search, a pane back to the applications) and then puts the card away. So
+do a click outside it, launching something, a tool that is done with the visit (`Tool::done`), and losing the keyboard
+(the lock, another launcher's exclusive surface). `screen` puts the card away first and takes the picture 0.2 s later.
+
+## How it works
+
+| File | Role |
+|---|---|
+| `src/mini.rs` | the command (a datagram to `$XDG_RUNTIME_DIR/hub-<display>.sock`, mode 0600), the focused monitor (the compositor's `monitors`), the network in use |
+| `src/wl/mini.rs` | the surfaces |
+| `src/ui.rs` | `Hub::mini`, `show_card`: the same logic as the hub, one card |
+
+- Two surfaces, both mapped from the start: the card (`hub-mini`), and under it a sheet over the whole output
+  (`hub-mini-outside`, a transparent 1x1 buffer stretched with `wp_viewporter`) that a click outside the card lands on.
+  Put away, both are one transparent pixel with an empty input region and no keyboard. Without `wp_viewporter` there is
+  no sheet and a click outside goes where it would.
+- Brought up, the card takes its size and the keyboard (`Exclusive`). On this desktop's compositor it moves to the
+  focused monitor; elsewhere, with more than one monitor, the surfaces are made again so that the compositor picks.
+- The command passes on `XDG_ACTIVATION_TOKEN` and the card is activated with it, so that what is typed after Super+M,
+  before the card has the keyboard, reaches it (`Action::Open`).
+- State is its own: a second `Hub` with its own egui context, so what is typed or open in the hub stays there. When the
+  card gives the keyboard back to the hub, the hub is as it was. Shared: the launch counts (the file is read again before
+  a launch is counted), the zoom, and the clipboard's tool, whose watcher runs once: the one showing it takes it
+  (`Hub::borrow_clipboard`). The other tools' backends run only while shown, so each view has its own.
+- A tool that needs a backend running all the time must be lent the same way (`Panes::go_live`), or it runs twice.
+
+## Checking it
+
+In a headless sway or a nested compositor (`compositor/docs/testing.md`, "The hub"), with a private `XDG_RUNTIME_DIR`:
+`hub mini` there finds that display's hub.

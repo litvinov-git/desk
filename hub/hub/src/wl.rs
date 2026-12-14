@@ -1,11 +1,14 @@
 //! The Wayland side: a background layer surface on every output, drawn with egui through EGL, and the keyboard and
-//! pointer turned into egui input. Everything is drawn when something changed: a key, the pointer, the minute, a
-//! reading of the stats.
+//! pointer turned into egui input; and the mini hub's surfaces (`wl/mini.rs`). Everything is drawn when something
+//! changed: a key, the pointer, the minute, a reading of the stats.
+
+mod mini;
 
 use std::{
     error::Error,
     ffi::c_void,
     num::NonZeroU32,
+    os::unix::net::UnixDatagram,
     ptr::NonNull,
     sync::{
         Arc,
@@ -30,12 +33,16 @@ use smithay_client_toolkit::{
     delegate_seat, delegate_shm,
     output::{OutputHandler, OutputState},
     reexports::{
-        calloop::{EventLoop, LoopHandle, ping},
+        calloop::{EventLoop, Interest, LoopHandle, Mode, PostAction, generic::Generic, ping},
         calloop_wayland_source::WaylandSource,
         client::{
-            Connection, Proxy, QueueHandle,
+            Connection, Proxy, QueueHandle, delegate_noop,
             globals::registry_queue_init,
             protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface},
+        },
+        protocols::{
+            wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
+            xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1,
         },
     },
     registry::{ProvidesRegistryState, RegistryState},
@@ -56,7 +63,12 @@ use smithay_client_toolkit::{
     shm::{Shm, ShmHandler},
 };
 
-use crate::{input, ui::Hub, zoom};
+use crate::{
+    input,
+    ui::{Hub, Start},
+    zoom,
+};
+use mini::Mini;
 
 /// The namespace the compositor knows the hub's surface by (`hub.namespace` in its config).
 const NAMESPACE: &str = "hub";
@@ -66,12 +78,14 @@ const TICK: Duration = Duration::from_secs(1);
 const FRAME: Duration = Duration::from_millis(16);
 
 struct Surf {
+    // Before `layer`: it is dropped first, while the wl_surface is still there.
+    egl: Option<Surface<WindowSurface>>,
     layer: LayerSurface,
-    output: wl_output::WlOutput,
+    /// `None` for the mini hub's while the compositor has chosen.
+    output: Option<wl_output::WlOutput>,
     /// Logical size and buffer scale.
     size: (u32, u32),
     scale: i32,
-    egl: Option<Surface<WindowSurface>>,
     dirty: bool,
     /// A frame callback was asked for and has not come.
     asked: bool,
@@ -109,8 +123,12 @@ struct App {
     cursor: Shape,
     keyboard_focus: bool,
     modifiers: egui::Modifiers,
-    pointer_at: egui::Pos2,
     events: Vec<Event>,
+    mini: Mini,
+    viewporter: Option<WpViewporter>,
+    activation: Option<XdgActivationV1>,
+    /// What to start once the mini hub is off the screen, and when.
+    delayed: Option<(Instant, Start)>,
 
     ctx: egui::Context,
     hub: Hub,
@@ -128,7 +146,7 @@ pub fn compositor_gone() -> bool {
     Connection::connect_to_env().is_err()
 }
 
-pub fn run() -> Result<(), Box<dyn Error>> {
+pub fn run(socket: Option<UnixDatagram>) -> Result<(), Box<dyn Error>> {
     let conn = Connection::connect_to_env()?;
     let (globals, event_queue) = registry_queue_init(&conn)?;
     let qh = event_queue.handle();
@@ -156,24 +174,39 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let (ping, ping_source) = ping::make_ping()?;
     loop_handle.insert_source(ping_source, |_, _, app| app.dirty_all())?;
     let in_pass = Arc::new(AtomicBool::new(false));
-    let ctx = egui::Context::default();
-    {
-        let in_pass = in_pass.clone();
+    let zoom = zoom::load();
+    // The hub's and the mini hub's: one each, so that no widget's state is shared between them.
+    let context = || {
+        let ctx = egui::Context::default();
+        let (in_pass, ping) = (in_pass.clone(), ping.clone());
         ctx.set_request_repaint_callback(move |info| {
             if !in_pass.load(Ordering::Relaxed) && info.delay.is_zero() {
                 ping.ping();
             }
         });
+        deskkit::file::install_watched(&ctx);
+        ctx.set_zoom_factor(zoom);
+        ctx
+    };
+    let (ctx, mini_ctx) = (context(), context());
+    if let Some(socket) = socket {
+        let source = Generic::new(socket, Interest::READ, Mode::Level);
+        loop_handle.insert_source(source, |_, socket, app| {
+            app.asked(socket);
+            Ok(PostAction::Continue)
+        })?;
     }
-    deskkit::file::install_watched(&ctx);
-    let zoom = zoom::load();
-    ctx.set_zoom_factor(zoom);
 
     let now = Instant::now();
     let mut hub = Hub::new(&ctx);
     hub.watch_wallpaper(&ctx);
     hub.go_live(&ctx);
+    let mini = Mini::new(mini_ctx);
     let mut app = App {
+        mini,
+        viewporter: globals.bind(&qh, 1..=1, ()).ok(),
+        activation: globals.bind(&qh, 1..=1, ()).ok(),
+        delayed: None,
         conn,
         loop_handle,
         queue_handle: qh.clone(),
@@ -193,7 +226,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         cursor: Shape::Default,
         keyboard_focus: false,
         modifiers: egui::Modifiers::NONE,
-        pointer_at: pos2(0.0, 0.0),
         events: Vec::new(),
         ctx,
         hub,
@@ -210,10 +242,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     if app.surfaces.is_empty() {
         return Err("no outputs".into());
     }
+    // Mapped from the start, and unseen until asked for.
+    app.create_mini(None, false);
 
     loop {
         let now = Instant::now();
         let due = app.repaint_at.map_or(app.next_tick, |t| t.min(app.next_tick));
+        let due = app.delayed.as_ref().map_or(due, |d| d.0.min(due));
         event_loop.dispatch(Some(due.saturating_duration_since(now)), &mut app)?;
         if app.surfaces.is_empty() {
             return Err("every output went away".into());
@@ -225,6 +260,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 impl App {
     fn dirty_all(&mut self) {
         self.surfaces.iter_mut().for_each(|s| s.dirty = true);
+        self.mini.dirty();
     }
 
     /// Timers, launches and the drawing of what changed.
@@ -247,6 +283,7 @@ impl App {
             start.launch();
             self.dirty_all();
         }
+        self.step_mini(now);
     }
 
     /// Looks at the time. When a reading of the machine is due, asks for a frame callback: it is read only when one comes,
@@ -255,6 +292,7 @@ impl App {
         if self.hub.tick(false) {
             self.dirty_all();
         }
+        self.tick_mini();
         if !self.hub.sample_due() {
             return;
         }
@@ -268,9 +306,8 @@ impl App {
 
     fn draw(&mut self, index: usize) {
         let Some(surf) = self.surfaces.get(index) else { return };
-        let (w, h) = surf.size;
-        let scale = surf.scale.max(1);
-        if surf.egl.is_none() || w == 0 || h == 0 {
+        let (size, scale) = (surf.size, surf.scale.max(1));
+        if surf.egl.is_none() || size.0 == 0 || size.1 == 0 {
             return;
         }
         if self.gl.is_none() && !self.init_gl(index) {
@@ -282,33 +319,37 @@ impl App {
         }
         let _ = egl.set_swap_interval(&gl.context, SwapInterval::DontWait);
 
-        let ctx = self.ctx.clone();
-        // The output's scale is the native one; egui's zoom (Ctrl +/-) is on top of it, so a point is `zoom` logical
-        // pixels of the surface.
-        let zoom = ctx.zoom_factor();
-        let mut events = if index == self.active { std::mem::take(&mut self.events) } else { Vec::new() };
-        zoom::to_points(&mut events, zoom);
-        let mut input = RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(w as f32, h as f32) / zoom)),
-            time: Some(self.started.elapsed().as_secs_f64()),
-            focused: self.keyboard_focus,
+        let events = if index == self.active { std::mem::take(&mut self.events) } else { Vec::new() };
+        let frame = Frame {
+            size,
+            scale,
             events,
-            // egui takes textures to be 2048 wide at most unless told; a wallpaper can be wider.
-            max_texture_side: Some(gl.painter.max_texture_side()),
-            ..Default::default()
+            focused: self.keyboard_focus,
+            time: self.started.elapsed().as_secs_f64(),
+            max_texture_side: gl.painter.max_texture_side(),
         };
-        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale as f32);
-        deskkit::input::drop_tab(&mut input);
+        let ctx = self.ctx.clone();
+        let zoom = ctx.zoom_factor();
         self.in_pass.store(true, Ordering::Relaxed);
-        let (hub, scrolling) = (&mut self.hub, &mut self.scrolling);
-        let mut output = ctx.run_ui(input, |ui| {
-            // First thing in the frame, before any scroll area reads the input.
-            scrolling.apply(ui.ctx());
-            // The pages bring their own margins and fill.
-            hub.show(ui);
-        });
+        let mut output = frame.run(&ctx, &mut self.hub, &mut self.scrolling);
         self.in_pass.store(false, Ordering::Relaxed);
+        let clear = deskkit::theme::oled::GROUND.to_normalized_gamma_f32();
+        let primitives = ctx.tessellate(std::mem::take(&mut output.shapes), output.pixels_per_point);
+        // Safety: the context is current on this thread.
+        unsafe { clear_to(&gl.glow, clear) };
+        let px = [size.0 * scale as u32, size.1 * scale as u32];
+        gl.painter.paint_and_update_textures(px, output.pixels_per_point, &primitives, &mut output.textures_delta);
+        if let Err(err) = egl.swap_buffers(&gl.context) {
+            eprintln!("hub: swap failed: {err}");
+        }
+        self.after_pass(&ctx, zoom, &output);
+        if index == self.active {
+            self.cursor_of(&output);
+        }
+    }
 
+    /// What a pass asked for besides what it drew: another pass, and a zoom for both contexts.
+    fn after_pass(&mut self, ctx: &egui::Context, zoom: f32, output: &egui::FullOutput) {
         let delay = output.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay);
         if let Some(delay) = delay.filter(|d| *d < Duration::from_secs(5)) {
             let at = Instant::now() + delay.max(FRAME);
@@ -321,27 +362,18 @@ impl App {
         }
         if (now - self.zoom).abs() > 1e-3 {
             self.zoom = now;
+            self.ctx.set_zoom_factor(now);
+            self.mini.ctx.set_zoom_factor(now);
             zoom::save(now);
         }
-        let [r, g, b, a] = deskkit::theme::oled::GROUND.to_normalized_gamma_f32();
-        let primitives = ctx.tessellate(std::mem::take(&mut output.shapes), output.pixels_per_point);
-        // Safety: the context is current on this thread.
-        unsafe {
-            gl.glow.clear_color(r, g, b, a);
-            gl.glow.clear(glow::COLOR_BUFFER_BIT);
-        }
-        let px = [w * scale as u32, h * scale as u32];
-        gl.painter.paint_and_update_textures(px, output.pixels_per_point, &primitives, &mut output.textures_delta);
-        if let Err(err) = egl.swap_buffers(&gl.context) {
-            eprintln!("hub: swap failed: {err}");
-        }
-        if index == self.active {
-            self.set_cursor(match output.platform_output.cursor_icon {
-                CursorIcon::PointingHand => Shape::Pointer,
-                CursorIcon::Text => Shape::Text,
-                _ => Shape::Default,
-            });
-        }
+    }
+
+    fn cursor_of(&mut self, output: &egui::FullOutput) {
+        self.set_cursor(match output.platform_output.cursor_icon {
+            CursorIcon::PointingHand => Shape::Pointer,
+            CursorIcon::Text => Shape::Text,
+            _ => Shape::Default,
+        });
     }
 
     fn set_cursor(&mut self, shape: Shape) {
@@ -361,7 +393,13 @@ impl App {
 
     /// Makes the GL context and egui's painter, once the first surface has a size.
     fn init_gl(&mut self, index: usize) -> bool {
-        let Some(egl) = self.surfaces[index].egl.as_ref() else { return false };
+        self.init_gl_for(false, index)
+    }
+
+    /// The same from the mini hub's card or the hub's surface `index`.
+    fn init_gl_for(&mut self, card: bool, index: usize) -> bool {
+        let surf = if card { self.mini.surface() } else { self.surfaces.get(index) };
+        let Some(egl) = surf.and_then(|s| s.egl.as_ref()) else { return false };
         let attrs = ContextAttributesBuilder::new().with_context_api(ContextApi::Gles(None)).build(None);
         let made = unsafe { self.display.create_context(&self.config, &attrs) }
             .map_err(|e| e.to_string())
@@ -388,27 +426,8 @@ impl App {
         }
     }
 
-    /// Gives a surface its EGL surface, or resizes it.
     fn resize(&mut self, index: usize) {
-        let surf = &mut self.surfaces[index];
-        let scale = surf.scale.max(1) as u32;
-        let (Some(w), Some(h)) = (NonZeroU32::new(surf.size.0 * scale), NonZeroU32::new(surf.size.1 * scale)) else {
-            return;
-        };
-        surf.layer.wl_surface().set_buffer_scale(scale as i32);
-        if let (Some(egl), Some(gl)) = (&surf.egl, &self.gl) {
-            egl.resize(&gl.context, w, h);
-        } else if surf.egl.is_none() {
-            let Some(ptr) = NonNull::new(surf.layer.wl_surface().id().as_ptr() as *mut c_void) else { return };
-            let raw = RawWindowHandle::Wayland(WaylandWindowHandle::new(ptr));
-            let attrs = SurfaceAttributesBuilder::<WindowSurface>::new().build(raw, w, h);
-            // Safety: the window handle is the live wl_surface of this layer surface.
-            match unsafe { self.display.create_window_surface(&self.config, &attrs) } {
-                Ok(egl) => surf.egl = Some(egl),
-                Err(err) => eprintln!("hub: no EGL surface: {err}"),
-            }
-        }
-        surf.dirty = true;
+        resize(&self.display, &self.config, self.gl.as_ref(), &mut self.surfaces[index]);
     }
 
     fn index_of(&self, surface: &wl_surface::WlSurface) -> Option<usize> {
@@ -416,8 +435,14 @@ impl App {
     }
 
     fn key(&mut self, event: KeyEvent, pressed: bool, repeat: bool) {
-        self.events.extend(input::key_events(&event, pressed, repeat, self.modifiers));
-        self.mark_active();
+        let events = input::key_events(&event, pressed, repeat, self.modifiers);
+        if self.mini.focused {
+            self.mini.events.extend(events);
+            self.mini.dirty();
+        } else {
+            self.events.extend(events);
+            self.mark_active();
+        }
     }
 
     fn mark_active(&mut self) {
@@ -425,6 +450,76 @@ impl App {
             surf.dirty = true;
         }
     }
+}
+
+/// One surface's input and size for a pass of egui.
+struct Frame {
+    size: (u32, u32),
+    scale: i32,
+    /// In the surface's logical pixels.
+    events: Vec<Event>,
+    focused: bool,
+    time: f64,
+    max_texture_side: usize,
+}
+
+impl Frame {
+    fn run(self, ctx: &egui::Context, hub: &mut Hub, scrolling: &mut fastframe_scroll::Scrolling) -> egui::FullOutput {
+        // The output's scale is the native one; egui's zoom (Ctrl +/-) is on top of it, so a point is `zoom` logical
+        // pixels of the surface.
+        let zoom = ctx.zoom_factor();
+        let mut events = self.events;
+        zoom::to_points(&mut events, zoom);
+        let size = vec2(self.size.0 as f32, self.size.1 as f32) / zoom;
+        let mut input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), size)),
+            time: Some(self.time),
+            focused: self.focused,
+            events,
+            // egui takes textures to be 2048 wide at most unless told; a wallpaper can be wider.
+            max_texture_side: Some(self.max_texture_side),
+            ..Default::default()
+        };
+        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(self.scale as f32);
+        deskkit::input::drop_tab(&mut input);
+        ctx.run_ui(input, |ui| {
+            // First thing in the frame, before any scroll area reads the input.
+            scrolling.apply(ui.ctx());
+            // The pages bring their own margins and fill.
+            hub.show(ui);
+        })
+    }
+}
+
+/// # Safety
+/// The context of `glow` is current on this thread.
+unsafe fn clear_to(glow: &glow::Context, [r, g, b, a]: [f32; 4]) {
+    unsafe {
+        glow.clear_color(r, g, b, a);
+        glow.clear(glow::COLOR_BUFFER_BIT);
+    }
+}
+
+/// Gives a surface its EGL surface, or resizes it.
+fn resize(display: &Display, config: &Config, gl: Option<&Gl>, surf: &mut Surf) {
+    let scale = surf.scale.max(1) as u32;
+    let (Some(w), Some(h)) = (NonZeroU32::new(surf.size.0 * scale), NonZeroU32::new(surf.size.1 * scale)) else {
+        return;
+    };
+    surf.layer.wl_surface().set_buffer_scale(scale as i32);
+    if let (Some(egl), Some(gl)) = (&surf.egl, gl) {
+        egl.resize(&gl.context, w, h);
+    } else if surf.egl.is_none() {
+        let Some(ptr) = NonNull::new(surf.layer.wl_surface().id().as_ptr() as *mut c_void) else { return };
+        let raw = RawWindowHandle::Wayland(WaylandWindowHandle::new(ptr));
+        let attrs = SurfaceAttributesBuilder::<WindowSurface>::new().build(raw, w, h);
+        // Safety: the window handle is the live wl_surface of this layer surface.
+        match unsafe { display.create_window_surface(config, &attrs) } {
+            Ok(egl) => surf.egl = Some(egl),
+            Err(err) => eprintln!("hub: no EGL surface: {err}"),
+        }
+    }
+    surf.dirty = true;
 }
 
 impl CompositorHandler for App {
@@ -439,6 +534,7 @@ impl CompositorHandler for App {
             self.surfaces[i].scale = factor.max(1);
             self.resize(i);
         }
+        self.mini_scale(surface, factor);
     }
 
     fn transform_changed(
@@ -452,6 +548,9 @@ impl CompositorHandler for App {
 
     /// The compositor is showing the surface: the machine is read, if a reading is due.
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, _: u32) {
+        if self.mini_frame(surface) {
+            return;
+        }
         let Some(i) = self.index_of(surface) else { return };
         self.surfaces[i].asked = false;
         if self.hub.tick(true) {
@@ -493,14 +592,16 @@ impl OutputHandler for App {
         layer.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
         layer.set_size(0, 0);
         layer.commit();
+        let output = Some(output);
         self.surfaces.push(Surf { layer, output, size: (0, 0), scale: 1, egl: None, dirty: false, asked: false });
     }
 
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
 
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
-        self.surfaces.retain(|s| s.output != output);
+        self.surfaces.retain(|s| s.output.as_ref() != Some(&output));
         self.active = self.active.min(self.surfaces.len().saturating_sub(1));
+        self.mini_output_gone(&output);
     }
 }
 
@@ -508,6 +609,7 @@ impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
         self.surfaces.retain(|s| s.layer != *layer);
         self.active = self.active.min(self.surfaces.len().saturating_sub(1));
+        self.mini_closed(layer);
     }
 
     fn configure(
@@ -518,6 +620,9 @@ impl LayerShellHandler for App {
         configure: LayerSurfaceConfigure,
         _: u32,
     ) {
+        if self.mini_configure(layer, configure.new_size) {
+            return;
+        }
         let Some(i) = self.surfaces.iter().position(|s| s.layer == *layer) else { return };
         self.surfaces[i].size =
             if configure.new_size.0 == 0 || configure.new_size.1 == 0 { (1280, 720) } else { configure.new_size };
@@ -580,10 +685,16 @@ impl KeyboardHandler for App {
         _: &[u32],
         _: &[Keysym],
     ) {
+        if self.mini_enter(surface) {
+            return;
+        }
         if let Some(i) = self.index_of(surface) {
             self.active = i;
             self.keyboard_focus = true;
-            self.hub.shown();
+            // Given back by the mini hub, the hub is as it was.
+            if !self.mini.gives_back() {
+                self.hub.shown();
+            }
             self.events.push(Event::WindowFocused(true));
             self.mark_active();
         }
@@ -597,6 +708,9 @@ impl KeyboardHandler for App {
         surface: &wl_surface::WlSurface,
         _: u32,
     ) {
+        if self.mini_leave(surface) {
+            return;
+        }
         if self.index_of(surface).is_some() {
             self.keyboard_focus = false;
             self.events.push(Event::WindowFocused(false));
@@ -661,37 +775,39 @@ impl PointerHandler for App {
         events: &[PointerEvent],
     ) {
         for event in events {
+            if self.mini_pointer(event) {
+                continue;
+            }
             let Some(i) = self.index_of(&event.surface) else { continue };
             self.active = i;
-            let at = pos2(event.position.0 as f32, event.position.1 as f32);
-            match event.kind {
-                PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
-                    if matches!(event.kind, PointerEventKind::Enter { .. }) {
-                        self.hub.pointer_entered();
-                        self.show_cursor();
-                    }
-                    self.pointer_at = at;
-                    self.events.push(Event::PointerMoved(at));
-                }
-                PointerEventKind::Leave { .. } => self.events.push(Event::PointerGone),
-                PointerEventKind::Press { button, .. } | PointerEventKind::Release { button, .. } => {
-                    let pressed = matches!(event.kind, PointerEventKind::Press { .. });
-                    // linux/input-event-codes.h: BTN_LEFT, BTN_RIGHT, BTN_MIDDLE.
-                    let button = match button {
-                        0x110 => PointerButton::Primary,
-                        0x111 => PointerButton::Secondary,
-                        0x112 => PointerButton::Middle,
-                        _ => continue,
-                    };
-                    self.pointer_at = at;
-                    self.events.push(Event::PointerButton { pos: at, button, pressed, modifiers: self.modifiers });
-                }
-                PointerEventKind::Axis { horizontal, vertical, .. } => {
-                    self.events.extend(wheel(horizontal, vertical, self.modifiers));
-                }
+            if matches!(event.kind, PointerEventKind::Enter { .. }) {
+                self.hub.pointer_entered();
+                self.show_cursor();
             }
+            self.events.extend(pointer_event(event, self.modifiers));
             self.mark_active();
         }
+    }
+}
+
+/// A pointer's event as egui's.
+fn pointer_event(event: &PointerEvent, modifiers: egui::Modifiers) -> Option<Event> {
+    let at = pos2(event.position.0 as f32, event.position.1 as f32);
+    match event.kind {
+        PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => Some(Event::PointerMoved(at)),
+        PointerEventKind::Leave { .. } => Some(Event::PointerGone),
+        PointerEventKind::Press { button, .. } | PointerEventKind::Release { button, .. } => {
+            let pressed = matches!(event.kind, PointerEventKind::Press { .. });
+            // linux/input-event-codes.h: BTN_LEFT, BTN_RIGHT, BTN_MIDDLE.
+            let button = match button {
+                0x110 => PointerButton::Primary,
+                0x111 => PointerButton::Secondary,
+                0x112 => PointerButton::Middle,
+                _ => return None,
+            };
+            Some(Event::PointerButton { pos: at, button, pressed, modifiers })
+        }
+        PointerEventKind::Axis { horizontal, vertical, .. } => wheel(horizontal, vertical, modifiers),
     }
 }
 
@@ -729,3 +845,6 @@ delegate_pointer!(App);
 delegate_layer!(App);
 delegate_shm!(App);
 delegate_registry!(App);
+delegate_noop!(App: WpViewporter);
+delegate_noop!(App: ignore WpViewport);
+delegate_noop!(App: ignore XdgActivationV1);

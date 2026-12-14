@@ -29,6 +29,10 @@ impl Usage {
 
     /// Counts a launch and saves. The file is replaced whole, so a hub that dies leaves the old one.
     pub fn launched(&mut self, id: &str) {
+        // The mini hub counts its own launches in the same file.
+        if self.file.is_some() {
+            *self = Self::at(self.file.take());
+        }
         let count = self.counts.entry(id.to_string()).or_default();
         *count = count.saturating_add(1);
         let Some(file) = &self.file else { return };

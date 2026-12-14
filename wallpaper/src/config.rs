@@ -58,6 +58,18 @@ pub(crate) fn switch(name: &str, key: &str) -> Result<Option<bool>, String> {
     flag(&text, key).map_err(|err| format!("{}: {err}", path.display()))
 }
 
+/// A text key in the same file; `None` without a config or without the key.
+pub(crate) fn word(name: &str, key: &str) -> Result<Option<String>, String> {
+    let Some((text, path, _)) = text(name)? else { return Ok(None) };
+    string(&text, key).map_err(|err| format!("{}: {err}", path.display()))
+}
+
+fn string(text: &str, key: &str) -> Result<Option<String>, String> {
+    let table: toml::Table = toml::from_str(text).map_err(|err| err.to_string())?;
+    let string = |value: &toml::Value| value.as_str().map(str::to_string);
+    table.get(key).map(|value| string(value).ok_or_else(|| format!("{key} is a text in quotes"))).transpose()
+}
+
 fn flag(text: &str, key: &str) -> Result<Option<bool>, String> {
     let table: toml::Table = toml::from_str(text).map_err(|err| err.to_string())?;
     table.get(key).map(|value| value.as_bool().ok_or_else(|| format!("{key} is true or false"))).transpose()
@@ -148,6 +160,9 @@ mod tests {
         assert_eq!(flag("mine = false\nblur = 3", "mine"), Ok(Some(false)));
         assert_eq!(flag("blur = 3", "mine"), Ok(None));
         assert!(flag("mine = 1", "mine").is_err());
+        assert_eq!(string("mine = \"a\"", "mine"), Ok(Some("a".into())));
+        assert_eq!(string("blur = 3", "mine"), Ok(None));
+        assert!(string("mine = 1", "mine").is_err());
         let picture = |path: &str, options| Ok(Some(Picture { path: path.into(), options }));
         assert_eq!(parse("wallpaper = \"~/a.jpg\""), picture("/home/a/a.jpg", Options::default()));
         let sharp = Options { blur: 0.0, dim: 30 };

@@ -17,7 +17,11 @@ use egui::{Rect, Ui};
 pub enum Action {
     Top,
     Net,
+    Blu,
     Audio,
+    Clp,
+    Wrk,
+    Pic,
     Screen,
     Lock,
     Reboot,
@@ -26,10 +30,14 @@ pub enum Action {
 
 /// Each action with its name, what it does and its drawing, in the order listed. What cannot be taken back is last, so
 /// that Enter on a fresh list never does it.
-pub const ACTIONS: [(Action, &str, &str, Glyph); 7] = [
+pub const ACTIONS: [(Action, &str, &str, Glyph); 11] = [
     (Action::Top, "top", "Processes", Glyph::Cpu),
     (Action::Net, "net", "Wi-Fi networks", Glyph::Wifi),
+    (Action::Blu, "blu", "Bluetooth devices", Glyph::Bluetooth),
     (Action::Audio, "audio", "Sound output", Glyph::Volume),
+    (Action::Clp, "clp", "Clipboard history", Glyph::Clipboard),
+    (Action::Wrk, "wrk", "Open windows", Glyph::Window),
+    (Action::Pic, "pic", "Wallpaper", Glyph::Picture),
     (Action::Screen, "screen", "Take a screenshot", Glyph::Screen),
     (Action::Lock, "lock", "Lock the screen", Glyph::Lock),
     (Action::Reboot, "reboot", "Restart the machine", Glyph::Restart),

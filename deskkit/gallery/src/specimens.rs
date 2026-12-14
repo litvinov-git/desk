@@ -6,12 +6,19 @@ use crate::fake::{self, Album, Song};
 use deskkit::text::fmt_time;
 use deskkit::{
     actions::Menu,
-    capture, grant, grid, hub,
+    bluetooth::{self, Adapter, Asked, Devices, Question},
+    capture,
+    clips::{Clip, Clips, Event as ClipEvent},
+    grant, grid, hub,
     image::{self, Picture},
-    items, layout, lock, monitor,
-    networks::{Event as NetworkEvent, Network, Networks, Verb},
+    items, layout, lock, mini, monitor,
+    networks::{
+        Connectivity, Device as NetDevice, Event as NetworkEvent, Field, Ip, IpField, Item as NetworkItem,
+        Kind as NetKind, Network, Networks, Overview, Profile, Saved, Verb,
+    },
     outputs::{Event as OutputEvent, Output, Outputs},
     page, password,
+    pictures::{self, Event as PictureEvent, Item, Pictures},
     playbar::{self, Data},
     prompt::{INVERT, Mode, Prompt},
     system::{
@@ -19,10 +26,14 @@ use deskkit::{
     },
     tasks::Tasks,
     widgets::{Entry, entry, error, field, guide, list, note, numbered_row},
+    windows::{Event as WindowEvent, Window, Windows},
 };
 use egui::{Sense, TextureHandle, Ui};
 use fastframe_ui::Input;
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 /// A named piece to look at.
 pub struct Specimen {
@@ -223,11 +234,72 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "hub networks busy", show: hub_networks_busy, keys: None },
     Specimen { name: "hub networks failed", show: hub_networks_failed, keys: None },
     Specimen { name: "hub networks empty", show: hub_networks_empty, keys: None },
+    Specimen { name: "hub networks off", show: hub_networks_off, keys: None },
+    Specimen { name: "hub networks refused", show: hub_networks_refused, keys: None },
+    Specimen { name: "hub networks connecting", show: hub_networks_connecting, keys: None },
+    Specimen { name: "hub networks saved", show: hub_networks_saved, keys: None },
+    Specimen { name: "hub networks links", show: hub_networks_links, keys: None },
+    Specimen { name: "hub networks mini", show: hub_networks_mini, keys: None },
+    Specimen { name: "hub connection", show: hub_connection, keys: None },
+    Specimen { name: "hub connection changed", show: hub_connection_changed, keys: None },
+    Specimen { name: "hub connection typing", show: hub_connection_typing, keys: None },
+    Specimen { name: "hub connection invalid", show: hub_connection_invalid, keys: None },
+    Specimen { name: "hub connection new", show: hub_connection_new, keys: None },
+    Specimen { name: "hub connection wireguard", show: hub_connection_wireguard, keys: None },
+    Specimen { name: "hub connection vpn", show: hub_connection_vpn, keys: None },
+    Specimen { name: "hub connection mini", show: hub_connection_mini, keys: None },
     Specimen { name: "hub outputs", show: hub_outputs, keys: None },
     Specimen { name: "hub outputs failed", show: hub_outputs_failed, keys: None },
     Specimen { name: "hub outputs empty", show: hub_outputs_empty, keys: None },
+    Specimen { name: "hub windows", show: hub_windows, keys: None },
+    Specimen { name: "hub windows listing", show: hub_windows_listing, keys: None },
+    Specimen { name: "hub windows empty", show: hub_windows_empty, keys: None },
+    Specimen { name: "hub windows failed", show: hub_windows_failed, keys: None },
+    Specimen { name: "hub windows small", show: hub_windows_small, keys: None },
+    Specimen { name: "hub pictures", show: hub_pictures, keys: None },
+    Specimen { name: "hub pictures listing", show: hub_pictures_listing, keys: None },
+    Specimen { name: "hub pictures empty", show: hub_pictures_empty, keys: None },
+    Specimen { name: "hub pictures busy", show: hub_pictures_busy, keys: None },
+    Specimen { name: "hub pictures failed", show: hub_pictures_failed, keys: None },
+    Specimen { name: "hub pictures small", show: hub_pictures_small, keys: None },
+    Specimen { name: "hub bluetooth", show: hub_bluetooth, keys: None },
+    Specimen { name: "hub bluetooth listing", show: hub_bluetooth_listing, keys: None },
+    Specimen { name: "hub bluetooth scanning", show: hub_bluetooth_scanning, keys: None },
+    Specimen { name: "hub bluetooth empty", show: hub_bluetooth_empty, keys: None },
+    Specimen { name: "hub bluetooth off", show: hub_bluetooth_off, keys: None },
+    Specimen { name: "hub bluetooth blocked", show: hub_bluetooth_blocked, keys: None },
+    Specimen { name: "hub bluetooth hard blocked", show: hub_bluetooth_hard_blocked, keys: None },
+    Specimen { name: "hub bluetooth no adapter", show: hub_bluetooth_no_adapter, keys: None },
+    Specimen { name: "hub bluetooth no service", show: hub_bluetooth_no_service, keys: None },
+    Specimen { name: "hub bluetooth actions", show: hub_bluetooth_actions, keys: None },
+    Specimen { name: "hub bluetooth new actions", show: hub_bluetooth_new_actions, keys: None },
+    Specimen { name: "hub bluetooth forget", show: hub_bluetooth_forget, keys: None },
+    Specimen { name: "hub bluetooth connecting", show: hub_bluetooth_connecting, keys: None },
+    Specimen { name: "hub bluetooth pairing", show: hub_bluetooth_pairing, keys: None },
+    Specimen { name: "hub bluetooth failed", show: hub_bluetooth_failed, keys: None },
+    Specimen { name: "hub bluetooth pin", show: hub_bluetooth_pin, keys: None },
+    Specimen { name: "hub bluetooth passkey", show: hub_bluetooth_passkey, keys: None },
+    Specimen { name: "hub bluetooth confirm", show: hub_bluetooth_confirm, keys: None },
+    Specimen { name: "hub bluetooth show code", show: hub_bluetooth_show_code, keys: None },
+    Specimen { name: "hub bluetooth allow", show: hub_bluetooth_allow, keys: None },
+    Specimen { name: "hub bluetooth small", show: hub_bluetooth_small, keys: None },
+    Specimen { name: "hub bluetooth small confirm", show: hub_bluetooth_small_confirm, keys: None },
+    Specimen { name: "hub clips", show: hub_clips, keys: None },
+    Specimen { name: "hub clips picture", show: hub_clips_picture, keys: None },
+    Specimen { name: "hub clips search", show: hub_clips_search, keys: None },
+    Specimen { name: "hub clips nothing found", show: hub_clips_nothing, keys: None },
+    Specimen { name: "hub clips clear", show: hub_clips_clear, keys: None },
+    Specimen { name: "hub clips listing", show: hub_clips_listing, keys: None },
+    Specimen { name: "hub clips empty", show: hub_clips_empty, keys: None },
+    Specimen { name: "hub clips off", show: hub_clips_off, keys: None },
+    Specimen { name: "hub mini clips", show: hub_mini_clips, keys: None },
     Specimen { name: "hub wallpaper", show: hub_wallpaper, keys: None },
     Specimen { name: "hub keys", show: hub_keys, keys: None },
+    Specimen { name: "hub mini", show: hub_mini, keys: Some(APPS_KEYS) },
+    Specimen { name: "hub mini bare", show: hub_mini_bare, keys: None },
+    Specimen { name: "hub mini info", show: hub_mini_info, keys: None },
+    Specimen { name: "hub mini info long", show: hub_mini_info_long, keys: None },
+    Specimen { name: "hub mini keys", show: hub_mini_keys, keys: None },
     Specimen { name: "hub tasks", show: hub_tasks, keys: None },
     Specimen { name: "hub tasks search", show: hub_tasks_search, keys: None },
     Specimen { name: "hub tasks sort", show: hub_tasks_sort, keys: None },
@@ -889,17 +961,290 @@ fn hub_networks_actions(ui: &mut Ui, _: &mut State, cx: &Ctx) {
 fn hub_networks_busy(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     // Nothing is carried out: only what the list shows of it.
     lone_networks(ui, cx, vec![networks_listed()], |n| {
-        let _ = n.carry(Verb::Disconnect, "Homelab 5G".into());
+        let _ = n.carry(Verb::Disconnect, NetworkItem::Network("Homelab 5G".into()));
     });
 }
 
 fn hub_networks_failed(ui: &mut Ui, _: &mut State, cx: &Ctx) {
-    let failed = NetworkEvent::Failed("nmcli: NetworkManager is not running".into());
+    let failed = NetworkEvent::Failed("NetworkManager is not running".into());
     lone_networks(ui, cx, vec![failed], |_| {});
 }
 
 fn hub_networks_empty(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     lone_networks(ui, cx, vec![NetworkEvent::Listed { networks: Vec::new(), scanning: false }], |_| {});
+}
+
+/// A clipboard's history: a long text, lines of code, an address, a picture and short ones.
+fn fake_clips() -> Vec<Clip> {
+    let texts = [
+        "cargo build --release --locked -p hub",
+        "fn main() {\n    let answer = 42;\n    println!(\"{answer}\");\n}\n",
+        "https://example.org/a/very/long/address/that/does/not/fit/on/one/row?with=parameters&and=more&of=them",
+    ];
+    let mut clips: Vec<Clip> = texts.iter().zip(1..).map(|(text, id)| Clip::text(id, (*text).into())).collect();
+    let (width, height) = (320, 180);
+    let pixels = (0..width * height)
+        .map(|i| egui::Color32::from_rgb((i % width * 255 / width) as u8, (i / width * 255 / height) as u8, 0x90))
+        .collect();
+    let thumb = Arc::new(egui::ColorImage::new([width, height], pixels));
+    clips.push(Clip::image(4, thumb, [2560, 1440], 1_830_000));
+    let long = "A paragraph copied from somewhere, long enough to be wrapped over several lines in the preview. ";
+    clips.push(Clip::text(5, long.repeat(40).into()));
+    let short = ["litvinov", "#1d1f21", "Ünïcode — тоже текст", "42"];
+    clips.extend(short.iter().zip(6..).map(|(text, id)| Clip::text(id, (*text).into())));
+    clips
+}
+
+/// The history, brought into a state by `then` once: it is kept, as the textures of its pictures are.
+fn show_clips<F: FnOnce(&mut Clips)>(
+    ui: &mut Ui,
+    cx: &Ctx,
+    (rect, scale, unit): (egui::Rect, f32, f32),
+    events: Vec<ClipEvent>,
+    then: F,
+) {
+    let id = egui::Id::unique(std::any::type_name::<F>());
+    let kept = ui.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<Option<Clips>>>>(id).clone());
+    let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+    let clips = kept.get_or_insert_with(|| {
+        let mut clips = Clips::default();
+        events.into_iter().for_each(|event| clips.got(event));
+        then(&mut clips);
+        clips
+    });
+    clips.show(ui, rect, scale, unit, &Default::default(), true, cx.pointed, false);
+}
+
+fn lone_clips(ui: &mut Ui, cx: &Ctx, events: Vec<ClipEvent>, then: impl FnOnce(&mut Clips)) {
+    let (rect, scale) = lone_column(ui);
+    show_clips(ui, cx, (rect, scale, scale), events, then);
+}
+
+fn hub_clips(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    // The search left, so the keys show.
+    lone_clips(ui, cx, vec![ClipEvent::Listed(fake_clips())], |c| c.prompt.leave_field());
+}
+
+fn hub_clips_picture(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_clips(ui, cx, vec![ClipEvent::Listed(fake_clips())], |c| c.prompt.selected = 3);
+}
+
+fn hub_clips_search(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_clips(ui, cx, vec![ClipEvent::Listed(fake_clips())], |c| c.prompt.query = "lines".into());
+}
+
+fn hub_clips_nothing(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_clips(ui, cx, vec![ClipEvent::Listed(fake_clips())], |c| c.prompt.query = "zzz".into());
+}
+
+fn hub_clips_clear(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_clips(ui, cx, vec![ClipEvent::Listed(fake_clips())], Clips::ask_clear);
+}
+
+fn hub_clips_listing(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_clips(ui, cx, Vec::new(), |_| {});
+}
+
+fn hub_clips_empty(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_clips(ui, cx, vec![ClipEvent::Listed(Vec::new())], |_| {});
+}
+
+fn hub_clips_off(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let off = ClipEvent::Off("Not recording: the compositor has no data control".into());
+    lone_clips(ui, cx, vec![off], |_| {});
+}
+
+/// The history in the mini hub's small card, the preview beside the list.
+fn hub_mini_clips(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let areas = mini_card(ui);
+    mini::info(ui, &areas, FAKE_TIME.time, FAKE_TIME.date, &pairs(&[("Clips", "9")]));
+    let unit = mini::list_unit(&areas, ui.ctx());
+    let at = (areas.body, areas.scale, unit);
+    show_clips(ui, cx, at, vec![ClipEvent::Listed(fake_clips())], |c| c.prompt.leave_field());
+}
+
+/// The lists and the switches beside the networks.
+fn fake_overview() -> Overview {
+    let saved = |uuid: &str, name: &str, kind, active, autoconnect| Saved {
+        uuid: uuid.into(),
+        name: name.into(),
+        kind,
+        active,
+        autoconnect,
+    };
+    let device = |name: &str, kind, state: &str, connection: Option<&str>, address: Option<&str>| NetDevice {
+        name: name.into(),
+        kind,
+        state: state.into(),
+        connection: connection.map(|c| (c.into(), "u1".into())),
+        connected: connection.is_some(),
+        address: address.map(Into::into),
+    };
+    Overview {
+        connectivity: Connectivity::Online,
+        saved: vec![
+            saved("u1", "Homelab 5G", NetKind::Wifi, true, true),
+            saved("u2", "Work tunnel to the office in the other city, the long way round", NetKind::Vpn, false, false),
+            saved("u3", "wg0", NetKind::WireGuard, false, true),
+            saved("u4", "Wired connection 1", NetKind::Wired, false, true),
+            saved("u5", "eduroam", NetKind::Wifi, false, false),
+        ],
+        devices: vec![
+            device("wlan0", NetKind::Wifi, "connected", Some("Homelab 5G"), Some("192.168.100.123/24")),
+            device("enp0s31f6", NetKind::Wired, "unavailable", None, None),
+            device("br0", NetKind::Other, "connecting", None, None),
+        ],
+        ..Overview::default()
+    }
+}
+
+fn overview_listed() -> Vec<NetworkEvent> {
+    vec![NetworkEvent::Overview(fake_overview()), networks_listed()]
+}
+
+/// A key to the list, as the hub passes one.
+fn network_key(networks: &mut Networks, key: egui::Key) {
+    let modifiers = Default::default();
+    let event = egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers };
+    let _ = networks.event(&event, &Default::default());
+}
+
+fn hub_networks_off(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let off = Overview { wifi: false, ..fake_overview() };
+    let events = vec![NetworkEvent::Overview(off), NetworkEvent::Listed { networks: Vec::new(), scanning: false }];
+    lone_networks(ui, cx, events, |n| n.prompt.leave_field());
+}
+
+fn hub_networks_refused(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let refused = NetworkEvent::Refused { ssid: "Homelab".into(), error: "no address was given (DHCP)".into() };
+    lone_networks(ui, cx, vec![networks_listed(), refused], |_| {});
+}
+
+fn hub_networks_connecting(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_networks(ui, cx, vec![networks_listed()], |n| {
+        let _ = n.carry(Verb::Connect, NetworkItem::Network("Homelab".into()));
+        n.prompt.leave_field();
+    });
+}
+
+/// The second list, the search left.
+fn to_saved(networks: &mut Networks) {
+    network_key(networks, egui::Key::Escape);
+    network_key(networks, egui::Key::V);
+}
+
+fn hub_networks_saved(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_networks(ui, cx, overview_listed(), to_saved);
+}
+
+fn hub_networks_links(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_networks(ui, cx, overview_listed(), |n| {
+        to_saved(n);
+        network_key(n, egui::Key::V);
+    });
+}
+
+/// The networks' card in the body of the small hub.
+fn small_networks(ui: &mut Ui, cx: &Ctx, events: Vec<NetworkEvent>, then: impl FnOnce(&mut Networks)) {
+    hub::look(ui, None);
+    let room = ui.available_rect_before_wrap();
+    let rect = egui::Rect::from_min_size(room.min, egui::vec2(760.0, 430.0).min(room.size()));
+    let mut networks = Networks::default();
+    for event in events {
+        networks.got(event);
+    }
+    then(&mut networks);
+    networks.show(ui, rect, 1.0, 0.9, &Default::default(), true, cx.pointed, false);
+}
+
+fn hub_networks_mini(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    small_networks(ui, cx, overview_listed(), |n| n.prompt.leave_field());
+}
+
+/// A saved Wi-Fi connection as its form shows it.
+fn fake_profile() -> Profile {
+    let mut p = Profile::new(NetKind::Wifi);
+    p.uuid = Some("u1".into());
+    p.load(Field::Name, "Homelab 5G");
+    p.load(Field::Ssid, "Homelab 5G");
+    p.load(Field::KeyMgmt, "wpa-psk");
+    p.stored.insert(Field::Password);
+    p.details = [("Device", "wlan0, connected"), ("Signal", "92%"), ("IPv4 address", "192.168.100.123/24")]
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .into();
+    p
+}
+
+fn form(profile: Profile) -> Vec<NetworkEvent> {
+    vec![NetworkEvent::Edit(Box::new(profile))]
+}
+
+fn hub_connection(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_networks(ui, cx, form(fake_profile()), |_| {});
+}
+
+fn hub_connection_changed(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let mut p = fake_profile();
+    p.set(Field::Ip(Ip::V4, IpField::Method), "manual");
+    p.set(Field::Ip(Ip::V4, IpField::Addresses), "192.168.100.5/24, 10.0.0.5/8, 172.16.254.100/16, 192.168.7.7/24");
+    p.set(Field::Ip(Ip::V4, IpField::Gateway), "192.168.100.1");
+    p.set_secret(Field::Password, deskkit::fields::Secret::new("twelve chars".into()));
+    lone_networks(ui, cx, form(p), |n| {
+        // Down to the address.
+        for _ in 0..17 {
+            network_key(n, egui::Key::ArrowDown);
+        }
+    });
+}
+
+fn hub_connection_typing(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_networks(ui, cx, form(fake_profile()), |n| {
+        network_key(n, egui::Key::Enter);
+        let text = " in the room at the very end of the corridor, upstairs";
+        let _ = n.event(&egui::Event::Text(text.into()), &Default::default());
+    });
+}
+
+fn hub_connection_invalid(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let mut p = fake_profile();
+    p.set(Field::Priority, "first");
+    let mut events = form(p);
+    events.push(NetworkEvent::Invalid { field: Field::Priority, error: "first is not a number that will do".into() });
+    lone_networks(ui, cx, events, |_| {});
+}
+
+fn hub_connection_new(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let mut p = Profile::new(NetKind::Wifi);
+    p.set(Field::Ssid, "eduroam");
+    p.set(Field::KeyMgmt, "wpa-eap");
+    lone_networks(ui, cx, form(p), |_| {});
+}
+
+fn hub_connection_wireguard(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let mut p = Profile::new(NetKind::WireGuard);
+    p.uuid = Some("u3".into());
+    p.load(Field::Name, "wg0");
+    p.load(Field::Interface, "wg0");
+    p.load(Field::PeerKey, "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=");
+    p.load(Field::PeerEndpoint, "vpn.example.org:51820");
+    p.load(Field::PeerAllowed, "0.0.0.0/0, ::/0");
+    p.stored.insert(Field::WgPrivateKey);
+    lone_networks(ui, cx, form(p), |_| {});
+}
+
+fn hub_connection_vpn(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let mut p = Profile::new(NetKind::Vpn);
+    p.uuid = Some("u2".into());
+    p.load(Field::Name, "Work tunnel to the office in the other city, the long way round");
+    p.load(Field::VpnService, "org.freedesktop.NetworkManager.openvpn");
+    p.load(Field::VpnData("remote".into()), "vpn.example.org");
+    p.load(Field::VpnData("connection-type".into()), "password");
+    p.load(Field::VpnData("username".into()), "vladimir");
+    lone_networks(ui, cx, form(p), |_| {});
+}
+
+fn hub_connection_mini(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    small_networks(ui, cx, form(fake_profile()), |_| {});
 }
 
 fn lone_outputs(ui: &mut Ui, cx: &Ctx, event: OutputEvent) {
@@ -1095,6 +1440,410 @@ fn capture_start(ui: &mut Ui, _: &mut State, _: &Ctx) {
     let entries = capture::entries(&Default::default(), true, capture::Target::Screen);
     let entries: Vec<_> = entries.into_iter().map(|(entry, _)| entry).collect();
     capture::draw(ui, area, Some(area), &entries, &palette, capture::Bar { avoid: false, shimmer: Some(0.5) });
+}
+
+/// The mini hub's card in the middle of the specimen, over a ground that stands for the windows under it.
+fn mini_card(ui: &mut Ui) -> mini::Areas {
+    let room = ui.available_rect_before_wrap();
+    ui.painter().rect_filled(room, 0.0, egui::Color32::from_rgb(0x2a, 0x31, 0x40));
+    let size = room.size().min(mini::SIZE + egui::Vec2::splat(32.0)) - egui::Vec2::splat(32.0);
+    let areas = mini::areas(egui::Rect::from_center_size(room.center(), size));
+    mini::frame(ui, &areas);
+    areas
+}
+
+fn mini_brief(ui: &mut Ui, areas: &mini::Areas, reading: &Reading, connection: &mini::Connection) {
+    let (time, date) = (FAKE_TIME.time, FAKE_TIME.date);
+    mini::brief(ui, areas, mini::Brief { time, date, reading, connection });
+}
+
+/// The mini hub as it opens: the machine in brief over the applications.
+fn hub_mini(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    let areas = mini_card(ui);
+    let (reading, _) = fake_machine();
+    let connection = mini::Connection { name: "Homelab 5G".into(), detail: "Wi-Fi · -52 dBm".into() };
+    mini_brief(ui, &areas, &reading, &connection);
+    let unit = mini::list_unit(&areas, ui.ctx());
+    hub_apps(ui, st, cx, areas.body, areas.scale, unit);
+}
+
+/// The mini hub on a machine without a battery and with no network, on its actions.
+fn hub_mini_bare(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let areas = mini_card(ui);
+    let (mut reading, _) = fake_machine();
+    (reading.battery, reading.seconds_left, reading.temperature) = (None, None, None);
+    mini_brief(ui, &areas, &reading, &Default::default());
+    let unit = mini::list_unit(&areas, ui.ctx());
+    Menu::default().show(ui, areas.body, areas.scale, unit, &Default::default(), true, cx.pointed, false);
+}
+
+/// The mini hub on a tool that says something about its subject.
+fn hub_mini_info(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let areas = mini_card(ui);
+    let said = pairs(&[("Network", "Homelab 5G"), ("Signal", "-52 dBm"), ("Band", "5.2 GHz")]);
+    mini::info(ui, &areas, FAKE_TIME.time, FAKE_TIME.date, &said);
+    let unit = mini::list_unit(&areas, ui.ctx());
+    let mut networks = Networks::default();
+    networks.got(networks_listed());
+    networks.prompt.leave_field();
+    networks.show(ui, areas.body, areas.scale, unit, &Default::default(), true, cx.pointed, false);
+}
+
+/// The same with more to say than a row holds, and longer than its room.
+fn hub_mini_info_long(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let areas = mini_card(ui);
+    let said = pairs(&[
+        ("Output", "HDMI / DisplayPort 3 of a graphics card with a very long name of its own"),
+        ("Volume", "74%"),
+        ("Input", "Built-in Audio Analog Stereo"),
+        ("Level", "Muted"),
+        ("Rate", "48 kHz"),
+        ("Format", "s32le"),
+    ]);
+    mini::info(ui, &areas, FAKE_TIME.time, FAKE_TIME.date, &said);
+    let unit = mini::list_unit(&areas, ui.ctx());
+    let mut outputs = Outputs::default();
+    outputs.got(OutputEvent::Listed(Vec::new()));
+    outputs.show(ui, areas.body, areas.scale, unit, &Default::default(), true, cx.pointed, false);
+}
+
+/// The mini hub with `?`: the keybinds over the whole card.
+fn hub_mini_keys(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    let areas = mini_card(ui);
+    let sorts = [('a', "name"), ('n', "new"), ('o', "often")];
+    mini::keys(ui, &areas, &Default::default(), &sorts, false);
+}
+
+fn fake_bluetooth() -> Vec<bluetooth::Device> {
+    use bluetooth::Kind;
+    let device = |name: &str, kind, paired, connected, battery, rssi| bluetooth::Device {
+        id: name.into(),
+        name: name.into(),
+        kind,
+        paired,
+        trusted: paired,
+        connected,
+        battery,
+        rssi,
+    };
+    let long = "Living room soundbar with a name far too long to fit on one line of the list, second floor";
+    vec![
+        device("WH-1000XM4", Kind::Headphones, true, true, Some(72), None),
+        device("MX Master 3S", Kind::Mouse, true, true, Some(9), None),
+        device("Keychron K2", Kind::Keyboard, true, false, None, None),
+        device(long, Kind::Speaker, true, false, None, None),
+        device("Pixel 8", Kind::Phone, false, false, None, Some(-58)),
+        device("Xbox Wireless Controller", Kind::Gamepad, false, false, None, Some(-74)),
+        device("ThinkPad", Kind::Computer, false, false, None, Some(-86)),
+        device("Tile", Kind::Other, false, false, None, Some(-90)),
+    ]
+}
+
+fn bluetooth_listed(adapter: Adapter, scanning: bool, devices: Vec<bluetooth::Device>) -> bluetooth::Event {
+    bluetooth::Event::Listed { adapter, scanning, devices }
+}
+
+fn bluetooth_on() -> bluetooth::Event {
+    bluetooth_listed(Adapter::On, false, fake_bluetooth())
+}
+
+/// The devices' list in `rect`, brought into a state as the networks' is; its search left, so that the keys show.
+fn bluetooth_in(
+    ui: &mut Ui,
+    cx: &Ctx,
+    (rect, scale): (egui::Rect, f32),
+    events: Vec<bluetooth::Event>,
+    then: impl FnOnce(&mut Devices),
+) {
+    let mut devices = Devices::default();
+    devices.prompt.leave_field();
+    for event in events {
+        devices.got(event);
+    }
+    then(&mut devices);
+    devices.show(ui, rect, scale, scale, &Default::default(), true, cx.pointed, false);
+}
+
+fn lone_bluetooth(ui: &mut Ui, cx: &Ctx, events: Vec<bluetooth::Event>, then: impl FnOnce(&mut Devices)) {
+    let place = lone_column(ui);
+    bluetooth_in(ui, cx, place, events, then);
+}
+
+/// A card as small as a mini view's.
+fn small_bluetooth(ui: &mut Ui, cx: &Ctx, events: Vec<bluetooth::Event>) {
+    hub::look(ui, None);
+    let min = ui.available_rect_before_wrap().min;
+    let rect = egui::Rect::from_min_size(min, egui::vec2(700.0, 400.0));
+    bluetooth_in(ui, cx, (rect, 1.0), events, |_| {});
+}
+
+fn bluetooth_asked(asked: Asked) -> bluetooth::Event {
+    let name = "Keychron K2 Wireless Mechanical Keyboard".to_string();
+    bluetooth::Event::Ask(Question { id: 1, device: name.clone(), name, asked })
+}
+
+fn hub_bluetooth(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_on()], |_| {});
+}
+
+fn hub_bluetooth_listing(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, Vec::new(), |_| {});
+}
+
+fn hub_bluetooth_scanning(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_listed(Adapter::On, true, fake_bluetooth())], |_| {});
+}
+
+fn hub_bluetooth_empty(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_listed(Adapter::On, false, Vec::new())], |_| {});
+}
+
+/// The saved ones are still listed.
+fn bluetooth_saved() -> Vec<bluetooth::Device> {
+    let mut devices = fake_bluetooth();
+    devices.retain(|d| d.saved());
+    for d in &mut devices {
+        (d.connected, d.battery) = (false, None);
+    }
+    devices
+}
+
+fn hub_bluetooth_off(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_listed(Adapter::Off, false, bluetooth_saved())], |_| {});
+}
+
+fn hub_bluetooth_blocked(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let adapter = Adapter::Blocked { hard: false };
+    lone_bluetooth(ui, cx, vec![bluetooth_listed(adapter, false, bluetooth_saved())], |_| {});
+}
+
+fn hub_bluetooth_hard_blocked(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let adapter = Adapter::Blocked { hard: true };
+    lone_bluetooth(ui, cx, vec![bluetooth_listed(adapter, false, Vec::new())], |_| {});
+}
+
+fn hub_bluetooth_no_adapter(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_listed(Adapter::Missing, false, Vec::new())], |_| {});
+}
+
+fn hub_bluetooth_no_service(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_listed(Adapter::NoService, false, Vec::new())], |_| {});
+}
+
+fn hub_bluetooth_actions(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_on()], |d| d.ask("WH-1000XM4"));
+}
+
+fn hub_bluetooth_new_actions(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_on()], |d| d.ask("Pixel 8"));
+}
+
+fn hub_bluetooth_forget(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_on()], |d| {
+        let _ = d.carry(bluetooth::Verb::Forget, "Keychron K2".into());
+    });
+}
+
+fn hub_bluetooth_connecting(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_on()], |d| {
+        let _ = d.carry(bluetooth::Verb::Connect, "Keychron K2".into());
+    });
+}
+
+fn hub_bluetooth_pairing(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_on()], |d| {
+        let _ = d.carry(bluetooth::Verb::Pair, "Xbox Wireless Controller".into());
+    });
+}
+
+fn hub_bluetooth_failed(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let failed = bluetooth::Event::Failed("The device does not answer: is it on and near?".into());
+    lone_bluetooth(ui, cx, vec![bluetooth_on(), failed], |_| {});
+}
+
+fn hub_bluetooth_pin(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_on(), bluetooth_asked(Asked::Pin)], |_| {});
+}
+
+fn hub_bluetooth_passkey(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_on(), bluetooth_asked(Asked::Passkey)], |d| {
+        let typed = egui::Event::Text("4821".into());
+        let _ = d.event(&typed, &Default::default());
+    });
+}
+
+fn hub_bluetooth_confirm(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    lone_bluetooth(ui, cx, vec![bluetooth_on(), bluetooth_asked(Asked::Confirm(42_917))], |_| {});
+}
+
+fn hub_bluetooth_show_code(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let shown = Asked::Show { code: "730164".into(), typed: Some(3) };
+    lone_bluetooth(ui, cx, vec![bluetooth_on(), bluetooth_asked(shown)], |_| {});
+}
+
+fn hub_bluetooth_allow(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let service = Asked::Service("0000110b-0000-1000-8000-00805f9b34fb".into());
+    lone_bluetooth(ui, cx, vec![bluetooth_on(), bluetooth_asked(service)], |_| {});
+}
+
+fn hub_bluetooth_small(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    small_bluetooth(ui, cx, vec![bluetooth_on()]);
+}
+
+fn hub_bluetooth_small_confirm(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    small_bluetooth(ui, cx, vec![bluetooth_on(), bluetooth_asked(Asked::Confirm(123_456))]);
+}
+
+/// The windows' list in `room` (a column, or the small area the mini view has), as `event` leaves it.
+fn lone_windows(ui: &mut Ui, cx: &Ctx, room: (egui::Rect, f32), event: Option<WindowEvent>, search_left: bool) {
+    let (rect, scale) = room;
+    let mut windows = Windows::default();
+    if let Some(event) = event {
+        windows.got(event);
+    }
+    if search_left {
+        windows.prompt.leave_field();
+    }
+    windows.show(ui, rect, scale, scale, &Default::default(), true, cx.pointed, false, |_, _| None);
+}
+
+/// The area a mini view gives a card.
+fn small_card(ui: &mut Ui) -> (egui::Rect, f32) {
+    hub::look(ui, None);
+    let room = ui.available_rect_before_wrap();
+    (egui::Rect::from_min_size(room.min + egui::vec2(24.0, 24.0), egui::vec2(700.0, 400.0)), 1.0)
+}
+
+fn fake_windows() -> WindowEvent {
+    let window = |id, app: &str, title: &str, workspace: &str, focused| Window {
+        id,
+        app: app.into(),
+        title: title.into(),
+        workspace: workspace.into(),
+        focused,
+    };
+    WindowEvent::Listed(vec![
+        window(1, "rio", "~/desk: cargo build", "A", true),
+        window(
+            2,
+            "firefox",
+            "A page with a title far too long to fit on one line of the list, Mozilla Firefox",
+            "F",
+            false,
+        ),
+        window(3, "mpdgrid", "mpdgrid", "V", false),
+        window(4, "org.telegram.desktop", "Telegram", "X", false),
+        window(5, "zapfast", "", "Z", false),
+    ])
+}
+
+fn hub_windows(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let room = lone_column(ui);
+    lone_windows(ui, cx, room, Some(fake_windows()), true);
+}
+
+fn hub_windows_listing(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let room = lone_column(ui);
+    lone_windows(ui, cx, room, None, false);
+}
+
+fn hub_windows_empty(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let room = lone_column(ui);
+    lone_windows(ui, cx, room, Some(WindowEvent::Listed(Vec::new())), false);
+}
+
+fn hub_windows_failed(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let failed = WindowEvent::Failed("The compositor shows windows only to the hub it starts itself".into());
+    let room = lone_column(ui);
+    lone_windows(ui, cx, room, Some(failed), false);
+}
+
+fn hub_windows_small(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let room = small_card(ui);
+    lone_windows(ui, cx, room, Some(fake_windows()), true);
+}
+
+fn fake_pictures() -> PictureEvent {
+    let names = [
+        "Dark/leaves_dark",
+        "Dark/rock",
+        "Light/a picture with a name far too long for its tile",
+        "forest",
+        "mountains",
+        "sea",
+        "snow",
+        "stars",
+        "street",
+    ];
+    let pictures = names.map(|name| Item { path: format!("/w/{name}.jpg").into(), name: name.into() }).to_vec();
+    PictureEvent::Listed { pictures, folder: "~/Pictures/Wallpapers".into(), current: Some("/w/Dark/rock.jpg".into()) }
+}
+
+/// The pictures' grid, with stand-in small copies; the last one has none yet.
+fn lone_pictures(ui: &mut Ui, st: &mut State, cx: &Ctx, room: (egui::Rect, f32), events: Vec<PictureEvent>) {
+    let (rect, scale) = room;
+    let mut pictures = Pictures::default();
+    for event in events {
+        pictures.got(event);
+    }
+    let ctx = ui.ctx().clone();
+    let thumbnail = |path: &std::path::Path| {
+        let name = path.to_string_lossy();
+        (!name.ends_with("street.jpg")).then(|| landscape(&ctx, &mut st.covers, fake_hash(&name)))
+    };
+    pictures.show(ui, rect, scale, scale, &Default::default(), true, cx.pointed, false, thumbnail);
+}
+
+fn hub_pictures(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    let room = lone_column(ui);
+    lone_pictures(ui, st, cx, room, vec![fake_pictures()]);
+}
+
+fn hub_pictures_listing(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    let room = lone_column(ui);
+    lone_pictures(ui, st, cx, room, Vec::new());
+}
+
+fn hub_pictures_empty(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    let none = PictureEvent::Listed { pictures: Vec::new(), folder: "~/Pictures/Wallpapers".into(), current: None };
+    let note = PictureEvent::Note("No directory ~/Pictures/Wallpapers: set `wallpapers` in hub.toml".into());
+    let room = lone_column(ui);
+    lone_pictures(ui, st, cx, room, vec![none, note]);
+}
+
+fn hub_pictures_busy(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    let room = lone_column(ui);
+    lone_pictures(ui, st, cx, room, vec![fake_pictures(), PictureEvent::Busy]);
+}
+
+fn hub_pictures_failed(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    let failed = PictureEvent::Failed("theme.toml has a mistake in it, so it was left as it is".into());
+    let room = lone_column(ui);
+    lone_pictures(ui, st, cx, room, vec![fake_pictures(), failed]);
+}
+
+fn hub_pictures_small(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    let note = pictures::overridden(&["lock.toml"]).map(PictureEvent::Note);
+    let room = small_card(ui);
+    lone_pictures(ui, st, cx, room, [Some(fake_pictures()), note].into_iter().flatten().collect());
+}
+
+/// A stand-in for a picture's small copy, of its shape: kept beside the covers, under numbers of its own.
+fn landscape(ctx: &egui::Context, cache: &mut HashMap<u64, TextureHandle>, seed: u64) -> TextureHandle {
+    let load = || {
+        let (width, height) = (160_u16, 100_u16);
+        let shade = |x: u16, y: u16| {
+            let far = |shift: u32| ((seed >> shift) % 90) as u16;
+            let hill = y > 55 + (x * (1 + far(3) % 3) + far(9)) % 60 / 3;
+            let dim = if hill { 3 } else { 1 };
+            let part = |base: u16| ((base + y / 2) / dim) as u8;
+            egui::Color32::from_rgb(part(40 + far(0)), part(40 + far(16)), part(60 + far(24)))
+        };
+        let pixels = (0..height).flat_map(|y| (0..width).map(move |x| shade(x, y))).collect();
+        let image = egui::ColorImage::new([width.into(), height.into()], pixels);
+        ctx.load_texture("landscape", image, egui::TextureOptions::LINEAR)
+    };
+    cache.entry(seed).or_insert_with(load).clone()
 }
 
 #[cfg(test)]
