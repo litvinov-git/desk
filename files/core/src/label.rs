@@ -1,44 +1,26 @@
 //! The labels of a list's entries and the selection typed with them.
 //!
-//! Up to 26 entries are `a` to `z`. With more, **every** label is a letter and a number of a fixed width: `a1` to `a9`,
-//! `b1` to `b9`, … (234 entries), then `a01` to `a99` (2574), and so on. A selection is a list of tokens, each one
-//! label or two labels written together (a range, both ends in it). A label begins at a letter and takes the digits
-//! after it, so a token reads one way only. With numbered labels a bare letter is all of that letter's entries, so
-//! `ac` is from the first of `a` to the last of `c`, and `a3b` from `a3` to the last of `b`.
+//! The alphabet goes first: the first 26 entries are `a` to `z`, the next 26 `a1` to `z1`, then `a2` to `z2`, and so
+//! on. So an entry's label does not change with how long the list is. A selection is a list of tokens, each one label or
+//! two labels written together (a range, both ends in it). A label begins at a letter and takes the digits after it, so
+//! a token reads one way only.
 
 use std::{collections::BTreeSet, fmt, ops::RangeInclusive};
 
 const LETTERS: usize = 26;
 
-/// How many digits the labels of a list of `count` entries have; 0 is letters alone.
-pub fn digits(count: usize) -> u32 {
-    if count <= LETTERS {
-        return 0;
-    }
-    let mut digits = 1;
-    while LETTERS * group(digits) < count {
-        digits += 1;
-    }
-    digits
-}
-
-/// How many entries share a letter.
-fn group(digits: u32) -> usize {
-    match digits {
-        0 => 1,
-        n => 10usize.pow(n) - 1,
-    }
-}
-
-/// The label of the entry at `index` in a list of `count`.
-pub fn label(index: usize, count: usize) -> String {
-    let digits = digits(count);
-    let size = group(digits);
-    let letter = char::from(b'a' + (index / size) as u8);
-    match digits {
+/// The label of the entry at `index`.
+pub fn label(index: usize) -> String {
+    let letter = char::from(b'a' + (index % LETTERS) as u8);
+    match index / LETTERS {
         0 => letter.to_string(),
-        n => format!("{letter}{:0width$}", index % size + 1, width = n as usize),
+        round => format!("{letter}{round}"),
     }
+}
+
+/// How wide the labels of a list of `count` entries are at their widest.
+pub fn width(count: usize) -> usize {
+    label(count.saturating_sub(1)).len()
 }
 
 /// Why a token selects nothing.
@@ -62,16 +44,20 @@ impl fmt::Display for Error {
     }
 }
 
-/// The labels of a token: each a letter's place and the number after it.
-fn split(token: &str) -> Option<Vec<(usize, Option<usize>)>> {
-    let mut labels: Vec<(usize, Option<usize>)> = Vec::new();
+/// The labels of a token: each a letter's place and the number after it (0 without one).
+fn split(token: &str) -> Option<Vec<(usize, usize)>> {
+    let mut labels: Vec<(usize, usize)> = Vec::new();
     for c in token.chars() {
         if c.is_ascii_alphabetic() {
-            labels.push(((c.to_ascii_lowercase() as u8 - b'a') as usize, None));
+            labels.push(((c.to_ascii_lowercase() as u8 - b'a') as usize, 0));
         } else {
             let digit = c.to_digit(10)? as usize;
             let number = &mut labels.last_mut()?.1;
-            *number = Some(number.unwrap_or(0).checked_mul(10)?.checked_add(digit)?);
+            // No label is written with a leading zero.
+            if *number == 0 && digit == 0 {
+                return None;
+            }
+            *number = number.checked_mul(10)?.checked_add(digit)?;
         }
     }
     matches!(labels.len(), 1 | 2).then_some(labels)
@@ -79,28 +65,19 @@ fn split(token: &str) -> Option<Vec<(usize, Option<usize>)>> {
 
 /// The entries one token names, in a list of `count`.
 pub fn range(token: &str, count: usize) -> Result<RangeInclusive<usize>, Error> {
-    let malformed = || Error::Malformed(token.to_owned());
     let unknown = || Error::Unknown(token.to_owned());
-    let labels = split(token).ok_or_else(malformed)?;
-    let digits = digits(count);
-    let size = group(digits);
-    let one = |&(letter, number): &(usize, Option<usize>)| {
-        let first = letter * size;
-        let (from, to) = match number {
-            None => (first, first + size - 1),
-            Some(_) if digits == 0 => return Err(unknown()),
-            Some(n) if n == 0 || n > size => return Err(unknown()),
-            Some(n) => (first + n - 1, first + n - 1),
-        };
-        if from >= count { Err(unknown()) } else { Ok((from, to.min(count - 1))) }
+    let labels = split(token).ok_or_else(|| Error::Malformed(token.to_owned()))?;
+    let one = |&(letter, round): &(usize, usize)| {
+        let index = round.checked_mul(LETTERS).and_then(|i| i.checked_add(letter));
+        index.filter(|&i| i < count).ok_or_else(unknown)
     };
-    let (from, mut to) = one(&labels[0])?;
-    if let Some(second) = labels.get(1) {
-        let (start, end) = one(second)?;
-        if start < from {
-            return Err(Error::Reversed(token.to_owned()));
-        }
-        to = end;
+    let from = one(&labels[0])?;
+    let to = match labels.get(1) {
+        Some(second) => one(second)?,
+        None => from,
+    };
+    if to < from {
+        return Err(Error::Reversed(token.to_owned()));
     }
     Ok(from..=to)
 }
@@ -160,30 +137,27 @@ mod tests {
     }
 
     #[test]
-    fn numbers() {
-        assert_eq!((digits(26), digits(27), digits(234), digits(235), digits(2575)), (0, 1, 1, 2, 3));
-        assert_eq!(
-            (label(0, 40), label(8, 40), label(9, 40), label(39, 40)),
-            ("a1".into(), "a9".into(), "b1".into(), "e4".into())
-        );
-        assert_eq!(label(99, 300), "b01");
-        assert_eq!(pick("a1", 40), [0]);
-        assert_eq!(pick("a8b2", 40), [7, 8, 9, 10]);
-        assert_eq!(pick("e", 40), [36, 37, 38, 39]);
-        assert_eq!(pick("de", 40), (27..40).collect::<Vec<_>>());
-        assert_eq!(pick("d9e", 40), (35..40).collect::<Vec<_>>());
-        assert_eq!(pick("b1 b01", 300), [99]);
-        assert_eq!(range("e5", 40), Err(Error::Unknown("e5".into())));
-        assert_eq!(range("a0", 40), Err(Error::Unknown("a0".into())));
-        assert_eq!(range("a10", 40), Err(Error::Unknown("a10".into())));
-        assert_eq!(range("a99999999999999999999999", 40), Err(Error::Malformed("a99999999999999999999999".into())));
+    fn the_alphabet_goes_first_and_then_again_with_a_number() {
+        assert_eq!([0, 25, 26, 51, 52, 286].map(label), ["a", "z", "a1", "z1", "a2", "a11"]);
+        assert_eq!([26, 27, 52, 53, 287].map(width), [1, 2, 2, 2, 3]);
+        // A letter is that entry alone, however long the list.
+        assert_eq!(pick("a", 80), [0]);
+        assert_eq!(pick("ac", 80), [0, 1, 2]);
+        assert_eq!(pick("za1", 80), [25, 26]);
+        assert_eq!(pick("a1c1 b2", 80), [26, 27, 28, 53]);
+        assert_eq!(pick("ya1", 30), [24, 25, 26]);
+        assert_eq!(range("a1a", 80), Err(Error::Reversed("a1a".into())));
+        assert_eq!(range("c3", 80), Err(Error::Unknown("c3".into())));
+        assert_eq!(range("a0", 80), Err(Error::Malformed("a0".into())));
+        assert_eq!(range("a01", 80), Err(Error::Malformed("a01".into())));
+        assert_eq!(range("a99999999999999999999999", 80), Err(Error::Malformed("a99999999999999999999999".into())));
     }
 
     #[test]
     fn every_label_names_its_entry() {
-        for count in [1, 26, 27, 234, 235, 3000] {
+        for count in [1, 26, 27, 52, 53, 3000] {
             for i in 0..count {
-                assert_eq!(range(&label(i, count), count), Ok(i..=i), "{i} of {count}");
+                assert_eq!(range(&label(i), count), Ok(i..=i), "{i} of {count}");
             }
         }
     }

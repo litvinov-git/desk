@@ -201,11 +201,15 @@ fn list(app: &mut App, frame: &mut Frame, area: Rect) {
         return;
     }
     let lit = app.session.lit();
-    let count = app.session.count();
+    let wide = label::width(app.session.count());
     let filter = line::parse(app.session.line()).filter;
     for (n, (index, entry)) in app.session.shown().enumerate().skip(app.offset).take(rows) {
-        let item =
-            Row { entry, label: label::label(index, count), lit: lit.contains(&index), highlighted: n == cursor };
+        let item = Row {
+            entry,
+            label: format!("{:<wide$}", label::label(index)),
+            lit: lit.contains(&index),
+            highlighted: n == cursor,
+        };
         let line = row(item, app, &filter, usize::from(area.width));
         put(frame, area, (n - app.offset) as u16, line);
     }
@@ -334,17 +338,17 @@ mod tests {
         }
         std::fs::write(dir.path().join("zz\u{1b}]0;x\u{7}\u{202e}"), "").unwrap();
         let mut app = App::new(Session::new(dir.path(), Config::default(), false).unwrap());
-        app.session.set_line("/a1a2 b");
+        app.session.set_line("/ab d");
         let lines = screen(&mut app, 40, 10);
-        assert!(lines[1].starts_with("▌a1 file00"), "{lines:?}");
-        assert!(lines[2].starts_with("▌a2 file01"));
-        assert!(lines[3].starts_with(" a3 file02"));
-        assert!(lines[8].starts_with("Enter marks 11 entries"), "{lines:?}");
-        assert_eq!(lines[9], "> /a1a2 b");
+        assert!(lines[1].starts_with("▌a  file00"), "{lines:?}");
+        assert!(lines[2].starts_with("▌b  file01"));
+        assert!(lines[3].starts_with(" c  file02"));
+        assert!(lines[8].starts_with("Enter marks 3 entries"), "{lines:?}");
+        assert_eq!(lines[9], "> /ab d");
         app.session.set_line("");
         app.session.move_by(100);
         let lines = screen(&mut app, 40, 10);
-        assert_eq!(lines[7], " d4 zz?]0;x??", "{lines:?}");
+        assert_eq!(lines[7], " e1 zz?]0;x??", "{lines:?}");
         // Narrow and tiny screens draw something.
         screen(&mut app, 9, 4);
         screen(&mut app, 3, 1);

@@ -26,12 +26,11 @@ Every part is optional.
 
 ### Labels
 
-Entries are lettered in list order, alphabetical unless sorted otherwise. Up to 26 entries: `a` to `z`. With more, every
-label is a letter and a number: `a1`…`a9`, `b1`…`b9`, …; over 234 entries, `a01`…`a99`, `b01`…
+Entries are lettered in list order, alphabetical unless sorted otherwise. The alphabet goes first: the first 26
+entries are `a` to `z`, the next 26 `a1` to `z1`, then `a2` to `z2`, and so on.
 
-A token is one label, or two written together for a range with both ends: `ag`, `a3b2`. A label starts at a letter and
-takes the digits after it, so there is one way to read it. With numbered labels a letter alone is all its entries: `b`
-is `b1`…`b9`, `ac` is `a1` to the end of `c`, `a5b` is `a5` to the end of `b`.
+A token is one label, or two written together for a range with both ends: `ag`, `za1`, `a1c1`. A label starts at a
+letter and takes the digits after it, so there is one way to read it.
 
 - A filter keeps the labels (an entry keeps its letter) and a range skips what is filtered out.
 - A token that names nothing shown, or a range written backwards, is an error, and then nothing runs.
