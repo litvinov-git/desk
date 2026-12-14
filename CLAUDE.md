@@ -10,6 +10,7 @@ I am writing a simple desktop environment (mostly for myself but it should be po
 - quick audio settings
 - possibly a full pipewire jack frontend
 - a gui file manager (the terminal one, `files/`, exists)
+- **to think about (mine)**: how widgets scale and morph at extreme zooms and screen ratios (noted 2026-12-15, after the mini hub's header cut the network figure to `…` at 1.2 zoom)
 - no dependency on systemd (where it is used or assumed, and the order: `docs/no-systemd.md`)
 
 This directory is going to be the project directory for the entire DE project. 
