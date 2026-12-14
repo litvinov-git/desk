@@ -13,6 +13,7 @@ mod memory;
 mod menu;
 mod mini;
 mod net;
+mod pages;
 mod paper;
 mod status;
 mod tools;

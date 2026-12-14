@@ -18,6 +18,7 @@ EGL. Source in `hub/src/`:
 | `memory.rs` | reads the processes' shares of the memory (PSS) on a thread per reading, while their list is shown: every 4 s, or 10 s with the libraries apart | no |
 | `audio.rs` | the sound settings' backend (`pactl`: defaults, volumes, mute), a thread that lives while its list is shown | no |
 | `status.rs`, `status/wifi.rs` | Wi-Fi (nl80211), Bluetooth (sysfs, rfkill, BlueZ over D-Bus), volume (`wpctl`, else `pactl`), screen brightness, read on their own thread | no |
+| `pages.rs` | lets go of LLVM's code, which Mesa links in and the Intel driver never runs, once drawing has started | no |
 | `zoom.rs` | the Ctrl +/- zoom: kept in `$XDG_STATE_HOME/hub/zoom`, pointer input divided by it | no |
 | `input.rs` | Wayland key events as egui events | keysyms |
 | `wl.rs` | smithay-client-toolkit: layer surfaces, seat, EGL (glutin) and `egui_glow`, the event loop | yes |

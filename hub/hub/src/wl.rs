@@ -136,6 +136,8 @@ struct App {
     /// The UI scale of Ctrl +/- as last saved.
     zoom: f32,
     in_pass: Arc<AtomicBool>,
+    /// LLVM's pages were let go (`pages`).
+    released: bool,
     started: Instant,
     next_tick: Instant,
     repaint_at: Option<Instant>,
@@ -232,6 +234,7 @@ pub fn run(socket: Option<UnixDatagram>) -> Result<(), Box<dyn Error>> {
         scrolling: Default::default(),
         zoom,
         in_pass,
+        released: false,
         started: now,
         next_tick: now + TICK,
         repaint_at: None,
@@ -343,6 +346,10 @@ impl App {
             eprintln!("hub: swap failed: {err}");
         }
         self.after_pass(&ctx, zoom, &output);
+        // Once, after the first picture: the drivers have started by then.
+        if !std::mem::replace(&mut self.released, true) {
+            crate::pages::release_llvm();
+        }
         if index == self.active {
             self.cursor_of(&output);
         }
