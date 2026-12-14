@@ -1,0 +1,15 @@
+[package]
+name = "desk-files"
+version.workspace = true
+edition.workspace = true
+description = "The file manager in the terminal: one directory as a list, broot's verbs, selection by labels"
+
+[dependencies]
+files-core = { path = "../core" }
+ratatui = "0.30"
+signal-hook = "0.3"
+unicode-width = "0.2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[dev-dependencies]
+tempfile = "3"

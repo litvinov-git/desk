@@ -16,3 +16,6 @@
 /hub/pkg/src/
 /hub/pkg/pkg/
 /hub/pkg/*.pkg.tar.*
+/files/pkg/src/
+/files/pkg/pkg/
+/files/pkg/*.pkg.tar.*

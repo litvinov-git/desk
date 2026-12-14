@@ -1,0 +1,54 @@
+# Verbs and settings of desk-files. Copy to ~/.config/desk/files.toml and change.
+#
+# The keys of a verb are broot's: invocation, external (or execution), internal, shortcut, key, keys, description,
+# leave_broot (or leave; true unless said), run_in_parent_shell, working_dir, set_working_dir, auto_exec,
+# apply_to (any, file, directory).
+#
+# Placeholders: {file} {directory} {parent} {file-name} {file-stem} {file-extension} {file-dot-extension}
+# {file-root-relative} {root} (the directory shown) {git-root}, and the names of the invocation's arguments.
+# Flags: {file:space-separated} and {file:comma-separated} take the whole selection in one run;
+# {name:path-from-parent} and {name:path-from-directory} read a typed path.
+# A command without such a flag on a per-entry placeholder runs once for each selected entry.
+# No shell reads these commands (unless run_in_parent_shell), so names need no quoting.
+
+# The program Enter opens a file with.
+opener = "xdg-open"
+# name, date, size or type
+sort = "name"
+
+[[verbs]]
+invocation = "edit"
+shortcut = "e"
+key = "ctrl-e"
+apply_to = "file"
+external = "$EDITOR {file:space-separated}"
+leave_broot = false
+
+# `create {path}` is built in: it makes the file and its directories, then runs `edit`.
+
+[[verbs]]
+invocation = "zip {name}"
+external = ["zip", "-r", "{name}.zip", "{file-root-relative:space-separated}"]
+leave_broot = false
+working_dir = "{root}"
+
+[[verbs]]
+invocation = "git_diff"
+shortcut = "gd"
+external = "git difftool -y {file}"
+leave_broot = false
+working_dir = "{git-root}"
+
+[[verbs]]
+invocation = "backup {version}"
+key = "ctrl-b"
+external = "cp -r {file} {parent}/{file-stem}-{version}{file-dot-extension}"
+leave_broot = false
+auto_exec = false
+
+[[verbs]]
+invocation = "terminal"
+key = "ctrl-t"
+external = "$SHELL"
+working_dir = "{root}"
+leave_broot = false

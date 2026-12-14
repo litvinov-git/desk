@@ -1,0 +1,33 @@
+# Local package: builds the checkout this file lives in (no download), so
+# `just files::install` is the whole update. The checkout is the desk repository root.
+pkgname=desk-files
+pkgver=0.1.0.r169.g56f7c9f
+pkgrel=1
+pkgdesc='File manager of the desk desktop, in the terminal'
+arch=(x86_64)
+url='https://github.com/litvinov-git/desk'
+license=(unknown)
+depends=(gcc-libs glibc)
+optdepends=('xdg-utils: Enter opens a file with its program')
+makedepends=(cargo git)
+options=(!lto !debug)
+
+pkgver() {
+    local root="$startdir/../.."
+    printf '0.1.0.r%s.g%s' \
+        "$(git -C "$root" rev-list --count HEAD)" \
+        "$(git -C "$root" rev-parse --short HEAD)"
+}
+
+build() {
+    cd "$startdir/../.."
+    cargo build --release --locked -p desk-files
+}
+
+package() {
+    local root="$startdir/../.."
+    install -Dm755 "$root/target/release/desk-files" "$pkgdir/usr/bin/desk-files"
+    install -Dm644 "$root/files/resources/fm.sh" "$pkgdir/usr/share/desk-files/fm.sh"
+    install -Dm644 "$root/files/resources/files.toml" "$pkgdir/usr/share/desk-files/files.toml"
+    install -Dm644 "$root/files/resources/desk-files.desktop" "$pkgdir/usr/share/applications/desk-files.desktop"
+}
