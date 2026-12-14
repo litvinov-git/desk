@@ -156,10 +156,10 @@ One process: the worst tool sets the reliability of the shell.
 ### IPC grants
 
 Grants attach to a process. Anything granted to the hub is granted to every tool in it, and `/proc/<pid>/exe` cannot
-tell them apart. So: the hub gets no standing grant and is not put in `Config::tools`; a tool that needs privileged
-commands either stays a separate binary or asks through one. Keep launches detached as `apps.rs` does now, so launched
-programs are not the hub's descendants. The grant indicator and revoke key should not live in a process that runs
-arbitrary tools.
+tell them apart. The hub already has a startup grant (`inspect`, `windows`, for `wrk`: `windows-pictures.md`), so under
+this plan every hosted window would hold it too. It should get no further scopes; a tool that needs more either stays a
+separate binary or asks through one. Keep launches detached as `apps.rs` does now, so launched programs are not the
+hub's descendants. The grant indicator and revoke key should not live in a process that runs arbitrary tools.
 
 ## Phases
 
