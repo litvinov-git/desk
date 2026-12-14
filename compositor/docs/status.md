@@ -110,7 +110,7 @@ decision 7). Tested nested: `tests/ipc_prompt.py` with a stand-in helper, and th
   are flags and environment variables; `Config::tools` holds the hub), true toplevel capture for window screenshots.
 - **Who restarts the hub:** the compositor (option (a) of the open question there was): it starts `/usr/bin/hub`
   as a tool with a grant, for the hub's window list, and starts it again when it dies (`ipc/tools.rs`,
-  `docs/control.md`). `hub-session` is now only the fallback. Takes effect once both packages are installed and the
+  `docs/control.md`). Takes effect once both packages are installed and the
   session is started anew.
 - `Super+Ctrl+Escape` locks (the `Lock` action); the lock screen is `desk-lock` (`lock/`), no longer built in.
 - A short gap can still show what is behind the windows when one is closed: the others grow before they have redrawn.

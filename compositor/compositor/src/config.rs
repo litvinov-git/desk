@@ -17,10 +17,7 @@ const HUB: Tool = Tool {
     path: "/usr/bin/hub",
     args: &[],
     scopes: &[Scope::Inspect, Scope::Windows],
-    // Where it is not installed: found in `PATH` and kept running by a shell loop, without the windows.
-    fallback: Some("hub-session"),
 };
-const MENU: &str = "pkill fuzzel || fuzzel";
 const CONFIG_MENU: &str = "zsh -c $HOME/.local/bin/menu.sh";
 /// The laptop's own screen.
 const PANEL: &str = "eDP-1";
@@ -171,7 +168,6 @@ pub const CONFIG: Config = Config {
     prompt_command: "/usr/bin/desk-prompt",
     hub: Hub {
         namespace: "hub",
-        fallback: Some(MENU),
         under_windows: false,
         // Super brings up the card over the windows; an empty workspace has the full hub.
         view: HubView::Mini,

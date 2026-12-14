@@ -109,9 +109,6 @@ impl State {
             return;
         }
         if self.hub_surface(monitor).is_none() {
-            if let Some(command) = self.config.hub.fallback {
-                self.spawn(command);
-            }
             return;
         }
         self.show_hub();

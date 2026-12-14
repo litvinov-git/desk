@@ -339,14 +339,14 @@ Tests: unit tests in those files, `protocol/tests/wire.rs`, and
   notification). The scope is therefore checked, not enforced: any process can
   run `desk-screenshot`. A real capture command (memfd over `SCM_RIGHTS`) is still to do.
 - **Startup grants:** `Config::tools` (`settings::Tool`: absolute path, args,
-  scopes, fallback) is started once X11 is up. The path is canonicalized, every
+  scopes) is started once X11 is up. The path is canonicalized, every
   directory above it and the file must be owned by root and not group or world
   writable (a debug build also accepts the user's own, for `target/`), and the
   opened file is what runs (`/proc/self/fd/N`; binaries only). Each tool's pidfd
   holds its grant, without descendants, with just the scopes listed (not a
   ring). A tool that dies is started again (checked each second; not after exit
-  0, and given up after five runs in a row under ten seconds). One that cannot
-  be started so has its `fallback` shell command run instead, with no grant.
+  0, and given up after five runs in a row under ten seconds). One whose file
+  fails the check is not started; where grants are off it runs without one.
   A debug build of a nested compositor takes the tools from
   `COMPOSITOR_DEV_TOOL_DIR`, by file name.
 - **The hub's grant** (`inspect`, `windows`), for its window list: `hub/docs/windows-pictures.md`

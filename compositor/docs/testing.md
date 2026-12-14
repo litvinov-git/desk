@@ -159,13 +159,11 @@ protocol errors when the reader reconnects quickly, and `grim` still working.
 ## The hub
 
 Build `hub` (`cargo build --release -p hub`) and put `target/release` and `hub/resources` on `PATH`; the nested
-compositor then starts it itself: the installed `/usr/bin/hub` if there is one (`Config::tools`), else `hub-session`
-from `PATH`. To test the one just built, with a debug build of the compositor, add
+compositor then starts it itself: the installed `/usr/bin/hub` (`Config::tools`). To test the one just built, with a debug build of the compositor, add
 `COMPOSITOR_DEV_TOOL_DIR=$PWD/target/release` (it then also has the grant for its window list, `wrk`). With the script hook: `spawn:grim out.png` shows it
 on the empty workspace; `key:133` (a Super tap) hides the windows and gives it the keyboard, `key:27;key:31;key:32` types
 "rio", `key:36` launches the first result (the windows come back as the new one appears). The hub's single-instance lock is
-per `WAYLAND_DISPLAY`, so it never meets the session's hub. When the nested compositor quits, `hub` exits with 3 and
-`hub-session` ends.
+per `WAYLAND_DISPLAY`, so it never meets the session's hub. When the nested compositor quits, `hub` exits with 3.
 
 Without a window on the user's screen: run it all in a headless sway (`WLR_BACKENDS=headless`,
 `WLR_LIBINPUT_NO_DEVICES=1`, a private `XDG_RUNTIME_DIR` and `HOME`, `env -i`), with a config that sets the output to

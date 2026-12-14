@@ -102,17 +102,11 @@ impl State {
 
     fn run_tool(&mut self, tool: &'static Tool, failures: u32) {
         if let Err(err) = self.start_tool(tool, failures) {
-            tracing::warn!(path = tool.path, %err, "a tool was not started with its grant");
-            if let Some(command) = tool.fallback {
-                self.spawn(command);
-            }
+            tracing::warn!(path = tool.path, %err, "a tool was not started");
         }
     }
 
     fn start_tool(&mut self, tool: &'static Tool, failures: u32) -> io::Result<()> {
-        if !self.ipc.grants.enabled {
-            return Err(io::Error::other("grants are off"));
-        }
         // A test of a nested debug build may take the tools from `target/`.
         let path = match (
             self.dev_env("COMPOSITOR_DEV_TOOL_DIR"),
@@ -127,24 +121,26 @@ impl State {
         command.arg0(&path).args(tool.args);
         self.set_client_env(&mut command);
         let mut child = command.spawn()?;
-        // The child is not waited for yet, so its number is still its own.
-        let granted = Pidfd::open(child.id()).and_then(|pidfd| {
-            self.ipc.grants.add(NewGrant {
-                parent: None,
-                pidfd,
-                scopes: tool.scopes.to_vec(),
-                descendants: false,
-                expires: None,
-                startup: true,
-            })
-        });
-        match &granted {
-            Ok(id) => tracing::info!(path = tool.path, grant = id, "started a tool"),
-            // It runs without: the fallback would only start a second one.
-            Err(err) => {
-                tracing::warn!(path = tool.path, %err, "a tool got no grant");
-                if !matches!(child.try_wait(), Ok(None)) {
-                    return granted.map(drop);
+        // Where grants are off it runs all the same, without what a grant would let it do.
+        if self.ipc.grants.enabled {
+            // The child is not waited for yet, so its number is still its own.
+            let granted = Pidfd::open(child.id()).and_then(|pidfd| {
+                self.ipc.grants.add(NewGrant {
+                    parent: None,
+                    pidfd,
+                    scopes: tool.scopes.to_vec(),
+                    descendants: false,
+                    expires: None,
+                    startup: true,
+                })
+            });
+            match &granted {
+                Ok(id) => tracing::info!(path = tool.path, grant = id, "started a tool"),
+                Err(err) => {
+                    tracing::warn!(path = tool.path, %err, "a tool got no grant");
+                    if !matches!(child.try_wait(), Ok(None)) {
+                        return granted.map(drop);
+                    }
                 }
             }
         }

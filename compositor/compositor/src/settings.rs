@@ -78,9 +78,6 @@ pub struct Tool {
     pub args: &'static [&'static str],
     /// What it may do, and no more: a ring holds more than one tool needs.
     pub scopes: &'static [protocol::Scope],
-    /// Shell command run instead, without a grant and not looked after, where the tool cannot be started as asked
-    /// (not installed, or grants are off).
-    pub fallback: Option<&'static str>,
 }
 
 #[derive(Clone, Copy)]
@@ -145,8 +142,6 @@ pub struct Cursor {
 pub struct Hub {
     /// Namespace of the hub's layer surface.
     pub namespace: &'static str,
-    /// Run instead when no hub surface exists on the monitor.
-    pub fallback: Option<&'static str>,
     /// Keep the hub drawn under the windows, so that it shows through gaps and translucent parts. Showing it is then
     /// marginally quicker. Off, it is there only when a monitor shows no window.
     pub under_windows: bool,

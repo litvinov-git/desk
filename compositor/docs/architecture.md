@@ -94,9 +94,8 @@ knows its namespace (`Config::hub`, in `config.rs`). `wm/hub.rs` holds the behav
 - `Action::ToggleHub` (Super tapped alone, `Config::super_tap`) brings up one of the hub's two views, or puts away
   the one that is up. Over windows that is `Hub::view`, on an empty workspace `Hub::empty_view`; by default the card
   (`Hub::mini`: its command is run, as `Action::Open`) and the full hub. The card is up while a `Layer::Top` surface of
-  its namespace takes the keyboard. `Action::ToggleFullHub` (Super+Space) is always the full hub: it shows it on the
-  focused monitor and focuses its surface, or restores the windows. Without a hub surface there `Hub::fallback` (the
-  old fuzzel menu) is run instead.
+  its namespace takes the keyboard. `Action::ToggleFullHub` (no key by default) is always the full hub: it shows it on the
+  focused monitor and focuses its surface, or restores the windows. Without a hub surface there it does nothing.
 - With `empty_view` set to `Mini`, the full hub is not drawn on an empty workspace either, nor given its keyboard,
   until it is asked for.
 - A character key with only Super held and no bind of its own is a tap and then the key (`State::type_in_hub` in
@@ -110,8 +109,7 @@ knows its namespace (`Config::hub`, in `config.rs`). `wm/hub.rs` holds the behav
   so the launcher is usable on an empty workspace. An exclusive layer (a lock-like panel) still wins.
 - The hub is started with the session by the compositor itself (`Config::tools`, `ipc/tools.rs`): with a startup
   grant of `inspect` and `windows` for its window list, and again when it dies (not after exit 0; given up after five
-  runs in a row shorter than ten seconds). Where `/usr/bin/hub` cannot be started so (not installed, grants off), the
-  `hub-session` loop is run instead, without the grant.
+  runs in a row shorter than ten seconds). Without `/usr/bin/hub` there is no hub; where grants are off it runs without one.
 
 ## Lock screen
 
