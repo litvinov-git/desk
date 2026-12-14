@@ -27,3 +27,11 @@ likes broot but not the quirks of its input, and wants range selection. Keys, la
 Only in temporary directories. Unit tests cover core and the keys (`tui/src/app.rs`); for the whole program use a
 private tmux server (`tmux -S <socket> -f <conf with escape-time 0>`) with its own `HOME` and `XDG_DATA_HOME` (the
 trash), and `opener = "false"` in that config so nothing is opened on the screen. `just files::check`.
+
+## Open
+
+- **Important, fix soon: `desk-files` spins when its terminal goes away** (seen 2026-12-14). Two instances were left
+  orphaned with deleted ptys, each busy on up to a whole core for many minutes; `SIGTERM` did not end them, only
+  `SIGKILL`. Likely cause, not confirmed: `SIGHUP` and `SIGTERM` only set a flag (`tui/src/main.rs`, the signal setup),
+  and `event::poll` does not return on a hung-up terminal, so the flag is never looked at. Reproduce in a private tmux
+  server, fix, and check that closing the terminal ends the process.
