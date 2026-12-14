@@ -774,8 +774,10 @@ impl Hub {
                 used = true;
                 continue;
             }
-            // The last step of the mini hub's Esc puts it away.
-            if self.mini && deskkit::input::plain(&event, Key::Escape) && self.at_root() {
+            // The last step of the mini hub's Esc puts it away. Before it the search field is left, for the keys that move
+            // and sort.
+            let escape = deskkit::input::plain(&event, Key::Escape);
+            if self.mini && escape && self.at_root() && !self.prompt.takes_text() {
                 self.close = true;
                 continue;
             }
@@ -1608,8 +1610,14 @@ mod tests {
     #[test]
     fn escape_unwinds_the_mini_hub_and_then_puts_it_away() {
         let (ctx, mut hub) = mini_hub();
+        // A fresh one: out of the search field, where the sort key works, then the card.
         key(&ctx, &mut hub, Key::Escape, "");
-        assert!(hub.take_close(), "a fresh one goes at once");
+        assert!(!hub.take_close() && !hub.prompt.takes_text());
+        key(&ctx, &mut hub, Key::S, "s");
+        key(&ctx, &mut hub, Key::N, "n");
+        assert_eq!(hub.sort, Sort::New);
+        key(&ctx, &mut hub, Key::Escape, "");
+        assert!(hub.take_close());
         hub.dismissed();
         card(&ctx, &mut hub, Vec::new());
         card(&ctx, &mut hub, Vec::new());
@@ -1629,6 +1637,8 @@ mod tests {
         card(&ctx, &mut hub, Vec::new());
         key(&ctx, &mut hub, Key::Escape, "");
         assert_eq!((hub.pane(), hub.take_close()), (Pane::Apps, false));
+        key(&ctx, &mut hub, Key::Escape, "");
+        assert!(!hub.take_close());
         key(&ctx, &mut hub, Key::Escape, "");
         assert!(hub.take_close());
     }
