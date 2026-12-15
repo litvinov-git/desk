@@ -82,7 +82,7 @@ EGL. Source in `hub/src/`:
   at 2560x1440 outside the tests.
 - Fractional scaling is not handled (integer buffer scale only).
 - No recents or favourites, no localized names.
-- The layer surface gets its output from `wl_output`; a hot-plugged output gets a surface when it appears.
+- The layer surface gets its output from `wl_output`; a hot-plugged output gets a surface when it appears. With no output at all the hub keeps running and waits.
 
 ## Tools: opening, leaving, panels
 

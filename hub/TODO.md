@@ -8,12 +8,6 @@
   - What is in use is said as `connected` (Bluetooth), `default` (outputs, inputs) and `active` (profiles).
   - The mini hub's header differs by tool (`Header`: none for Bluetooth, the two devices for sound, else the machine).
   - A profile does not say whether it has a microphone.
-- **Important, fix next: the hub is gone for the rest of the session once every screen goes away** (seen 2026-12-14,
-  probably the screen turned off or the lid closed; not reproduced). `hub/src/wl.rs` exits with status 1, `every output
-  went away`; the compositor starts it again a second later, it exits with `no outputs` (also `wl.rs`), and after a few
-  such tries the compositor gives up (`again` in `compositor/compositor/src/ipc/tools.rs`) until the next login. Likely
-  fix: the hub stays alive with no outputs, at start and while running, and makes its surfaces when one appears. The
-  log is `~/.local/state/compositor.log`.
 - Draft, not built: the hub also drawing the windows of light tools in its own process (`docs/single-instance.md`).
 - Not built, launcher speed (figures: `docs/launcher-benchmarks.md`; ideas compared with GNOME Shell), in this order:
   1. Time the parts of the mini hub's first pass (about 250 ms of the first showing, not profiled): icons, fonts, and

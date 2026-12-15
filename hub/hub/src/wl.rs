@@ -238,23 +238,12 @@ pub fn run(socket: Option<UnixDatagram>) -> Result<(), Box<dyn Error>> {
         next_tick: now + TICK,
         repaint_at: None,
     };
-    // The outputs and the seat are announced during these.
-    event_loop.dispatch(Some(Duration::from_millis(200)), &mut app)?;
-    event_loop.dispatch(Some(Duration::from_millis(200)), &mut app)?;
-    if app.surfaces.is_empty() {
-        return Err("no outputs".into());
-    }
-    // Mapped from the start, and unseen until asked for.
-    app.create_mini(None, false);
-
+    // With no output (the screen is off, the lid closed) there is no surface; the hub waits for one.
     loop {
         let now = Instant::now();
         let due = app.repaint_at.map_or(app.next_tick, |t| t.min(app.next_tick));
         let due = app.delayed.as_ref().map_or(due, |d| d.0.min(due));
         event_loop.dispatch(Some(due.saturating_duration_since(now)), &mut app)?;
-        if app.surfaces.is_empty() {
-            return Err("every output went away".into());
-        }
         app.step();
     }
 }
@@ -459,6 +448,15 @@ impl App {
         }
     }
 
+    /// Some surfaces are gone. With none left, no event will say that the keyboard left.
+    fn surfaces_removed(&mut self) {
+        self.active = self.active.min(self.surfaces.len().saturating_sub(1));
+        if self.surfaces.is_empty() {
+            self.keyboard_focus = false;
+            self.events.clear();
+        }
+    }
+
     fn mark_active(&mut self) {
         if let Some(surf) = self.surfaces.get_mut(self.active) {
             surf.dirty = true;
@@ -608,13 +606,17 @@ impl OutputHandler for App {
         layer.commit();
         let output = Some(output);
         self.surfaces.push(Surf { layer, output, size: (0, 0), scale: 1, egl: None, dirty: false, asked: false });
+        // Mapped as soon as there is an output, and unseen until asked for.
+        if self.mini.surface().is_none() {
+            self.create_mini(None, false);
+        }
     }
 
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
 
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
         self.surfaces.retain(|s| s.output.as_ref() != Some(&output));
-        self.active = self.active.min(self.surfaces.len().saturating_sub(1));
+        self.surfaces_removed();
         self.mini_output_gone(&output);
     }
 }
@@ -622,7 +624,7 @@ impl OutputHandler for App {
 impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
         self.surfaces.retain(|s| s.layer != *layer);
-        self.active = self.active.min(self.surfaces.len().saturating_sub(1));
+        self.surfaces_removed();
         self.mini_closed(layer);
     }
 
