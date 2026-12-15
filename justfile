@@ -32,4 +32,4 @@ install:
     just files::pkg
     sudo pacman -U compositor/pkg/compositor-*.pkg.tar.zst player/pkg/mpdgrid-*.pkg.tar.zst \
         lock/pkg/desk-lock-*.pkg.tar.zst screenshot/pkg/desk-screenshot-*.pkg.tar.zst hub/pkg/hub-*.pkg.tar.zst \
-        files/pkg/desk-files-*.pkg.tar.zst
+        files/pkg/lsf-*.pkg.tar.zst

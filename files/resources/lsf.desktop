@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Files
+Name=lsf
 GenericName=File manager
 Comment=One directory as a list, in the terminal
-Exec=desk-files %f
+Exec=lsf %f
 Icon=system-file-manager
 Terminal=true
 Categories=System;FileTools;FileManager;ConsoleOnly;

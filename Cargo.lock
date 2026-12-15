@@ -1082,20 +1082,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "desk-files"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "files-core",
- "libc",
- "ratatui",
- "signal-hook",
- "tempfile",
- "termina 0.4.0",
- "unicode-width",
-]
-
-[[package]]
 name = "desk-lock"
 version = "0.1.0"
 dependencies = [
@@ -2736,6 +2722,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef9ac18847474e638e3702b76c65d4eb93428471a74778ef0f1be711717f89b5"
 dependencies = [
  "hashbrown 0.17.2",
+]
+
+[[package]]
+name = "lsf"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "files-core",
+ "libc",
+ "ratatui",
+ "signal-hook",
+ "tempfile",
+ "termina 0.4.0",
+ "unicode-width",
 ]
 
 [[package]]

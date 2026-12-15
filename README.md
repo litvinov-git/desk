@@ -11,7 +11,7 @@ not depend on a particular system. One repository and one Cargo workspace; each 
 | `authkit/` | The typed password and its PAM check, shared by the lock screen and the grant prompt. |
 | `lock/` | `desk-lock`: the lock screen, an ext-session-lock client with PAM unlocking. |
 | `screenshot/` | `desk-screenshot`: screen, window and region screenshots, chosen on a keyboard-driven overlay, to a file and the clipboard. |
-| `files/` | `desk-files`: a file manager in the terminal. Crates `core` (no UI) and `tui`. |
+| `files/` | `lsf`: a file manager in the terminal. Crates `core` (no UI) and `tui`. |
 | `wallpaper/` | An app's wallpaper (picture, blur, dim), shared by the lock screen, the hub and the compositor. |
 | `deskmem/` | What the desktop costs in memory, for comparing before and after a change (`just mem`). |
 | `deskkit/` | The shared UI kit (theme, keybinds, focus, lists, grids, widgets) in `ui/`, a `gallery/` showing every screen and state of the apps on fake data (with headless screenshots), and `mockup/`, the browser drafting kit that mirrors the gallery. |

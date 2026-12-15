@@ -1,25 +1,25 @@
 # Cargo is capped and niced so the machine stays usable while it builds.
 cargo := "systemd-run --user --scope -q -p CPUQuota=300% -p CPUWeight=20 nice -n 19 cargo"
 
-# Format check, clippy without warnings, tests, rustdoc without warnings (files-core, desk-files).
+# Format check, clippy without warnings, tests, rustdoc without warnings (files-core, lsf).
 check:
-    cargo fmt -p files-core -p desk-files --check
-    {{cargo}} clippy -p files-core -p desk-files --all-targets --release -j 3 -- -D warnings
-    {{cargo}} test -p files-core -p desk-files --release -j 3
-    RUSTDOCFLAGS="-D warnings" {{cargo}} doc -p files-core -p desk-files --release --no-deps --document-private-items -j 3
+    cargo fmt -p files-core -p lsf --check
+    {{cargo}} clippy -p files-core -p lsf --all-targets --release -j 3 -- -D warnings
+    {{cargo}} test -p files-core -p lsf --release -j 3
+    RUSTDOCFLAGS="-D warnings" {{cargo}} doc -p files-core -p lsf --release --no-deps --document-private-items -j 3
 
-# The release build: ../target/release/desk-files.
+# The release build: ../target/release/lsf.
 build:
-    {{cargo}} build --release -j 3 -p desk-files
+    {{cargo}} build --release -j 3 -p lsf
 
 # Run the checkout's build here or in a directory (`just files::run ~/tmp`); it changes real files.
 run *args:
-    {{cargo}} run --release -j 3 -p desk-files -- {{args}}
+    {{cargo}} run --release -j 3 -p lsf -- {{args}}
 
 # Build the package as you (no sudo), into pkg/.
 pkg:
-    cd pkg && rm -f desk-files-*.pkg.tar.zst && makepkg -f
+    cd pkg && rm -f lsf-*.pkg.tar.zst && makepkg -f
 
 # Build the package, then install it (asks for sudo for pacman only).
 install: pkg
-    sudo pacman -U pkg/desk-files-*.pkg.tar.zst
+    sudo pacman -U pkg/lsf-*.pkg.tar.zst

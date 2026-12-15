@@ -1,4 +1,4 @@
-# Verbs and settings of desk-files. Copy to ~/.config/desk/files.toml and change.
+# Verbs and settings of lsf. Copy to ~/.config/desk/files.toml and change.
 #
 # The keys of a verb are broot's: invocation, external (or execution), internal, shortcut, key, keys, description,
 # leave_broot (or leave; true unless said), run_in_parent_shell, working_dir, set_working_dir, auto_exec,

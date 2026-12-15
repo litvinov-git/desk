@@ -1,4 +1,4 @@
-//! `desk-files`: the file manager in the terminal. It draws on `/dev/tty`, so its output can be captured.
+//! `lsf`: the file manager in the terminal. It draws on `/dev/tty`, so its output can be captured.
 //!
 //! Input is read with termina, never with crossterm, whose reader does not return once the terminal is gone.
 
@@ -46,12 +46,12 @@ use termina::{
 
 use crate::app::App;
 
-const USAGE: &str = "desk-files [options] [directory]
+const USAGE: &str = "lsf [options] [directory]
 
   --outcmd FILE      write what the shell is to do to FILE (the `fm` shell function uses this)
   --conf FILE        the config, instead of ~/.config/desk/files.toml
   --sort KEY         name, date, size or type
-  --shell-function   print the `fm` shell function (bash, zsh): eval \"$(desk-files --shell-function)\"
+  --shell-function   print the `fm` shell function (bash, zsh): eval \"$(lsf --shell-function)\"
   --help, --version
 
 In it, `?` lists the keys and verbs.";
@@ -70,7 +70,7 @@ fn options(args: impl Iterator<Item = OsString>) -> Result<Options, (ExitCode, S
     let mut options = Options { start: None, outcmd: None, conf: None, sort: None };
     let mut args = args;
     let mut plain = false;
-    let wrong = |message: String| (ExitCode::from(2), format!("desk-files: {message}"));
+    let wrong = |message: String| (ExitCode::from(2), format!("lsf: {message}"));
     while let Some(arg) = args.next() {
         let text = arg.to_str().filter(|a| !plain && a.starts_with('-') && a.len() > 1);
         let Some(text) = text else {
@@ -99,7 +99,7 @@ fn options(args: impl Iterator<Item = OsString>) -> Result<Options, (ExitCode, S
             }
             "--shell-function" => return Err((ExitCode::SUCCESS, SHELL_FUNCTION.trim_end().into())),
             "--help" => return Err((ExitCode::SUCCESS, USAGE.into())),
-            "--version" => return Err((ExitCode::SUCCESS, format!("desk-files {}", env!("CARGO_PKG_VERSION")))),
+            "--version" => return Err((ExitCode::SUCCESS, format!("lsf {}", env!("CARGO_PKG_VERSION")))),
             _ => return Err(wrong(format!("unknown option {name}"))),
         }
     }
@@ -412,7 +412,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             // Not `eprintln!`, which panics when the terminal is gone.
-            let _ = writeln!(io::stderr(), "desk-files: {message}");
+            let _ = writeln!(io::stderr(), "lsf: {message}");
             ExitCode::FAILURE
         }
     }

@@ -121,7 +121,7 @@ fn discard(path: &Path) {
 fn partial(to: &Path) -> PathBuf {
     static SERIAL: AtomicU32 = AtomicU32::new(0);
     let n = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let name = OsString::from(format!(".desk-files-partial.{}.{n}", std::process::id()));
+    let name = OsString::from(format!(".lsf-partial.{}.{n}", std::process::id()));
     to.with_file_name(name)
 }
 

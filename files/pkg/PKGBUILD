@@ -1,10 +1,12 @@
 # Local package: builds the checkout this file lives in (no download), so
 # `just files::install` is the whole update. The checkout is the desk repository root.
-pkgname=desk-files
+pkgname=lsf
 pkgver=0.1.0.r198.g0f13325
 pkgrel=1
 pkgdesc='File manager of the desk desktop, in the terminal'
 arch=(x86_64)
+# The former name.
+conflicts=(desk-files)
 url='https://github.com/litvinov-git/desk'
 license=(unknown)
 depends=(gcc-libs glibc)
@@ -21,13 +23,13 @@ pkgver() {
 
 build() {
     cd "$startdir/../.."
-    cargo build --release --locked -p desk-files
+    cargo build --release --locked -p lsf
 }
 
 package() {
     local root="$startdir/../.."
-    install -Dm755 "$root/target/release/desk-files" "$pkgdir/usr/bin/desk-files"
-    install -Dm644 "$root/files/resources/fm.sh" "$pkgdir/usr/share/desk-files/fm.sh"
-    install -Dm644 "$root/files/resources/files.toml" "$pkgdir/usr/share/desk-files/files.toml"
-    install -Dm644 "$root/files/resources/desk-files.desktop" "$pkgdir/usr/share/applications/desk-files.desktop"
+    install -Dm755 "$root/target/release/lsf" "$pkgdir/usr/bin/lsf"
+    install -Dm644 "$root/files/resources/fm.sh" "$pkgdir/usr/share/lsf/fm.sh"
+    install -Dm644 "$root/files/resources/files.toml" "$pkgdir/usr/share/lsf/files.toml"
+    install -Dm644 "$root/files/resources/lsf.desktop" "$pkgdir/usr/share/applications/lsf.desktop"
 }

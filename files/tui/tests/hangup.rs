@@ -30,7 +30,7 @@ fn pty() -> (File, File) {
 /// Start the program in `dir` and wait until it has drawn. With `ignore_hangup` it starts as under `nohup`.
 fn start(dir: &Path, ignore_hangup: bool) -> (File, Child) {
     let (mut ours, theirs) = pty();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_desk-files"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_lsf"));
     command
         .arg(dir)
         .env("HOME", dir)
@@ -87,7 +87,7 @@ fn signal(child: &Child, signal: i32) {
 fn partial_copy(dir: &Path) -> bool {
     std::fs::read_dir(dir)
         .unwrap()
-        .any(|entry| entry.unwrap().file_name().to_string_lossy().starts_with(".desk-files-partial."))
+        .any(|entry| entry.unwrap().file_name().to_string_lossy().starts_with(".lsf-partial."))
 }
 
 #[test]

@@ -1,5 +1,5 @@
 [package]
-name = "desk-files"
+name = "lsf"
 version.workspace = true
 edition.workspace = true
 description = "The file manager in the terminal: one directory as a list, broot's verbs, selection by labels"

@@ -7,7 +7,7 @@ likes broot but not the quirks of its input, and wants range selection. Keys, la
 - `core/` (package `files-core`, no UI): listing, labels, the input line, verbs, config, file operations, and
   `session.rs` (with `session/`: moving, marks, verbs, operations), which holds what is shown and turns input into `Effect`s. A GUI file manager is to reuse it, so
   behaviour goes here and a frontend only draws, edits the line and runs programs.
-- `tui/` (package and binary `desk-files`): ratatui, drawn by crossterm, with input read by termina. It draws on
+- `tui/` (package and binary `lsf`): ratatui, drawn by crossterm, with input read by termina. It draws on
   `/dev/tty`. Never read through crossterm (`event::*`, `cursor::position`, `Terminal::clear`): its reader does not
   return once the terminal is gone.
 - `resources/`: the `fm` shell function, the example config, the desktop entry.

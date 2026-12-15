@@ -1,4 +1,4 @@
-# desk-files
+# lsf
 
 A file manager in the terminal: the current directory as a list, hidden files included, broot's verbs, and selection by
 typing labels.
@@ -6,11 +6,11 @@ typing labels.
 ## Start
 
     just files::install                       # builds the package and installs it (sudo for pacman)
-    source /usr/share/desk-files/fm.sh        # in ~/.zshrc or ~/.bashrc: the `fm` function
+    source /usr/share/lsf/fm.sh        # in ~/.zshrc or ~/.bashrc: the `fm` function
     fm [directory]
 
-`fm` is `desk-files` able to change the shell's directory (`cd`, `alt-enter`), as broot's `br` is. Without it everything
-else works. `desk-files --shell-function` prints the function; `--outcmd FILE` is what it uses.
+`fm` is `lsf` able to change the shell's directory (`cd`, `alt-enter`), as broot's `br` is. Without it everything
+else works. `lsf --shell-function` prints the function; `--outcmd FILE` is what it uses.
 
 ## The input line
 
@@ -86,7 +86,7 @@ A verb is typed by its name, its shortcut, or a start of the name only one verb 
 
 ## Your own verbs
 
-`~/.config/desk/files.toml` (`--conf` for another); `/usr/share/desk-files/files.toml` is an example with every key and
+`~/.config/desk/files.toml` (`--conf` for another); `/usr/share/lsf/files.toml` is an example with every key and
 placeholder. The names are broot's, so a `verbs.hjson` entry carries over:
 
 ```toml
