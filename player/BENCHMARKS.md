@@ -127,7 +127,7 @@ The first Qt build took about 10 minutes; later Qt and Slint rebuilds take 10–
   cannot be reached from outside, so scrolling and focus go through counters.
 
 ## Feature scalability
-How well each version would take the work in `ROADMAP.md`. This is judgement from reading the three codebases; none of these
+How well each version would take the work in `TODO.md`. This is judgement from reading the three codebases; none of these
 features has been built.
 
 ### Where each codebase starts

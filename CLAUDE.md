@@ -1,23 +1,11 @@
 # My desktop environment
-I am writing a simple desktop environment (mostly for myself but it should be portable and should not depend on a particular system). It already has the compositor (`compositor/`, with its ctl and ipc protocol), the music player (`player/`, mpdgrid), the deskkit library and gallery (`deskkit/`), the lock (`lock/`), the screenshot tool (`screenshot/`), a first draft of the hub (`hub/`) and a terminal file manager (`files/`). There are many more tools and things to come, including:
-- the hub grown from its first draft into a launcher and a portal for quick access to all of the tools (it lives in the surface under the usual wayland clients, so it shows up on an empty workspace in full screen)
-- one hub process that also draws the ordinary windows of the light tools (the player first, then settings panels and the notification center), to save memory; the file manager, compositor, lock and grant prompt stay separate. Not planned: the experiment saved about 39 MB of the 80 MB it had to (`hub/docs/single-instance.md`)
-- the indicator and revoke key for the ipc grants (the password prompt exists)
-- the password prompt drawn with a bundled font only: it uses the desktop's fonts, which the user's own processes can change to make its text mislead (`compositor/docs/control.md`, decision 7)
-- a notification daemon with its popup UI, and a notification center
-- sound settings panel
-- full featured iwd or network manager frontend
-- quick audio settings
-- possibly a full pipewire jack frontend
-- a gui file manager (the terminal one, `files/`, exists)
-- **to think about (mine)**: how widgets scale and morph at extreme zooms and screen ratios (noted 2026-12-15, after the mini hub's header cut the network figure to `…` at 1.2 zoom)
-- no dependency on systemd (where it is used or assumed, and the order: `docs/no-systemd.md`)
+I am writing a simple desktop environment (mostly for myself but it should be portable and should not depend on a particular system). It already has the compositor (`compositor/`, with its ctl and ipc protocol), the music player (`player/`, mpdgrid), the deskkit library and gallery (`deskkit/`), the lock (`lock/`), the screenshot tool (`screenshot/`), a first draft of the hub (`hub/`) and a terminal file manager (`files/`). There are many more tools and things to come: they are listed in `TODO.md`, which also links each project's own `TODO.md`. A new to-do goes in its project's file (in the root one if it has no project yet or spans several) and is removed when done.
 
 This directory is going to be the project directory for the entire DE project. 
 ## Layout
 One git repo and one Cargo workspace (root `Cargo.toml`, one `Cargo.lock`, one `target/`); the history of the former repos is kept (`git subtree`). Each top-level directory is one project holding its crates; a crate used by several projects gets its own top-level directory, otherwise it lives beside its owner.
 - `compositor/` – the Smithay compositor (was `litvinov-git/compositor`). Crates: `compositor/` (binary), `protocol/` (IPC wire format), `ctl/` (package `cctl`, the command line client), `prompt/` (`desk-prompt`, the password prompt for grants; installed with the compositor). Own `CLAUDE.md`, `docs/`, `pkg/` PKGBUILD, `resources/`.
-- `player/` – the mpdgrid music player (was `litvinov-git/mpdgrid`). Crates: `core/` (package `mpdgrid-core`, no toolkit), `egui/` (package `mpdgrid`, the binary). Own `CLAUDE.md`, `UI.md`, `ROADMAP.md`.
+- `player/` – the mpdgrid music player (was `litvinov-git/mpdgrid`). Crates: `core/` (package `mpdgrid-core`, no toolkit), `egui/` (package `mpdgrid`, the binary). Own `CLAUDE.md`, `UI.md`, `TODO.md`.
 - `deskkit/` – the shared UI kit, one library on egui and FastFrame. Crates: `ui/` (package `deskkit`: keybinds, focus, search, theme, widgets; no toolkit-free split on purpose, the desktop uses egui only), `gallery/` (every screen and state of the apps on fake data, headless screenshots).
 - `wallpaper/` – an app's wallpaper (picture, blur, dim) from `~/.config/desk/theme.toml`, overridden key by key by its `NAME.toml`, prepared once by `NAME wallpaper` in a process of its own, then only read. No UI, no toolkit. Used by the lock, the hub and the compositor.
 - `base/` – what several programs ask of the system alike: the XDG directories and the local time. No UI, only `libc`.

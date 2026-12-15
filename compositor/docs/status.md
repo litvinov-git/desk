@@ -113,8 +113,4 @@ decision 7). Tested nested: `tests/ipc_prompt.py` with a stand-in helper, and th
   `docs/control.md`). Takes effect once both packages are installed and the
   session is started anew.
 - `Super+Ctrl+Escape` locks (the `Lock` action); the lock screen is `desk-lock` (`lock/`), no longer built in.
-- A short gap can still show what is behind the windows when one is closed: the others grow before they have redrawn.
-  Opening one is fixed (`configure_new`, `docs/architecture.md`). A fix would keep the old frame until the clients
-  have committed their new size, with a timeout. Not done; ask the user whether it bothers them.
-- Possible: lock before suspend.
 - Missing features are listed under "Not implemented" in `README.md`.

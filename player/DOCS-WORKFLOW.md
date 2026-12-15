@@ -20,7 +20,7 @@ Written 2026-12-10 against commit `778e7e5`. A proposal only: nothing in the rep
 | `CLAUDE.md` | 132 | agent instructions, build, architecture, gotchas, history | mixed | nothing |
 | `docs/*.md` | about 460 | one page per source file | description of code | nothing |
 | `docs/architecture.html` | 17 KB | hand-drawn diagram | description of code | nothing |
-| `ROADMAP.md` | 64 | what comes next | plan | you |
+| `TODO.md` | 64 | what comes next | plan | you |
 | `README.md` | 62 | public face | description of behaviour | nothing |
 | `BENCHMARKS.md` | 171 | egui / Qt / Slint comparison | a dated record | n/a |
 | `//!` and `///` in `src/` | | the same descriptions again, shorter | description of code | the compiler (presence not enforced) |
@@ -156,7 +156,7 @@ GitHub shows `docs/architecture.html` as source, not as a page, and it needs han
 README.md              what it is, install, keys (public)
 CLAUDE.md              short: commands, hard rules, where things are
 UI.md                  the behaviour spec, rules numbered
-ROADMAP.md             what next
+TODO.md                what next
 docs/architecture.md   one Mermaid diagram, boundaries, data flow
 docs/decisions.md      ADR-lite: decision, why, date (glow, folders as albums, one highlight)
 docs/testing.md        Hyprland recipes, MPD safety, screenshots

@@ -1,4 +1,4 @@
-# Roadmap
+# Player: TODO
 
 Where mpdgrid is going, nearest first. Boxes are unchecked until the work is done. `CLAUDE.md` says how the code works today;
 `docs/` has one page per source file.

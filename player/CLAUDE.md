@@ -4,7 +4,7 @@ A small, album-focused **MPD frontend** (a client, not a daemon) in Rust: egui +
 TOML config. Built for one person's own use, on Linux (the user's own compositor; it was Hyprland). Lives in the desk monorepo (`git@github.com:litvinov-git/desk.git`) as `player/` (it was the repo `litvinov-git/mpdgrid`; its history is kept), branch `main`.
 
 Read this file first, then `UI.md` (what every UI element should be like) before any UI change, then `<crate>/docs/<file>.md` for the file you are touching (one doc per source file, mirroring that crate's `src/`).
-`ROADMAP.md` says what comes next: now fonts/cosmetics, next playlists, later other backends.
+`TODO.md` says what comes next: now fonts/cosmetics, next playlists, later other backends.
 The egui version on `main` is the maintained one; the `qt`, `slint` and `gpui` branches are frozen and stayed in the old `mpdgrid` repo, not in the monorepo (`BENCHMARKS.md` compares them).
 Crates (one Cargo workspace for the whole desk repo): `player/core` (package `mpdgrid-core`, no toolkit: backend, library,
 config, state, covers loader, media controls) and `player/egui` (package and binary `mpdgrid`). Another toolkit is another
@@ -145,7 +145,7 @@ player/core    (no toolkit)                              player/egui    (the app
   playlists are reachable in "add to"; a playlist name MPD refuses is ignored silently.
 - Not verified by hand: the options pane in the single view with no song playing.
 - Planned and wished-for work (playlists, other backends, an Android build, a desktop icon, whole rows in the
-  grid) is in `ROADMAP.md`.
+  grid) is in `TODO.md`.
 
 ## History
 See `git log`. In outline: grid and queue, FastFrame components, the focus/view model, the options pane, the `Source`
