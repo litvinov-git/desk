@@ -5,7 +5,7 @@ What is not done yet, across the whole desktop. What belongs to one project is i
 | Project | First in line |
 |---|---|
 | [hub](hub/TODO.md) | unify the tools' UX, launcher speed |
-| [files](files/TODO.md) | **bug:** `desk-files` spins when its terminal goes away |
+| [files](files/TODO.md) | a graphical one on `files-core` |
 | [compositor](compositor/TODO.md) | grant indicator and revoke key, `screenshot` command |
 | [player](player/TODO.md) | fonts and cosmetics, then playlists |
 | [deskkit](deskkit/TODO.md) | type-scale roles, known gaps |

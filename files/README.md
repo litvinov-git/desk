@@ -114,6 +114,8 @@ file's name alone (`{file-name}`, `{file-stem}`) can start with `-`: put `--` be
 - The list is read when you arrive and after your own actions; `F5` shows what others changed.
 - While a copy or move runs the screen waits; `Esc` stops it (a half-made copy is removed; what was done stays done).
   Deleting one big directory cannot be stopped midway.
+- Closing the terminal, or SIGTERM, stops a copy or move as `Esc` does. Under `nohup` closing the terminal lets it
+  finish.
 - A move to another file system copies: hard links, owners and extended attributes are not kept.
 - In a terminal without the kitty keyboard protocol, `Esc` followed at once by a key can be read as `alt`-that-key, and
   in tmux set `escape-time` low.

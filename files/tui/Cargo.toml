@@ -6,8 +6,12 @@ description = "The file manager in the terminal: one directory as a list, broot'
 
 [dependencies]
 files-core = { path = "../core" }
+libc = "0.2"
 ratatui = "0.30"
 signal-hook = "0.3"
+# Reads the input: it fails on a terminal that is gone, where crossterm 0.29 reads it for ever. crossterm (through
+# ratatui) only writes to the screen.
+termina = "0.4"
 unicode-width = "0.2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 

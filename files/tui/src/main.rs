@@ -1,4 +1,6 @@
 //! `desk-files`: the file manager in the terminal. It draws on `/dev/tty`, so its output can be captured.
+//!
+//! Input is read with termina, never with crossterm, whose reader does not return once the terminal is gone.
 
 mod app;
 mod draw;
@@ -7,13 +9,13 @@ mod editor;
 use std::{
     ffi::OsString,
     fs::{File, OpenOptions},
-    io::{self, BufWriter, IsTerminal, Write},
+    io::{self, BufWriter, Write},
     os::unix::process::CommandExt,
     path::PathBuf,
     process::{Command, ExitCode, Stdio},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -29,16 +31,17 @@ use ratatui::{
     crossterm::{
         cursor,
         event::{
-            self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event, KeyCode,
-            KeyModifiers, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+            DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+            KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
         },
         execute,
         style::Print,
-        terminal::{
-            Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
-            supports_keyboard_enhancement,
-        },
+        terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
     },
+};
+use termina::{
+    Event, EventReader, PlatformTerminal, Terminal as _,
+    event::{KeyCode, Modifiers},
 };
 
 use crate::app::App;
@@ -110,16 +113,13 @@ fn tty() -> io::Result<File> {
 /// The terminal as we want it, given back when dropped.
 struct Screen {
     terminal: Terminal<CrosstermBackend<BufWriter<File>>>,
-    /// The terminal tells keys apart (the kitty protocol): Esc at once, ctrl-backspace, alt-enter.
-    enhanced: bool,
+    events: EventReader,
     held: bool,
 }
 
 /// Give the terminal back; also what a panic does.
-fn release(out: &mut impl Write, enhanced: bool) {
-    if enhanced {
-        let _ = execute!(out, PopKeyboardEnhancementFlags);
-    }
+fn release(out: &mut impl Write) {
+    let _ = execute!(out, PopKeyboardEnhancementFlags);
     let _ = execute!(out, DisableMouseCapture, DisableBracketedPaste, LeaveAlternateScreen, cursor::Show);
     let _ = disable_raw_mode();
 }
@@ -127,19 +127,18 @@ fn release(out: &mut impl Write, enhanced: bool) {
 impl Screen {
     fn new() -> io::Result<Self> {
         let out = tty()?;
+        // Before raw mode: dropping the termina terminal puts back the mode it found.
+        let events = PlatformTerminal::new()?.event_reader();
         enable_raw_mode()?;
-        // The question goes out on standard output (crossterm 0.29), so not when that is captured: then the protocol
-        // is asked for without knowing, which a terminal that lacks it ignores.
-        let enhanced = !io::stdout().is_terminal() || supports_keyboard_enhancement().unwrap_or(false);
         let hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |panic| {
             if let Ok(mut out) = tty() {
-                release(&mut out, enhanced);
+                release(&mut out);
             }
             hook(panic);
         }));
         let terminal = Terminal::new(CrosstermBackend::new(BufWriter::new(out)))?;
-        let mut screen = Self { terminal, enhanced, held: false };
+        let mut screen = Self { terminal, events, held: false };
         screen.hold()?;
         Ok(screen)
     }
@@ -149,9 +148,8 @@ impl Screen {
         self.held = true;
         let out = self.terminal.backend_mut();
         execute!(out, EnterAlternateScreen, EnableBracketedPaste, EnableMouseCapture)?;
-        if self.enhanced {
-            execute!(out, PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES))?;
-        }
+        // The kitty protocol tells keys apart: Esc at once, ctrl-backspace, alt-enter. A terminal without it ignores this.
+        execute!(out, PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES))?;
         self.repaint()
     }
 
@@ -165,7 +163,7 @@ impl Screen {
 
     fn give_back(&mut self) {
         if std::mem::take(&mut self.held) {
-            release(self.terminal.backend_mut(), self.enhanced);
+            release(self.terminal.backend_mut());
         }
     }
 
@@ -210,31 +208,60 @@ fn start(program: &Program) -> io::Result<()> {
 }
 
 /// Throw away what was typed before now.
-fn drain() -> io::Result<()> {
-    while event::poll(Duration::ZERO)? {
-        event::read()?;
+fn drain(events: &EventReader) -> io::Result<()> {
+    while events.poll(Some(Duration::ZERO), |_| true)? {
+        events.read(|_| true)?;
     }
     Ok(())
 }
 
+/// The signal that asked us to end; 0 while none has.
+type Asked = Arc<AtomicUsize>;
+
+/// Whether the signal is ignored, as `nohup` leaves SIGHUP: then it stays so.
+fn ignored(signal: i32) -> bool {
+    // SAFETY: with no new action, sigaction only writes the present one into `old`, which is plain data.
+    unsafe {
+        let mut old: libc::sigaction = std::mem::zeroed();
+        libc::sigaction(signal, std::ptr::null(), &mut old) == 0 && old.sa_sigaction == libc::SIG_IGN
+    }
+}
+
+/// Note the signals that end us, to stop what runs and give the terminal back first.
+fn watch_signals() -> io::Result<Asked> {
+    let asked = Asked::default();
+    for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGHUP] {
+        if !ignored(signal) {
+            signal_hook::flag::register_usize(signal, asked.clone(), signal as usize)?;
+        }
+    }
+    // Ctrl-C meant for a program we run must not end us; the programs get the default again.
+    for signal in [signal_hook::consts::SIGINT, signal_hook::consts::SIGQUIT] {
+        signal_hook::flag::register(signal, Arc::default())?;
+    }
+    Ok(asked)
+}
+
 /// Wait for Enter, so that what a failed program wrote can be read.
-fn pause(screen: &mut Screen, message: &str) -> io::Result<()> {
+fn pause(screen: &mut Screen, message: &str, asked: &Asked) -> io::Result<()> {
     let out = screen.terminal.backend_mut();
     write!(out, "\r\n{message} (Enter returns)")?;
     out.flush()?;
     enable_raw_mode()?;
-    drain()?;
-    loop {
-        if let Event::Key(key) = event::read()?
-            && matches!(key.code, KeyCode::Enter | KeyCode::Esc)
+    drain(&screen.events)?;
+    while asked.load(Ordering::Relaxed) == 0 {
+        if screen.events.poll(Some(Duration::from_secs(1)), |_| true)?
+            && let Event::Key(key) = screen.events.read(|_| true)?
+            && matches!(key.code, KeyCode::Enter | KeyCode::Escape)
         {
-            return Ok(());
+            break;
         }
     }
+    Ok(())
 }
 
 /// Carry out what the session asks; the way out, if that was it.
-fn carry_out(screen: &mut Screen, app: &mut App, mut effect: Effect) -> io::Result<Option<Exit>> {
+fn carry_out(screen: &mut Screen, app: &mut App, mut effect: Effect, asked: &Asked) -> io::Result<Option<Exit>> {
     loop {
         effect = match effect {
             Effect::Quit(exit) => return Ok(Some(exit)),
@@ -251,7 +278,7 @@ fn carry_out(screen: &mut Screen, app: &mut App, mut effect: Effect) -> io::Resu
                 screen.give_back();
                 let failed = programs.iter().try_for_each(run);
                 if let Err(message) = &failed {
-                    pause(screen, message)?;
+                    pause(screen, message, asked)?;
                 }
                 screen.hold()?;
                 app.session.refresh();
@@ -269,16 +296,18 @@ fn carry_out(screen: &mut Screen, app: &mut App, mut effect: Effect) -> io::Resu
                 let line = screen.terminal.size()?.height.saturating_sub(2);
                 let out = screen.terminal.backend_mut();
                 let mut stop = || {
+                    // A signal to end stops the operation as Esc does, and so removes a half-made copy.
+                    cancelled |= asked.load(Ordering::Relaxed) != 0;
                     if !cancelled && started.elapsed() > Duration::from_millis(150) {
                         if !shown {
                             shown = true;
                             let clear = Clear(ClearType::CurrentLine);
                             let _ = execute!(out, cursor::MoveTo(0, line), clear, Print("working…  Esc cancels"));
                         }
-                        while event::poll(Duration::ZERO).unwrap_or(false) {
-                            if let Ok(Event::Key(key)) = event::read() {
-                                cancelled |= key.code == KeyCode::Esc
-                                    || key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL;
+                        while screen.events.poll(Some(Duration::ZERO), |_| true).unwrap_or(false) {
+                            if let Ok(Event::Key(key)) = screen.events.read(|_| true) {
+                                cancelled |= key.code == KeyCode::Escape
+                                    || key.code == KeyCode::Char('c') && key.modifiers == Modifiers::CONTROL;
                             }
                         }
                     }
@@ -293,7 +322,7 @@ fn carry_out(screen: &mut Screen, app: &mut App, mut effect: Effect) -> io::Resu
             }
             Effect::Confirm(_) => {
                 // Nothing typed ahead answers it.
-                drain()?;
+                drain(&screen.events)?;
                 Effect::None
             }
             Effect::None | Effect::Line { .. } | Effect::Help => return Ok(None),
@@ -301,24 +330,16 @@ fn carry_out(screen: &mut Screen, app: &mut App, mut effect: Effect) -> io::Resu
     }
 }
 
-fn main_loop(screen: &mut Screen, app: &mut App) -> io::Result<Exit> {
-    let stop = Arc::new(AtomicBool::new(false));
-    for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGHUP] {
-        signal_hook::flag::register(signal, stop.clone())?;
-    }
-    // Ctrl-C meant for a program we run must not end us; the programs get the default again.
-    for signal in [signal_hook::consts::SIGINT, signal_hook::consts::SIGQUIT] {
-        signal_hook::flag::register(signal, Arc::default())?;
-    }
+fn main_loop(screen: &mut Screen, app: &mut App, asked: &Asked) -> io::Result<Exit> {
     screen.draw(app)?;
     loop {
-        if stop.load(Ordering::Relaxed) {
+        if asked.load(Ordering::Relaxed) != 0 {
             return Ok(Exit::default());
         }
-        if !event::poll(Duration::from_secs(1))? {
+        if !screen.events.poll(Some(Duration::from_secs(1)), |_| true)? {
             continue;
         }
-        let effect = match event::read()? {
+        let effect = match screen.events.read(|_| true)? {
             Event::Key(key) => app.on_key(key),
             Event::Mouse(mouse) => app.on_mouse(mouse),
             Event::Paste(text) => {
@@ -327,7 +348,7 @@ fn main_loop(screen: &mut Screen, app: &mut App) -> io::Result<Exit> {
             }
             _ => Effect::None,
         };
-        if let Some(exit) = carry_out(screen, app, effect)? {
+        if let Some(exit) = carry_out(screen, app, effect, asked)? {
             return Ok(exit);
         }
         screen.draw(app)?;
@@ -365,9 +386,16 @@ fn start_up(options: Options) -> Result<(), String> {
     let session = Session::new(&start, config, options.outcmd.is_some())
         .map_err(|e| format!("{}: {e}", printable(start.as_os_str())))?;
     let mut app = App::new(session);
+    let asked = watch_signals().map_err(|e| format!("signals: {e}"))?;
     let mut screen = Screen::new().map_err(|e| format!("no terminal: {e}"))?;
-    let exit = main_loop(&mut screen, &mut app);
+    let exit = main_loop(&mut screen, &mut app, &asked);
     drop(screen);
+    // End by the signal that asked, so that whoever waits for us sees it. A terminal that is gone also fails the loop;
+    // the signal is the reason then.
+    let signal = asked.load(Ordering::Relaxed);
+    if signal != 0 {
+        signal_hook::low_level::emulate_default_handler(signal as i32).map_err(|e| e.to_string())?;
+    }
     leave(exit.map_err(|e| e.to_string())?, options.outcmd.as_ref())
 }
 
@@ -383,7 +411,8 @@ fn main() -> ExitCode {
     match start_up(options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("desk-files: {message}");
+            // Not `eprintln!`, which panics when the terminal is gone.
+            let _ = writeln!(io::stderr(), "desk-files: {message}");
             ExitCode::FAILURE
         }
     }

@@ -1087,9 +1087,11 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "files-core",
+ "libc",
  "ratatui",
  "signal-hook",
  "tempfile",
+ "termina 0.4.0",
  "unicode-width",
 ]
 
@@ -4090,7 +4092,7 @@ checksum = "c0bf912d9e66f057a759d92e386a280ea886b352ab757d6ac4d653c7ed2c43c2"
 dependencies = [
  "instability",
  "ratatui-core",
- "termina",
+ "termina 0.3.3",
 ]
 
 [[package]]
@@ -4960,6 +4962,19 @@ name = "termina"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9048a889effe34a5cddee0af7f53285198b16dca3be510858d38dfdb3e62a04e"
+dependencies = [
+ "bitflags 2.13.2",
+ "parking_lot",
+ "rustix 1.1.6",
+ "signal-hook",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "termina"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "881a7f20ade48167027822c52a0aeca879afa3174b15c71997827826bce669f9"
 dependencies = [
  "bitflags 2.13.2",
  "parking_lot",

@@ -6,9 +6,7 @@ use files_core::{
     key::{Code, Key},
     session::{Confirm, Effect, Session},
 };
-use ratatui::crossterm::event::{
-    KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
+use termina::event::{KeyCode, KeyEvent, KeyEventKind, Modifiers, MouseButton, MouseEvent, MouseEventKind};
 
 use crate::editor;
 
@@ -36,16 +34,16 @@ pub struct App {
 }
 
 fn key_of(event: KeyEvent) -> Option<Key> {
-    let mut shift = event.modifiers.contains(KeyModifiers::SHIFT);
+    let mut shift = event.modifiers.contains(Modifiers::SHIFT);
     let code = match event.code {
         KeyCode::Char(c) => {
             // The character says it already.
             shift = false;
             Code::Char(c.to_ascii_lowercase())
         }
-        KeyCode::F(n) => Code::F(n),
+        KeyCode::Function(n) => Code::F(n),
         KeyCode::Enter => Code::Enter,
-        KeyCode::Esc => Code::Esc,
+        KeyCode::Escape => Code::Esc,
         KeyCode::Tab => Code::Tab,
         KeyCode::BackTab => {
             shift = true;
@@ -65,8 +63,8 @@ fn key_of(event: KeyEvent) -> Option<Key> {
         _ => return None,
     };
     Some(Key {
-        ctrl: event.modifiers.contains(KeyModifiers::CONTROL),
-        alt: event.modifiers.contains(KeyModifiers::ALT),
+        ctrl: event.modifiers.contains(Modifiers::CONTROL),
+        alt: event.modifiers.contains(Modifiers::ALT),
         shift,
         code,
     })
@@ -270,13 +268,13 @@ mod tests {
         (dir, App::new(session))
     }
 
-    fn press(app: &mut App, code: KeyCode, modifiers: KeyModifiers) -> Effect {
+    fn press(app: &mut App, code: KeyCode, modifiers: Modifiers) -> Effect {
         app.on_key(KeyEvent::new(code, modifiers))
     }
 
     fn typed(app: &mut App, text: &str) {
         for c in text.chars() {
-            press(app, KeyCode::Char(c), KeyModifiers::NONE);
+            press(app, KeyCode::Char(c), Modifiers::NONE);
         }
     }
 
@@ -284,32 +282,32 @@ mod tests {
     fn the_arrows_edit_a_line_and_walk_an_empty_one() {
         let (dir, mut app) = app();
         typed(&mut app, "ab");
-        press(&mut app, KeyCode::Left, KeyModifiers::NONE);
-        press(&mut app, KeyCode::Char('x'), KeyModifiers::NONE);
+        press(&mut app, KeyCode::Left, Modifiers::NONE);
+        press(&mut app, KeyCode::Char('x'), Modifiers::NONE);
         assert_eq!((app.session.line(), app.cursor), ("axb", 2));
-        press(&mut app, KeyCode::Char('u'), KeyModifiers::CONTROL);
+        press(&mut app, KeyCode::Char('u'), Modifiers::CONTROL);
         assert_eq!((app.session.line(), app.cursor), ("b", 0));
-        press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
-        press(&mut app, KeyCode::End, KeyModifiers::CONTROL);
-        press(&mut app, KeyCode::Right, KeyModifiers::NONE);
+        press(&mut app, KeyCode::Escape, Modifiers::NONE);
+        press(&mut app, KeyCode::End, Modifiers::CONTROL);
+        press(&mut app, KeyCode::Right, Modifiers::NONE);
         assert_eq!(app.session.dir(), dir.path().join("d"));
-        press(&mut app, KeyCode::Left, KeyModifiers::NONE);
+        press(&mut app, KeyCode::Left, Modifiers::NONE);
         assert_eq!(app.session.dir(), dir.path());
     }
 
     #[test]
     fn only_y_deletes() {
         let (dir, mut app) = app();
-        for answer in [KeyCode::Enter, KeyCode::Char('n'), KeyCode::Esc] {
+        for answer in [KeyCode::Enter, KeyCode::Char('n'), KeyCode::Escape] {
             typed(&mut app, "/a:rm");
-            assert!(matches!(press(&mut app, KeyCode::Enter, KeyModifiers::NONE), Effect::Confirm(_)));
-            assert_eq!(press(&mut app, answer, KeyModifiers::NONE), Effect::None);
+            assert!(matches!(press(&mut app, KeyCode::Enter, Modifiers::NONE), Effect::Confirm(_)));
+            assert_eq!(press(&mut app, answer, Modifiers::NONE), Effect::None);
             assert!(matches!(app.over, Over::Nothing));
-            press(&mut app, KeyCode::Char('u'), KeyModifiers::CONTROL);
+            press(&mut app, KeyCode::Char('u'), Modifiers::CONTROL);
         }
         typed(&mut app, "/a:rm");
-        press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
-        let Effect::Work(op) = press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE) else { panic!() };
+        press(&mut app, KeyCode::Enter, Modifiers::NONE);
+        let Effect::Work(op) = press(&mut app, KeyCode::Char('y'), Modifiers::NONE) else { panic!() };
         app.session.perform(op, &mut || false);
         assert!(!dir.path().join("a").exists() && dir.path().join("b").exists());
     }
@@ -317,21 +315,21 @@ mod tests {
     #[test]
     fn keys_of_verbs_and_the_help() {
         let (_dir, mut app) = app();
-        press(&mut app, KeyCode::End, KeyModifiers::CONTROL);
-        press(&mut app, KeyCode::F(2), KeyModifiers::NONE);
+        press(&mut app, KeyCode::End, Modifiers::CONTROL);
+        press(&mut app, KeyCode::Function(2), Modifiers::NONE);
         assert_eq!(app.session.line(), ":rename d");
-        press(&mut app, KeyCode::Char('h'), KeyModifiers::CONTROL);
+        press(&mut app, KeyCode::Char('h'), Modifiers::CONTROL);
         assert_eq!(app.session.line(), ":rename ");
         app.session.set_line("");
         app.cursor = 0;
-        press(&mut app, KeyCode::Char('?'), KeyModifiers::SHIFT);
+        press(&mut app, KeyCode::Char('?'), Modifiers::SHIFT);
         assert!(matches!(app.over, Over::Help(0)));
-        press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+        press(&mut app, KeyCode::Escape, Modifiers::NONE);
         assert!(matches!(app.over, Over::Nothing));
-        press(&mut app, KeyCode::Home, KeyModifiers::CONTROL);
-        press(&mut app, KeyCode::Tab, KeyModifiers::NONE);
-        press(&mut app, KeyCode::Char('g'), KeyModifiers::CONTROL);
+        press(&mut app, KeyCode::Home, Modifiers::CONTROL);
+        press(&mut app, KeyCode::Tab, Modifiers::NONE);
+        press(&mut app, KeyCode::Char('g'), Modifiers::CONTROL);
         assert_eq!(app.session.marks().len(), 2);
-        assert!(matches!(press(&mut app, KeyCode::Char('q'), KeyModifiers::CONTROL), Effect::Quit(_)));
+        assert!(matches!(press(&mut app, KeyCode::Char('q'), Modifiers::CONTROL), Effect::Quit(_)));
     }
 }
