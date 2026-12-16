@@ -14,6 +14,7 @@ use ghostty_vt::{
 
 use crate::{
     frame::{Frame, Reader},
+    report,
     select::Pointer,
 };
 
@@ -43,7 +44,9 @@ pub struct Copy {
 pub struct Term {
     pub(crate) vt: Terminal,
     encoder: key::Encoder,
-    mouse: mouse::Encoder,
+    pub(crate) mouse: mouse::Encoder,
+    /// The last report of a move.
+    pub(crate) moved: Vec<u8>,
     pub(crate) pointer: Pointer,
     /// Of the last resize, in pixels.
     pub(crate) cell: (u32, u32),
@@ -70,7 +73,12 @@ impl Term {
         Ok(Self {
             vt,
             encoder: key::Encoder::new()?,
-            mouse: mouse::Encoder::new()?,
+            mouse: {
+                let mut encoder = mouse::Encoder::new()?;
+                encoder.set_size(report::geometry((cols, rows), (1, 1)));
+                encoder
+            },
+            moved: Vec::new(),
             pointer: Pointer::new()?,
             cell: (1, 1),
             reader,
@@ -102,6 +110,7 @@ impl Term {
     /// The cell size is in pixels, for the programs that ask.
     pub fn resize(&mut self, cols: u16, rows: u16, cell: (u32, u32)) -> ghostty_vt::error::Result<()> {
         self.cell = (cell.0.max(1), cell.1.max(1));
+        self.mouse.set_size(report::geometry((cols, rows), self.cell));
         // A frame held for another size would not fit.
         if self.size != (cols, rows) {
             self.size = (cols, rows);
@@ -141,11 +150,6 @@ impl Term {
         Ok(std::cell::Ref::map(self.reader.borrow(), |reader| &reader.frame))
     }
 
-    /// Whether the program has asked for the mouse, so that the wheel is its to read.
-    pub fn reports_mouse(&self) -> bool {
-        self.vt.is_mouse_tracking().unwrap_or(false)
-    }
-
     /// Turns the wheel by steps, up being negative, with the pointer at `at` (pixels from the top left).
     /// The bytes are for the program: mouse reports if it asked for the mouse, arrows on the alternate
     /// screen. Empty if the view scrolled through its history instead, as it always does with Shift.
@@ -166,24 +170,10 @@ impl Term {
     }
 
     /// One press of the wheel's button per step.
-    fn report_wheel(&mut self, steps: isize, (x, y): (f32, f32), mods: key::Mods, bytes: &mut Vec<u8>) {
-        let Ok(mut event) = mouse::Event::new() else { return };
+    fn report_wheel(&mut self, steps: isize, at: (f32, f32), mods: key::Mods, bytes: &mut Vec<u8>) {
         let button = if steps < 0 { mouse::Button::Four } else { mouse::Button::Five };
-        event.set_action(mouse::Action::Press).set_button(Some(button)).set_mods(mods);
-        event.set_position(mouse::Position { x, y });
-        let (width, height) = self.cell;
-        self.mouse.set_options_from_terminal(&self.vt).set_size(mouse::EncoderSize {
-            screen_width: u32::from(self.vt.cols().unwrap_or(1)) * width,
-            screen_height: u32::from(self.vt.rows().unwrap_or(1)) * height,
-            cell_width: width,
-            cell_height: height,
-            padding_top: 0,
-            padding_bottom: 0,
-            padding_right: 0,
-            padding_left: 0,
-        });
         for _ in 0..steps.unsigned_abs() {
-            let _ = self.mouse.encode_to_vec(&event, bytes);
+            self.report(mouse::Action::Press, Some(button), at, mods, false, bytes);
         }
     }
 

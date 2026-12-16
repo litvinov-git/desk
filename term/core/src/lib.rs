@@ -7,9 +7,10 @@ mod discover;
 mod font;
 mod frame;
 mod render;
+mod report;
 mod select;
 mod term;
 
-pub use ghostty_vt::key;
+pub use ghostty_vt::{key, mouse};
 pub use render::Renderer;
 pub use term::{Copy, Output, Term};

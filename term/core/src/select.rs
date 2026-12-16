@@ -100,6 +100,10 @@ impl Term {
         self.drag(at, block)
     }
 
+    pub fn deselect(&mut self) {
+        let _ = self.vt.set_selection(None);
+    }
+
     /// The selected text, wrapped lines joined again.
     pub fn selected(&self) -> Option<String> {
         let options = FormatOptions::new().with_emit_format(Format::Plain).with_unwrap(true).with_trim(true);

@@ -8,6 +8,7 @@ use std::{
 
 use glow::HasContext;
 use glutin::{api::egl::surface::Surface, surface::WindowSurface};
+use term_core::mouse;
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalSize},
@@ -55,6 +56,8 @@ struct View {
     pointer: (f32, f32),
     /// The left button is held, selecting.
     dragging: bool,
+    /// The buttons held that the program was told of.
+    told: Vec<mouse::Button>,
     /// The program's hold on the screen, by number, and when it is ended for it.
     hold: Option<(u64, Instant)>,
     /// Scroll not yet amounting to a line.
@@ -104,6 +107,68 @@ impl View {
             session.pty.resize(cols, rows);
         }
         self.window.request_redraw();
+        Ok(())
+    }
+
+    /// Tells the program of the pointer, if it wants to know.
+    fn report(&mut self, action: mouse::Action, button: Option<mouse::Button>, held: bool) {
+        let mods = keys::mods(self.modifiers);
+        let bytes = self.session.term.mouse(action, button, self.pointer, mods, held);
+        self.session.pty.write(bytes);
+    }
+
+    /// The pointer moved: a selection follows it, or the program hears of it.
+    fn moved(&mut self) -> Result<(), String> {
+        if self.dragging {
+            self.window.request_redraw();
+            return self.session.term.drag(self.pointer, self.modifiers.alt_key()).map_err(|e| e.to_string());
+        }
+        let button = self.told.first().copied();
+        if button.is_some() || !self.modifiers.shift_key() {
+            self.report(mouse::Action::Motion, button, button.is_some());
+        }
+        Ok(())
+    }
+
+    /// A button went down or up. It is the program's if it asked for the mouse, unless Shift is held;
+    /// what was the program's going down is the program's coming up.
+    fn button(
+        &mut self,
+        button: MouseButton,
+        down: bool,
+        time: Duration,
+        clipboard: Option<&Clipboard>,
+    ) -> Result<(), String> {
+        let told = match button {
+            MouseButton::Left => mouse::Button::Left,
+            MouseButton::Middle => mouse::Button::Middle,
+            MouseButton::Right => mouse::Button::Right,
+            _ => return Ok(()),
+        };
+        self.window.request_redraw();
+        if down && !self.modifiers.shift_key() && self.session.term.reports_mouse() {
+            self.told.push(told);
+            self.session.term.deselect();
+            self.report(mouse::Action::Press, Some(told), true);
+        } else if !down && let Some(at) = self.told.iter().position(|&b| b == told) {
+            self.told.remove(at);
+            self.report(mouse::Action::Release, Some(told), true);
+        } else if button == MouseButton::Left && down {
+            self.dragging = true;
+            return self.session.term.press(self.pointer, time).map_err(|e| e.to_string());
+        } else if button == MouseButton::Left && self.dragging {
+            self.dragging = false;
+            let released = self.session.term.release().map_err(|e| e.to_string());
+            if let (Some(clipboard), Some(text)) = (clipboard, self.session.term.selected()) {
+                clipboard.store(true, text);
+            }
+            return released;
+        } else if button == MouseButton::Middle
+            && down
+            && let Some(clipboard) = clipboard
+        {
+            self.paste(clipboard, true);
+        }
         Ok(())
     }
 
@@ -229,6 +294,7 @@ impl App {
             modifiers: ModifiersState::empty(),
             pointer: (0.0, 0.0),
             dragging: false,
+            told: Vec::new(),
             hold: None,
             scrolled: 0.0,
         };
@@ -371,32 +437,11 @@ impl ApplicationHandler<Wake> for App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 view.pointer = (position.x as f32, position.y as f32);
-                if view.dragging {
-                    view.window.request_redraw();
-                    view.session.term.drag(view.pointer, view.modifiers.alt_key()).map_err(|e| e.to_string())
-                } else {
-                    Ok(())
-                }
+                view.moved()
             }
-            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
-                view.dragging = state == ElementState::Pressed;
-                view.window.request_redraw();
-                let term = &mut view.session.term;
-                if view.dragging {
-                    term.press(view.pointer, self.started.elapsed()).map_err(|e| e.to_string())
-                } else {
-                    let released = term.release().map_err(|e| e.to_string());
-                    if let (Some(clipboard), Some(text)) = (&self.clipboard, term.selected()) {
-                        clipboard.store(true, text);
-                    }
-                    released
-                }
-            }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Middle, .. } => {
-                if let Some(clipboard) = &self.clipboard {
-                    view.paste(clipboard, true);
-                }
-                Ok(())
+            WindowEvent::MouseInput { state, button, .. } => {
+                let down = state == ElementState::Pressed;
+                view.button(button, down, self.started.elapsed(), self.clipboard.as_ref())
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 view.scrolled += match delta {
