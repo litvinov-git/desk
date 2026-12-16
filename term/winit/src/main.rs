@@ -9,6 +9,7 @@ mod helper;
 mod keys;
 mod pty;
 mod session;
+mod settings;
 mod spare;
 mod window;
 

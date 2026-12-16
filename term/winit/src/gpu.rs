@@ -13,20 +13,12 @@ use glutin::{
 use term_core::{Renderer, Term};
 use winit::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
-/// In logical pixels, as a window starts.
-const FONT_SIZE: f64 = 19.0;
-const SMALLEST: f64 = 6.0;
-const LARGEST: f64 = 72.0;
+use crate::settings::{LARGEST, SMALLEST, Settings};
 
-/// The zoom, in logical pixels added to the font, after a step; 0 goes back to the start.
-pub fn zoomed(zoom: i32, step: i32) -> i32 {
-    let limit = |size: f64| (size - FONT_SIZE) as i32;
+/// The zoom, in logical pixels added to the font of size `base`, after a step; 0 goes back to it.
+pub fn zoomed(base: f64, zoom: i32, step: i32) -> i32 {
+    let limit = |size: f64| (size - base) as i32;
     if step == 0 { 0 } else { (zoom + step).clamp(limit(SMALLEST), limit(LARGEST)) }
-}
-
-/// The font's size in pixels.
-pub fn font_size(scale: f64, zoom: i32) -> f32 {
-    ((FONT_SIZE + f64::from(zoom)) * scale) as f32
 }
 
 struct Cached {
@@ -40,6 +32,8 @@ struct Cached {
 pub struct Gpu {
     /// By the size in pixels: windows of one font size share their glyphs.
     renderers: Vec<Cached>,
+    /// The family, and the size in logical pixels that a window starts at.
+    font: (String, f64),
     pub gl: glow::Context,
     context: PossiblyCurrentContext,
     config: Config,
@@ -53,7 +47,7 @@ fn text(error: glutin::error::Error) -> String {
 impl Gpu {
     /// # Safety
     /// The display must outlive this.
-    pub unsafe fn new(display: RawDisplayHandle) -> Result<Self, String> {
+    pub unsafe fn new(display: RawDisplayHandle, settings: &Settings) -> Result<Self, String> {
         // SAFETY: the caller keeps the display, and no window's handle is used here.
         let (display, config, context) = unsafe {
             let display = Display::new(display).map_err(text)?;
@@ -71,7 +65,23 @@ impl Gpu {
                 CString::new(name).map_or(std::ptr::null(), |name| display.get_proc_address(&name))
             })
         };
-        Ok(Self { renderers: Vec::new(), gl, context, config, display })
+        let font = (settings.font.clone(), settings.size);
+        Ok(Self { renderers: Vec::new(), font, gl, context, config, display })
+    }
+
+    /// Takes the configured font, dropping what was made for another.
+    pub fn set_font(&mut self, settings: &Settings) {
+        if self.font != (settings.font.clone(), settings.size) {
+            self.font = (settings.font.clone(), settings.size);
+            for gone in self.renderers.drain(..) {
+                gone.renderer.delete(&self.gl);
+            }
+        }
+    }
+
+    /// The font's size in pixels, for a window of this scale and zoom.
+    pub fn font_size(&self, scale: f64, zoom: i32) -> f32 {
+        ((self.font.1 + f64::from(zoom)).clamp(SMALLEST, LARGEST) * scale) as f32
     }
 
     /// The renderer for a window of this scale and zoom, made if it is the first of its size.
@@ -81,11 +91,11 @@ impl Gpu {
     }
 
     fn at(&mut self, scale: f64, zoom: i32) -> Result<usize, String> {
-        let size = font_size(scale, zoom);
+        let size = self.font_size(scale, zoom);
         if let Some(at) = self.renderers.iter().position(|r| r.size == size) {
             return Ok(at);
         }
-        let renderer = Renderer::new(&self.gl, size)?;
+        let renderer = Renderer::new(&self.gl, &self.font.0, size)?;
         self.renderers.push(Cached { size, zoomed: zoom != 0, renderer });
         Ok(self.renderers.len() - 1)
     }

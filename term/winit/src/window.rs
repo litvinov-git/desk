@@ -26,6 +26,7 @@ use crate::{
     gpu::{self, Gpu},
     helper, keys,
     session::Session,
+    settings::{self, Settings},
     spare::{self, Spare},
 };
 
@@ -66,6 +67,8 @@ struct View {
     scrolled: f64,
     /// Logical pixels added to the font.
     zoom: i32,
+    /// The configured size the zoom is from.
+    size: f64,
     /// The pointer's shape over the window.
     icon: CursorIcon,
     /// The pointer is over the window.
@@ -82,6 +85,8 @@ pub struct App {
     server: bool,
     proxy: EventLoopProxy<Wake>,
     gpu: Option<Gpu>,
+    /// As the config files last said.
+    settings: Settings,
     /// Made with `gpu`, on the same display.
     clipboard: Option<Clipboard>,
     /// The start that click times count from, and when a drag beyond a window next scrolls.
@@ -169,7 +174,7 @@ impl View {
                 self.window.request_redraw();
             }
             keys::Command::Zoom(step) => {
-                self.zoom = gpu::zoomed(self.zoom, step);
+                self.zoom = gpu::zoomed(self.size, self.zoom, step);
                 self.fit(gpu)?;
             }
         }
@@ -317,6 +322,7 @@ impl App {
             server,
             proxy,
             gpu: None,
+            settings: settings::load(),
             clipboard: None,
             started: Instant::now(),
             pull: Instant::now(),
@@ -333,7 +339,7 @@ impl App {
         if self.gpu.is_none() {
             let display = events.display_handle().map_err(|e| e.to_string())?.as_raw();
             // SAFETY: the event loop's display lives until the loop ends, and `exiting` drops this then.
-            self.gpu = Some(unsafe { Gpu::new(display) }?);
+            self.gpu = Some(unsafe { Gpu::new(display, &self.settings) }?);
             // SAFETY: as above; `exiting` drops this too.
             self.clipboard = unsafe { Clipboard::new(display) };
         }
@@ -349,6 +355,8 @@ impl App {
             let _ = proxy.send_event(if ended { Wake::Ended(id) } else { Wake::Output(id) });
         })
         .map_err(|e| format!("cannot start the program: {e}"))?;
+        let mut session = session;
+        session.term.set_look(&self.settings.look).map_err(|e| e.to_string())?;
         Ok((id, session))
     }
 
@@ -368,11 +376,15 @@ impl App {
 
     fn open(&mut self, events: &ActiveEventLoop, launch: &Launch) -> Result<(), String> {
         let text = |e: &dyn std::fmt::Display| e.to_string();
+        self.reload()?;
         // The program first: it starts up while the window is made, if it has not already.
-        let (id, session) = match self.spare.take_if(|spare| spare.serves(launch)) {
+        let (id, mut session) = match self.spare.take_if(|spare| spare.serves(launch)) {
             Some(spare) => (spare.id, spare.session),
             None => self.start(launch)?,
         };
+        // The spare was started with what the files said then.
+        session.term.set_look(&self.settings.look).map_err(|e| text(&e))?;
+        let size = self.settings.size;
 
         let gpu = self.gpu(events)?;
         let attributes = Window::default_attributes()
@@ -395,6 +407,7 @@ impl App {
             hold: None,
             scrolled: 0.0,
             zoom: 0,
+            size,
             icon: CursorIcon::Default,
             inside: false,
             opening: None,
@@ -433,11 +446,28 @@ impl App {
         }
     }
 
+    /// Reads the config again, as each new window does, and gives every window what changed.
+    fn reload(&mut self) -> Result<(), String> {
+        let settings = settings::load();
+        if settings == self.settings {
+            return Ok(());
+        }
+        self.settings = settings;
+        let Some(gpu) = &mut self.gpu else { return Ok(()) };
+        gpu.set_font(&self.settings);
+        for view in self.views.values_mut() {
+            view.size = self.settings.size;
+            view.session.term.set_look(&self.settings.look).map_err(|e| e.to_string())?;
+            view.fit(gpu)?;
+        }
+        Ok(())
+    }
+
     /// Lets go of the glyphs of font sizes that no window has now.
     fn tidy(&mut self) {
-        let size = |view: &View| gpu::font_size(view.window.scale_factor(), view.zoom);
-        let used: Vec<f32> = self.views.values().map(size).collect();
         if let Some(gpu) = &mut self.gpu {
+            let size = |view: &View| gpu.font_size(view.window.scale_factor(), view.zoom);
+            let used: Vec<f32> = self.views.values().map(size).collect();
             gpu.keep(&used);
         }
     }

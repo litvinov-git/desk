@@ -47,6 +47,8 @@ pub(crate) struct Reader {
     rows: RowIterator,
     cells: CellIterator,
     pub frame: Frame,
+    /// The colours of selected text and its ground; with neither, the cell's are swapped.
+    pub selection: (Option<RgbColor>, Option<RgbColor>),
 }
 
 impl Reader {
@@ -56,6 +58,7 @@ impl Reader {
             rows: RowIterator::new()?,
             cells: CellIterator::new()?,
             frame: Frame::default(),
+            selection: (None, None),
         })
     }
 
@@ -90,9 +93,15 @@ impl Reader {
                 let style = cell.style()?;
                 let mut fg = cell.fg_color()?.unwrap_or(colors.foreground);
                 let mut bg = cell.bg_color()?;
-                // A selection shows as inverse video, undoing that of the cell.
-                if style.inverse != selected.as_ref().is_some_and(|s| s.contains(&at)) {
+                if style.inverse {
                     (fg, bg) = (bg.unwrap_or(colors.background), Some(fg));
+                }
+                if selected.as_ref().is_some_and(|s| s.contains(&at)) {
+                    (fg, bg) = match self.selection {
+                        // Inverse video, undoing that of the cell.
+                        (None, None) => (bg.unwrap_or(colors.background), Some(fg)),
+                        (text, ground) => (text.unwrap_or(fg), ground.or(bg)),
+                    };
                 }
                 let start = frame.chars.len();
                 if !style.invisible && cell.graphemes_len()? > 0 {

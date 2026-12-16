@@ -7,6 +7,7 @@ mod discover;
 mod font;
 mod frame;
 mod link;
+mod look;
 mod render;
 mod report;
 mod runs;
@@ -14,5 +15,6 @@ mod select;
 mod term;
 
 pub use ghostty_vt::{key, mouse};
+pub use look::{CursorStyle, Look, RgbColor};
 pub use render::Renderer;
 pub use term::{Copy, Output, Term};

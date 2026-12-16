@@ -14,8 +14,6 @@ use swash::{
 
 use crate::discover;
 
-/// As rio is set up; the desktop's theme is to say this later.
-const FAMILY: &str = "JetBrainsMono Nerd Font";
 /// Regular, bold, italic, bold italic.
 const STYLES: [&str; 4] = [":semibold", ":bold", ":semibold:italic", ":bold:italic"];
 const REGULAR: usize = 0;
@@ -69,6 +67,8 @@ pub(crate) struct Shaped {
 }
 
 pub(crate) struct Fonts {
+    /// The family's name, as a fontconfig pattern has it.
+    family: String,
     regular: Face,
     /// Bold, italic and bold italic, once asked for; `None` inside if the lookup failed.
     styles: [Option<Option<Face>>; 3],
@@ -84,9 +84,12 @@ pub(crate) struct Fonts {
 }
 
 impl Fonts {
-    pub fn new(size: f32) -> Option<Self> {
-        let regular = Face::matching(&format!("{FAMILY}{}", STYLES[REGULAR]))?;
+    pub fn new(family: &str, size: f32) -> Option<Self> {
+        // These would end the name in a pattern.
+        let family = family.replace('\\', "\\\\").replace(':', "\\:").replace(',', "\\,").replace('-', "\\-");
+        let regular = Face::matching(&format!("{family}{}", STYLES[REGULAR]))?;
         Some(Self {
+            family,
             regular,
             styles: [None, None, None],
             fallbacks: Vec::new(),
@@ -117,7 +120,7 @@ impl Fonts {
     /// style's, else the regular one. `None` if neither has it.
     pub fn face_of(&mut self, c: char, style: usize) -> Option<usize> {
         if style != REGULAR {
-            self.styles[style - 1].get_or_insert_with(|| Face::matching(&format!("{FAMILY}{}", STYLES[style])));
+            self.styles[style - 1].get_or_insert_with(|| Face::matching(&format!("{}{}", self.family, STYLES[style])));
         }
         [style, REGULAR].into_iter().find(|&face| self.face(face).is_some_and(|f| f.glyph(c).is_some()))
     }

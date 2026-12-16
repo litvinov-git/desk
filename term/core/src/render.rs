@@ -124,9 +124,9 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// `font_size` is in pixels. The context must be GLES 3 or later and current.
-    pub fn new(gl: &glow::Context, font_size: f32) -> Result<Self, String> {
-        let fonts = Fonts::new(font_size).ok_or("fontconfig found no usable monospace font")?;
+    /// `font` names a family for fontconfig, `font_size` is in pixels. The context must be GLES 3 or later and current.
+    pub fn new(gl: &glow::Context, font: &str, font_size: f32) -> Result<Self, String> {
+        let fonts = Fonts::new(font, font_size).ok_or("fontconfig found no usable monospace font")?;
         let metrics = fonts.metrics();
         // SAFETY: the caller's context is current, and every object used here is created here.
         unsafe {

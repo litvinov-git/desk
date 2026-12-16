@@ -7,7 +7,8 @@ A minimal Wayland terminal, and the base of a compositor-level client for Rex (S
 - `winit/` (package `desk-term`): the windows (winit, glutin), the shells on ptys, winit keys to libghostty's,
   and the server.
 
-It is not egui, so it takes nothing from deskkit; its colours and font size are constants for now.
+It is not egui, so it takes nothing from deskkit. Its font and colours are the `[terminal]` section of the
+desktop's `theme.toml`, overridden by `term.toml` (`winit/src/settings.rs`); `term-core` is given them.
 
 libghostty comes from the `ghostty-vt` crate (a fork of `libghostty-rs`), pinned exactly: it downloads the
 official libghostty-vt release by hash on the first build and builds it with Zig 0.17.

@@ -1198,11 +1198,13 @@ dependencies = [
 name = "desk-term"
 version = "0.1.0"
 dependencies = [
+ "base",
  "glow",
  "glutin",
  "libc",
  "smithay-clipboard",
  "term-core",
+ "toml",
  "winit 0.30.13",
 ]
 

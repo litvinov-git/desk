@@ -8,4 +8,3 @@
 - ask before closing a window with a running program
 - cursor blink, IME, kitty graphics
 - curly, double, dotted and dashed underlines (drawn single now), underline colour
-- colours and font from the desktop's theme

@@ -8,20 +8,18 @@ use std::{
 use ghostty_vt::{
     Event, Terminal, TerminalOptions, focus, key, mouse,
     screen::Screen,
-    style::RgbColor,
     terminal::{ClipboardLocation, Mode, ScrollViewport},
 };
 
 use crate::{
     frame::{Frame, Reader},
     link::Link,
+    look::Look,
     report,
     select::Pointer,
 };
 
 const SCROLLBACK_BYTES: usize = 10 * 1024 * 1024;
-const FOREGROUND: RgbColor = RgbColor { r: 0xd0, g: 0xd0, b: 0xd0 };
-const BACKGROUND: RgbColor = RgbColor { r: 0x10, g: 0x10, b: 0x10 };
 
 /// What the fed bytes ask of the caller.
 #[derive(Debug, Default)]
@@ -63,7 +61,6 @@ pub struct Term {
 impl Term {
     pub fn new(cols: u16, rows: u16) -> ghostty_vt::error::Result<Self> {
         let mut vt = Terminal::new(TerminalOptions { cols, rows, max_scrollback: SCROLLBACK_BYTES })?;
-        vt.set_default_fg_color(Some(FOREGROUND))?.set_default_bg_color(Some(BACKGROUND))?;
         let reader = Rc::new(RefCell::new(Reader::new()?));
         let holds = Rc::new(Cell::new(0));
         let (held, count) = (reader.clone(), holds.clone());
@@ -74,7 +71,7 @@ impl Term {
                 count.set(count.get() + 1);
             }
         })));
-        Ok(Self {
+        let mut term = Self {
             vt,
             encoder: key::Encoder::new()?,
             mouse: {
@@ -89,7 +86,26 @@ impl Term {
             reader,
             holds,
             size: (cols, rows),
-        })
+        };
+        term.set_look(&Look::default())?;
+        Ok(term)
+    }
+
+    /// The colours and cursor, from now on and for what is on screen.
+    pub fn set_look(&mut self, look: &Look) -> ghostty_vt::error::Result<()> {
+        self.vt.set_default_color_palette(None)?;
+        let mut palette = self.vt.default_color_palette()?;
+        for (entry, color) in palette.0.iter_mut().zip(look.palette) {
+            *entry = color.unwrap_or(*entry);
+        }
+        self.vt
+            .set_default_color_palette(Some(palette))?
+            .set_default_fg_color(Some(look.foreground))?
+            .set_default_bg_color(Some(look.background))?
+            .set_default_cursor_color(look.cursor)?
+            .set_default_cursor_style(Some(look.cursor_shape))?;
+        self.reader.borrow_mut().selection = (look.selection_foreground, look.selection_background);
+        Ok(())
     }
 
     /// Takes the program's output.
@@ -218,6 +234,8 @@ impl Term {
 
 #[cfg(test)]
 mod tests {
+    use ghostty_vt::style::RgbColor;
+
     use super::*;
 
     fn arrow_up(term: &mut Term) -> Vec<u8> {
@@ -298,6 +316,23 @@ mod tests {
         let mut term = Term::new(80, 24).unwrap();
         assert!(!term.feed(b"\x1b]2;hi\x07").bell);
         assert!(term.feed(b"\x07").bell);
+    }
+
+    #[test]
+    fn the_look_colours_text_and_selection() {
+        let red = RgbColor { r: 1, g: 2, b: 3 };
+        let under = RgbColor { r: 4, g: 5, b: 6 };
+        let mut look = Look { selection_background: Some(under), ..Look::default() };
+        look.palette[1] = Some(red);
+        let mut term = Term::new(20, 2).unwrap();
+        term.resize(20, 2, (10, 20)).unwrap();
+        term.set_look(&look).unwrap();
+        term.feed(b"\x1b[31ma\x1b[0mb");
+        term.press((11.0, 5.0), std::time::Duration::from_secs(1)).unwrap();
+        term.drag((19.0, 5.0), false).unwrap();
+        let frame = term.frame().unwrap();
+        assert_eq!(frame.cells[0].fg, red);
+        assert_eq!((frame.cells[1].fg, frame.cells[1].bg), (look.foreground, Some(under)));
     }
 
     #[test]

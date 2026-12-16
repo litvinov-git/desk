@@ -11,7 +11,7 @@ What is not done yet, across the whole desktop. What belongs to one project is i
 | [deskkit](deskkit/TODO.md) | type-scale roles, known gaps |
 | [lock](lock/TODO.md) | fractional scale |
 | [screenshot](screenshot/TODO.md) | window capture, annotation |
-| [term](term/TODO.md) | the Rex client, scrollback search, font and theme |
+| [term](term/TODO.md) | the Rex client, scrollback search |
 
 ## Across the desktop, and tools not started
 

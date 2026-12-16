@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+base.workspace = true
+toml = "1"
 term-core.workspace = true
 glow = "0.17"
 glutin = { version = "0.32", default-features = false, features = ["egl", "wayland"] }
