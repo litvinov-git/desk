@@ -2,7 +2,7 @@
 # `just term::install` is the whole update. The checkout is the desk repository root.
 # The first build of libghostty-vt downloads its release, checked by hash.
 pkgname=desk-term
-pkgver=0.1.0.r234.ga4705e1
+pkgver=0.1.0.r237.gbb073b9
 pkgrel=1
 pkgdesc='Minimal Wayland terminal of the desk desktop, on libghostty'
 arch=(x86_64)
@@ -22,7 +22,9 @@ pkgver() {
 
 build() {
     cd "$startdir/../.."
-    cargo build --release --locked -p desk-term
+    # makepkg sets it to the time of the run, and the build of libghostty-vt's downloader watches it: with it,
+    # every run compiles again.
+    env -u SOURCE_DATE_EPOCH cargo build --release --locked -p desk-term
 }
 
 package() {
