@@ -8,10 +8,10 @@ use ghostty_vt::{
     style::{RgbColor, Underline},
 };
 use glow::HasContext;
-use swash::scale::image::Content;
+use swash::scale::image::{Content, Image};
 
 use crate::{
-    Term,
+    Term, boxes,
     font::{Fonts, Metrics},
 };
 
@@ -276,8 +276,7 @@ impl Renderer {
         if let Some(&glyph) = self.atlas.glyphs.get(&(c, face)) {
             return glyph;
         }
-        let image = self.fonts.rasterize(c, face).filter(|i| i.placement.width > 0 && i.placement.height > 0);
-        let glyph = image.and_then(|image| {
+        let glyph = self.image(c, face).and_then(|image| {
             let (w, h) = (image.placement.width as i32, image.placement.height as i32);
             // A pixel of space keeps the filtering from reaching the neighbour.
             let at = self.atlas.place(w + 1, h + 1).or_else(|| {
@@ -310,6 +309,23 @@ impl Renderer {
         });
         self.atlas.glyphs.insert((c, face), glyph);
         glyph
+    }
+
+    /// A character's picture: ours for lines and blocks, the font's for the rest.
+    fn image(&mut self, c: char, face: usize) -> Option<Image> {
+        let m = self.metrics;
+        let (width, height) = (m.width as usize, m.height as usize);
+        if let Some(data) = boxes::draw(c, width, height, m.stroke as usize) {
+            let mut image = Image::new();
+            image.content = Content::Mask;
+            // Over the whole cell: from the pen at its left and baseline.
+            image.placement.top = m.baseline as i32;
+            image.placement.width = width as u32;
+            image.placement.height = height as u32;
+            image.data = data;
+            return Some(image);
+        }
+        self.fonts.rasterize(c, face).filter(|i| i.placement.width > 0 && i.placement.height > 0)
     }
 
     fn flush(&self, gl: &glow::Context, batch: &mut Batch, size: [f32; 2]) {

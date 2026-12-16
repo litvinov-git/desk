@@ -13,5 +13,4 @@
 - synchronized output (mode 2026), so full-screen programs do not tear
 - cursor blink, IME, kitty graphics
 - curly, double, dotted and dashed underlines (drawn single now), underline colour
-- box drawing and blocks drawn by us, not by the font
 - colours and font from the desktop's theme

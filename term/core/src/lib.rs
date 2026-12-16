@@ -2,6 +2,7 @@
 //! with `glow`. Who produces the bytes (a pty here, a multiplexer later) and who owns the GL context
 //! is the caller's business.
 
+mod boxes;
 mod discover;
 mod font;
 mod render;
