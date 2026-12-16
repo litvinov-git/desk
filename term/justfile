@@ -1,0 +1,25 @@
+# Cargo is capped and niced so the machine stays usable while it builds.
+cargo := "systemd-run --user --scope -q -p CPUQuota=300% -p CPUWeight=20 nice -n 19 cargo"
+
+# Format check, clippy without warnings, tests, rustdoc without warnings (term-core, desk-term).
+check:
+    cargo fmt -p term-core -p desk-term --check
+    {{cargo}} clippy -p term-core -p desk-term --all-targets --release -j 3 -- -D warnings
+    {{cargo}} test -p term-core -p desk-term --release -j 3
+    RUSTDOCFLAGS="-D warnings" {{cargo}} doc -p term-core -p desk-term --release --no-deps --document-private-items -j 3
+
+# The release build: ../target/release/desk-term.
+build:
+    {{cargo}} build --release -j 3 -p desk-term
+
+# Run the checkout's build, with the shell or a command.
+run *args:
+    {{cargo}} run --release -j 3 -p desk-term -- {{args}}
+
+# Build the package as you (no sudo), into pkg/.
+pkg:
+    cd pkg && rm -f desk-term-*.pkg.tar.zst && makepkg -f
+
+# Build the package, then install it (asks for sudo for pacman only).
+install: pkg
+    sudo pacman -U pkg/desk-term-*.pkg.tar.zst

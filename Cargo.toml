@@ -19,6 +19,8 @@ members = [
     "wallpaper",
     "files/core",
     "files/tui",
+    "term/core",
+    "term/winit",
 ]
 default-members = ["compositor/compositor", "player/egui", "hub/hub"]
 
@@ -35,3 +37,4 @@ authkit = { path = "authkit" }
 base = { path = "base" }
 wlkit = { path = "wlkit" }
 wallpaper = { path = "wallpaper" }
+term-core = { path = "term/core" }

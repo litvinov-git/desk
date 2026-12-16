@@ -22,3 +22,6 @@
 
 # agent worktrees
 /.claude/worktrees/
+/term/pkg/src/
+/term/pkg/pkg/
+/term/pkg/*.pkg.tar.*

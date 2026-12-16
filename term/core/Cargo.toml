@@ -1,0 +1,9 @@
+[package]
+name = "term-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ghostty-vt = { version = "=0.9.0", default-features = false }
+glow = "0.17"
+swash = "0.2"

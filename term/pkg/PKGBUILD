@@ -1,0 +1,32 @@
+# Local package: builds the checkout this file lives in (no download of the source), so
+# `just term::install` is the whole update. The checkout is the desk repository root.
+# The first build of libghostty-vt downloads its release, checked by hash.
+pkgname=desk-term
+pkgver=0.1.0.r233.g5d1be20
+pkgrel=1
+pkgdesc='Minimal Wayland terminal of the desk desktop, on libghostty'
+arch=(x86_64)
+url='https://github.com/litvinov-git/desk'
+license=(unknown)
+# The Wayland and GL libraries are loaded at run time; fontconfig is run as fc-match.
+depends=(gcc-libs glibc fontconfig libglvnd libxkbcommon mesa ttf-font wayland)
+makedepends=(cargo git zig)
+options=(!lto !debug)
+
+pkgver() {
+    local root="$startdir/../.."
+    printf '0.1.0.r%s.g%s' \
+        "$(git -C "$root" rev-list --count HEAD)" \
+        "$(git -C "$root" rev-parse --short HEAD)"
+}
+
+build() {
+    cd "$startdir/../.."
+    cargo build --release --locked -p desk-term
+}
+
+package() {
+    local root="$startdir/../.."
+    install -Dm755 "$root/target/release/desk-term" "$pkgdir/usr/bin/desk-term"
+    install -Dm644 "$root/term/resources/desk-term.desktop" "$pkgdir/usr/share/applications/desk-term.desktop"
+}

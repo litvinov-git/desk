@@ -1,0 +1,11 @@
+//! The terminal without its window or its shell: libghostty's state, fed with bytes, and its drawing
+//! with `glow`. Who produces the bytes (a pty here, a multiplexer later) and who owns the GL context
+//! is the caller's business.
+
+mod font;
+mod render;
+mod term;
+
+pub use ghostty_vt::key;
+pub use render::Renderer;
+pub use term::{Output, Term};

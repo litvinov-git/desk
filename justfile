@@ -9,6 +9,7 @@ mod lock 'lock/justfile'
 mod screenshot 'screenshot/justfile'
 mod hub 'hub/justfile'
 mod files 'files/justfile'
+mod term 'term/justfile'
 mod deskmem 'deskmem/justfile'
 
 # Memory of the running desktop, RAM and graphics buffers, with snapshots to compare (deskmem/README.md).
@@ -30,6 +31,7 @@ install:
     just screenshot::pkg
     just hub::pkg
     just files::pkg
+    just term::pkg
     sudo pacman -U compositor/pkg/compositor-*.pkg.tar.zst player/pkg/mpdgrid-*.pkg.tar.zst \
         lock/pkg/desk-lock-*.pkg.tar.zst screenshot/pkg/desk-screenshot-*.pkg.tar.zst hub/pkg/hub-*.pkg.tar.zst \
-        files/pkg/lsf-*.pkg.tar.zst
+        files/pkg/lsf-*.pkg.tar.zst term/pkg/desk-term-*.pkg.tar.zst

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+GenericName=Terminal
+Comment=The desk terminal
+Exec=desk-term
+Icon=utilities-terminal
+Categories=System;TerminalEmulator;
+StartupWMClass=desk-term
