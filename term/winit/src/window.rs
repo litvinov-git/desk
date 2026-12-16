@@ -23,7 +23,7 @@ use crate::{
     spare::{self, Spare},
 };
 
-/// Lines per notch of the wheel.
+/// Lines per notch of the wheel, unless the program reads the wheel itself: then a notch is one report.
 const WHEEL_LINES: f64 = 3.0;
 
 #[derive(Debug)]
@@ -42,6 +42,8 @@ struct View {
     window: Window,
     session: Session,
     modifiers: ModifiersState,
+    /// Where the pointer was last, in pixels.
+    pointer: (f32, f32),
     /// Scroll not yet amounting to a line.
     scrolled: f64,
 }
@@ -180,7 +182,8 @@ impl App {
         let (width, height) = non_zero(window.inner_size());
         // SAFETY: the view holds the window and drops the surface first.
         let surface = unsafe { gpu.surface(handle, width, height) }?;
-        let mut view = View { surface, window, session, modifiers: ModifiersState::empty(), scrolled: 0.0 };
+        let mut view =
+            View { surface, window, session, modifiers: ModifiersState::empty(), pointer: (0.0, 0.0), scrolled: 0.0 };
         view.fit(gpu)?;
         if let Some(title) = &view.session.title {
             view.window.set_title(title);
@@ -303,9 +306,15 @@ impl ApplicationHandler<Wake> for App {
                 }
                 Ok(())
             }
+            WindowEvent::CursorMoved { position, .. } => {
+                view.pointer = (position.x as f32, position.y as f32);
+                Ok(())
+            }
             WindowEvent::MouseWheel { delta, .. } => {
                 view.scrolled += match delta {
-                    MouseScrollDelta::LineDelta(_, y) => f64::from(y) * WHEEL_LINES,
+                    MouseScrollDelta::LineDelta(_, y) => {
+                        f64::from(y) * if view.session.term.reports_mouse() { 1.0 } else { WHEEL_LINES }
+                    }
                     MouseScrollDelta::PixelDelta(p) => match gpu.renderer(view.window.scale_factor()) {
                         Ok(renderer) => p.y / f64::from(renderer.cell().1),
                         Err(_) => 0.0,
@@ -314,7 +323,8 @@ impl ApplicationHandler<Wake> for App {
                 let lines = view.scrolled.trunc();
                 view.scrolled -= lines;
                 if lines != 0.0 {
-                    view.session.term.scroll(-lines as isize);
+                    let bytes = view.session.term.wheel(-lines as isize, view.pointer, keys::mods(view.modifiers));
+                    view.session.pty.write(bytes);
                     view.window.request_redraw();
                 }
                 Ok(())

@@ -1,10 +1,11 @@
 //! libghostty's terminal and key encoder.
 
 use ghostty_vt::{
-    Event, RenderState, Terminal, TerminalOptions, key,
+    Event, RenderState, Terminal, TerminalOptions, key, mouse,
     render::{CellIterator, RowIterator},
+    screen::Screen,
     style::RgbColor,
-    terminal::ScrollViewport,
+    terminal::{Mode, ScrollViewport},
 };
 
 const SCROLLBACK_BYTES: usize = 10 * 1024 * 1024;
@@ -23,6 +24,9 @@ pub struct Output {
 pub struct Term {
     pub(crate) vt: Terminal,
     encoder: key::Encoder,
+    mouse: mouse::Encoder,
+    /// Of the last resize, in pixels.
+    cell: (u32, u32),
     pub(crate) state: RenderState,
     pub(crate) rows: RowIterator,
     pub(crate) cells: CellIterator,
@@ -35,6 +39,8 @@ impl Term {
         Ok(Self {
             vt,
             encoder: key::Encoder::new()?,
+            mouse: mouse::Encoder::new()?,
+            cell: (1, 1),
             state: RenderState::new()?,
             rows: RowIterator::new()?,
             cells: CellIterator::new()?,
@@ -57,6 +63,7 @@ impl Term {
 
     /// The cell size is in pixels, for the programs that ask.
     pub fn resize(&mut self, cols: u16, rows: u16, cell: (u32, u32)) -> ghostty_vt::error::Result<()> {
+        self.cell = (cell.0.max(1), cell.1.max(1));
         self.vt.resize(cols, rows, cell.0, cell.1)
     }
 
@@ -71,9 +78,61 @@ impl Term {
         bytes
     }
 
-    /// Scrolls the view by lines, up being negative.
-    pub fn scroll(&mut self, lines: isize) {
-        self.vt.scroll_viewport(ScrollViewport::Delta(lines));
+    /// Whether the program has asked for the mouse, so that the wheel is its to read.
+    pub fn reports_mouse(&self) -> bool {
+        self.vt.is_mouse_tracking().unwrap_or(false)
+    }
+
+    /// Turns the wheel by steps, up being negative, with the pointer at `at` (pixels from the top left).
+    /// The bytes are for the program: mouse reports if it asked for the mouse, arrows on the alternate
+    /// screen. Empty if the view scrolled through its history instead, as it always does with Shift.
+    pub fn wheel(&mut self, steps: isize, at: (f32, f32), mods: key::Mods) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let shift = mods.contains(key::Mods::SHIFT);
+        if !shift && self.reports_mouse() {
+            self.report_wheel(steps, at, mods, &mut bytes);
+        } else if !shift
+            && self.vt.active_screen().is_ok_and(|s| s == Screen::Alternate)
+            && self.vt.mode(Mode::ALT_SCROLL).unwrap_or(false)
+        {
+            self.arrows(steps, &mut bytes);
+        } else {
+            self.vt.scroll_viewport(ScrollViewport::Delta(steps));
+        }
+        bytes
+    }
+
+    /// One press of the wheel's button per step.
+    fn report_wheel(&mut self, steps: isize, (x, y): (f32, f32), mods: key::Mods, bytes: &mut Vec<u8>) {
+        let Ok(mut event) = mouse::Event::new() else { return };
+        let button = if steps < 0 { mouse::Button::Four } else { mouse::Button::Five };
+        event.set_action(mouse::Action::Press).set_button(Some(button)).set_mods(mods);
+        event.set_position(mouse::Position { x, y });
+        let (width, height) = self.cell;
+        self.mouse.set_options_from_terminal(&self.vt).set_size(mouse::EncoderSize {
+            screen_width: u32::from(self.vt.cols().unwrap_or(1)) * width,
+            screen_height: u32::from(self.vt.rows().unwrap_or(1)) * height,
+            cell_width: width,
+            cell_height: height,
+            padding_top: 0,
+            padding_bottom: 0,
+            padding_right: 0,
+            padding_left: 0,
+        });
+        for _ in 0..steps.unsigned_abs() {
+            let _ = self.mouse.encode_to_vec(&event, bytes);
+        }
+    }
+
+    /// One arrow key per step.
+    fn arrows(&mut self, steps: isize, bytes: &mut Vec<u8>) {
+        let Ok(mut event) = key::Event::new() else { return };
+        let arrow = if steps < 0 { key::Key::ArrowUp } else { key::Key::ArrowDown };
+        event.set_action(key::Action::Press).set_key(arrow);
+        self.encoder.set_options_from_terminal(&self.vt);
+        for _ in 0..steps.unsigned_abs() {
+            let _ = self.encoder.encode_to_vec(&event, bytes);
+        }
     }
 }
 
@@ -93,6 +152,24 @@ mod tests {
         let out = term.feed(b"\x1b]2;hi\x07ab\x1b[6n");
         assert_eq!(out.title.as_deref(), Some("hi"));
         assert_eq!(out.reply, b"\x1b[1;3R");
+    }
+
+    #[test]
+    fn the_wheel_goes_where_the_program_wants_it() {
+        let mut term = Term::new(80, 24).unwrap();
+        term.resize(80, 24, (10, 20)).unwrap();
+        let none = key::Mods::empty();
+        // The history: nothing is sent.
+        assert!(term.wheel(-1, (0.0, 0.0), none).is_empty());
+        // The alternate screen: arrows.
+        term.feed(b"\x1b[?1049h");
+        assert_eq!(term.wheel(-2, (0.0, 0.0), none), b"\x1b[A\x1b[A");
+        assert_eq!(term.wheel(1, (0.0, 0.0), none), b"\x1b[B");
+        assert!(term.wheel(-1, (0.0, 0.0), key::Mods::SHIFT).is_empty());
+        // The mouse asked for, in SGR form: the wheel's buttons at the pointer's cell.
+        term.feed(b"\x1b[?1000h\x1b[?1006h");
+        assert_eq!(term.wheel(-1, (25.0, 45.0), none), b"\x1b[<64;3;3M");
+        assert_eq!(term.wheel(1, (25.0, 45.0), none), b"\x1b[<65;3;3M");
     }
 
     #[test]

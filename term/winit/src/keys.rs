@@ -43,7 +43,7 @@ fn physical(code: PhysicalKey) -> Key {
     )
 }
 
-fn mods(state: ModifiersState) -> Mods {
+pub fn mods(state: ModifiersState) -> Mods {
     let mut mods = Mods::empty();
     mods.set(Mods::SHIFT, state.shift_key());
     mods.set(Mods::CTRL, state.control_key());
