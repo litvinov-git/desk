@@ -13,12 +13,33 @@ use glutin::{
 use term_core::{Renderer, Term};
 use winit::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
-/// In logical pixels.
+/// In logical pixels, as a window starts.
 const FONT_SIZE: f64 = 19.0;
+const SMALLEST: f64 = 6.0;
+const LARGEST: f64 = 72.0;
+
+/// The zoom, in logical pixels added to the font, after a step; 0 goes back to the start.
+pub fn zoomed(zoom: i32, step: i32) -> i32 {
+    let limit = |size: f64| (size - FONT_SIZE) as i32;
+    if step == 0 { 0 } else { (zoom + step).clamp(limit(SMALLEST), limit(LARGEST)) }
+}
+
+/// The font's size in pixels.
+pub fn font_size(scale: f64, zoom: i32) -> f32 {
+    ((FONT_SIZE + f64::from(zoom)) * scale) as f32
+}
+
+struct Cached {
+    /// In pixels.
+    size: f32,
+    /// Made for a zoomed window, so dropped when none is left at its size.
+    zoomed: bool,
+    renderer: Renderer,
+}
 
 pub struct Gpu {
-    /// By the size in pixels: windows on screens of one scale share their glyphs.
-    renderers: Vec<(f32, Renderer)>,
+    /// By the size in pixels: windows of one font size share their glyphs.
+    renderers: Vec<Cached>,
     pub gl: glow::Context,
     context: PossiblyCurrentContext,
     config: Config,
@@ -53,25 +74,34 @@ impl Gpu {
         Ok(Self { renderers: Vec::new(), gl, context, config, display })
     }
 
-    /// The renderer for a screen of this scale, made if it is the first of it.
-    pub fn renderer(&mut self, scale: f64) -> Result<&mut Renderer, String> {
-        let at = self.at(scale)?;
-        Ok(&mut self.renderers[at].1)
+    /// The renderer for a window of this scale and zoom, made if it is the first of its size.
+    pub fn renderer(&mut self, scale: f64, zoom: i32) -> Result<&mut Renderer, String> {
+        let at = self.at(scale, zoom)?;
+        Ok(&mut self.renderers[at].renderer)
     }
 
-    fn at(&mut self, scale: f64) -> Result<usize, String> {
-        let size = (FONT_SIZE * scale) as f32;
-        if let Some(at) = self.renderers.iter().position(|(s, _)| *s == size) {
+    fn at(&mut self, scale: f64, zoom: i32) -> Result<usize, String> {
+        let size = font_size(scale, zoom);
+        if let Some(at) = self.renderers.iter().position(|r| r.size == size) {
             return Ok(at);
         }
-        self.renderers.push((size, Renderer::new(&self.gl, size)?));
+        let renderer = Renderer::new(&self.gl, size)?;
+        self.renderers.push(Cached { size, zoomed: zoom != 0, renderer });
         Ok(self.renderers.len() - 1)
     }
 
-    /// Draws a terminal on the current surface, which is `size` pixels of a screen of this scale.
-    pub fn draw(&mut self, scale: f64, term: &mut Term, size: (u32, u32)) -> Result<(), String> {
-        let at = self.at(scale)?;
-        self.renderers[at].1.draw(&self.gl, term, size).map_err(|e| e.to_string())
+    /// Drops the renderers that zooming made and no window uses now.
+    pub fn keep(&mut self, used: &[f32]) {
+        let unused = |r: &mut Cached| r.zoomed && !used.contains(&r.size);
+        for gone in self.renderers.extract_if(.., unused) {
+            gone.renderer.delete(&self.gl);
+        }
+    }
+
+    /// Draws a terminal on the current surface, which is `size` pixels.
+    pub fn draw(&mut self, scale: f64, zoom: i32, term: &mut Term, size: (u32, u32)) -> Result<(), String> {
+        let at = self.at(scale, zoom)?;
+        self.renderers[at].renderer.draw(&self.gl, term, size).map_err(|e| e.to_string())
     }
 
     /// A surface on a window, current from here on.

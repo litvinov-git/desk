@@ -170,6 +170,17 @@ impl Renderer {
         }
     }
 
+    /// Frees what it holds in the context, which must be the current one it was made in.
+    pub fn delete(self, gl: &glow::Context) {
+        // SAFETY: the objects are this renderer's own, and it is gone with them.
+        unsafe {
+            gl.delete_program(self.program);
+            gl.delete_vertex_array(self.vao);
+            gl.delete_buffer(self.buffer);
+            gl.delete_texture(self.texture);
+        }
+    }
+
     /// Width and height of a cell in pixels.
     pub fn cell(&self) -> (u32, u32) {
         (self.metrics.width as u32, self.metrics.height as u32)

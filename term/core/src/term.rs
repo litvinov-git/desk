@@ -6,7 +6,7 @@ use std::{
 };
 
 use ghostty_vt::{
-    Event, Terminal, TerminalOptions, key, mouse,
+    Event, Terminal, TerminalOptions, focus, key, mouse,
     screen::Screen,
     style::RgbColor,
     terminal::{ClipboardLocation, Mode, ScrollViewport},
@@ -150,6 +150,27 @@ impl Term {
         Ok(std::cell::Ref::map(self.reader.borrow(), |reader| &reader.frame))
     }
 
+    /// The bytes that tell the program the window got or lost the keyboard, empty if it did not ask.
+    pub fn focus(&self, gained: bool) -> Vec<u8> {
+        let event = if gained { focus::Event::Gained } else { focus::Event::Lost };
+        let mut bytes = [0; 8];
+        match event.encode(&mut bytes) {
+            Ok(length) if self.vt.mode(Mode::FOCUS_EVENT).unwrap_or(false) => bytes[..length].to_vec(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether there is a history to page through: the alternate screen has none.
+    pub fn has_history(&self) -> bool {
+        self.vt.active_screen().is_ok_and(|s| s != Screen::Alternate)
+    }
+
+    /// Moves the view a screenful through the history, up being towards the older.
+    pub fn page(&mut self, up: bool) {
+        let rows = isize::try_from(self.size.1).unwrap_or(isize::MAX);
+        self.vt.scroll_viewport(ScrollViewport::Delta(if up { -rows } else { rows }));
+    }
+
     /// Turns the wheel by steps, up being negative, with the pointer at `at` (pixels from the top left).
     /// The bytes are for the program: mouse reports if it asked for the mouse, arrows on the alternate
     /// screen. Empty if the view scrolled through its history instead, as it always does with Shift.
@@ -241,6 +262,29 @@ mod tests {
         term.end_hold();
         assert_eq!(term.held(), None);
         assert_eq!(shown(&mut term), "abcd");
+    }
+
+    #[test]
+    fn focus_is_reported_to_a_program_that_asks() {
+        let mut term = Term::new(80, 24).unwrap();
+        assert!(term.focus(true).is_empty());
+        term.feed(b"\x1b[?1004h");
+        assert_eq!(term.focus(true), b"\x1b[I");
+        assert_eq!(term.focus(false), b"\x1b[O");
+    }
+
+    #[test]
+    fn a_page_is_a_screenful_of_history() {
+        let shown = |term: &mut Term| term.frame().unwrap().chars.iter().collect::<String>();
+        let mut term = Term::new(80, 2).unwrap();
+        term.feed(b"a\r\nb\r\nc\r\nd\r\ne");
+        assert_eq!(shown(&mut term), "de");
+        term.page(true);
+        assert_eq!(shown(&mut term), "bc");
+        term.page(false);
+        assert_eq!(shown(&mut term), "de");
+        term.feed(b"\x1b[?1049h");
+        assert!(!term.has_history());
     }
 
     #[test]

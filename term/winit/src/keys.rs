@@ -66,15 +66,29 @@ pub enum Command {
     Copy,
     Paste,
     PastePrimary,
+    /// A screenful up or down the history.
+    PageUp,
+    PageDown,
+    /// The font larger, smaller, or (0) as it started.
+    Zoom(i32),
 }
 
 /// By the physical key, so that they are where they are in every layout.
 pub fn command(key: &KeyEvent, state: ModifiersState) -> Option<Command> {
     let PhysicalKey::Code(code) = key.physical_key else { return None };
+    if state.alt_key() || state.super_key() {
+        return None;
+    }
     match (code, state.control_key(), state.shift_key()) {
         (KeyCode::KeyC, true, true) => Some(Command::Copy),
         (KeyCode::KeyV, true, true) => Some(Command::Paste),
         (KeyCode::Insert, false, true) => Some(Command::PastePrimary),
+        (KeyCode::PageUp, false, true) => Some(Command::PageUp),
+        (KeyCode::PageDown, false, true) => Some(Command::PageDown),
+        (KeyCode::Equal | KeyCode::NumpadAdd, true, _) => Some(Command::Zoom(1)),
+        // With Shift it is the program's: Ctrl+_ undoes.
+        (KeyCode::Minus | KeyCode::NumpadSubtract, true, false) => Some(Command::Zoom(-1)),
+        (KeyCode::Digit0 | KeyCode::Numpad0, true, false) => Some(Command::Zoom(0)),
         _ => None,
     }
 }

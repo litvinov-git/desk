@@ -17,13 +17,13 @@ use winit::{
     keyboard::ModifiersState,
     platform::wayland::WindowAttributesExtWayland,
     raw_window_handle::{HasDisplayHandle, HasWindowHandle},
-    window::{Window, WindowId},
+    window::{CursorIcon, Window, WindowId},
 };
 
 use crate::{
     clipboard::Clipboard,
     daemon::{Launch, Request},
-    gpu::Gpu,
+    gpu::{self, Gpu},
     keys,
     session::Session,
     spare::{self, Spare},
@@ -62,6 +62,10 @@ struct View {
     hold: Option<(u64, Instant)>,
     /// Scroll not yet amounting to a line.
     scrolled: f64,
+    /// Logical pixels added to the font.
+    zoom: i32,
+    /// The pointer's shape over the window.
+    icon: CursorIcon,
 }
 
 pub struct App {
@@ -98,7 +102,7 @@ fn grid(size: PhysicalSize<u32>, cell: (u32, u32)) -> (u16, u16) {
 impl View {
     /// Fits the grid to the window and the cell, telling the terminal and the program.
     fn fit(&mut self, gpu: &mut Gpu) -> Result<(), String> {
-        let cell = gpu.renderer(self.window.scale_factor())?.cell();
+        let cell = gpu.renderer(self.window.scale_factor(), self.zoom)?.cell();
         let (cols, rows) = grid(self.window.inner_size(), cell);
         let session = &mut self.session;
         session.term.resize(cols, rows, cell).map_err(|e| e.to_string())?;
@@ -107,6 +111,47 @@ impl View {
             session.pty.resize(cols, rows);
         }
         self.window.request_redraw();
+        Ok(())
+    }
+
+    /// A text pointer where dragging selects, an arrow where the program has the mouse.
+    fn point(&mut self) {
+        let program = self.session.term.reports_mouse() && !self.modifiers.shift_key();
+        let icon = if program { CursorIcon::Default } else { CursorIcon::Text };
+        if icon != self.icon {
+            self.icon = icon;
+            self.window.set_cursor(icon);
+        }
+    }
+
+    /// Does what a key means to the window; `repeat` is a key held down.
+    fn command(
+        &mut self,
+        command: keys::Command,
+        repeat: bool,
+        gpu: &mut Gpu,
+        clipboard: Option<&Clipboard>,
+    ) -> Result<(), String> {
+        match command {
+            keys::Command::Copy => {
+                if !repeat && let (Some(clipboard), Some(text)) = (clipboard, self.session.term.selected()) {
+                    clipboard.store(false, text);
+                }
+            }
+            keys::Command::Paste | keys::Command::PastePrimary => {
+                if !repeat && let Some(clipboard) = clipboard {
+                    self.paste(clipboard, matches!(command, keys::Command::PastePrimary));
+                }
+            }
+            keys::Command::PageUp | keys::Command::PageDown => {
+                self.session.term.page(matches!(command, keys::Command::PageUp));
+                self.window.request_redraw();
+            }
+            keys::Command::Zoom(step) => {
+                self.zoom = gpu::zoomed(self.zoom, step);
+                self.fit(gpu)?;
+            }
+        }
         Ok(())
     }
 
@@ -193,6 +238,7 @@ impl View {
             }
         }
         if read.any {
+            self.point();
             if let Some(title) = &self.session.title {
                 self.window.set_title(title);
             }
@@ -206,7 +252,7 @@ impl View {
         let size = self.window.inner_size();
         // SAFETY: the one context of this thread is current.
         unsafe { gpu.gl.viewport(0, 0, size.width as i32, size.height as i32) };
-        gpu.draw(self.window.scale_factor(), &mut self.session.term, (size.width, size.height))?;
+        gpu.draw(self.window.scale_factor(), self.zoom, &mut self.session.term, (size.width, size.height))?;
         self.window.pre_present_notify();
         gpu.present(&self.surface)
     }
@@ -297,8 +343,11 @@ impl App {
             told: Vec::new(),
             hold: None,
             scrolled: 0.0,
+            zoom: 0,
+            icon: CursorIcon::Default,
         };
         view.fit(gpu)?;
+        view.point();
         if let Some(title) = &view.session.title {
             view.window.set_title(title);
         }
@@ -324,8 +373,18 @@ impl App {
             eprintln!("desk-term: {error}");
         }
         self.views.remove(&id);
+        self.tidy();
         if self.views.is_empty() && !self.server {
             events.exit();
+        }
+    }
+
+    /// Lets go of the glyphs of font sizes that no window has now.
+    fn tidy(&mut self) {
+        let size = |view: &View| gpu::font_size(view.window.scale_factor(), view.zoom);
+        let used: Vec<f32> = self.views.values().map(size).collect();
+        if let Some(gpu) = &mut self.gpu {
+            gpu.keep(&used);
         }
     }
 
@@ -349,7 +408,7 @@ impl ApplicationHandler<Wake> for App {
             }
         } else if self.server {
             // Ready for the first window: the GL context, the font and the shaders.
-            let warm = self.gpu(events).and_then(|gpu| gpu.renderer(1.0).map(|_| ()));
+            let warm = self.gpu(events).and_then(|gpu| gpu.renderer(1.0, 0).map(|_| ()));
             match warm {
                 Ok(()) => self.renew_spare(),
                 Err(error) => {
@@ -395,6 +454,7 @@ impl ApplicationHandler<Wake> for App {
     fn window_event(&mut self, events: &ActiveEventLoop, window: WindowId, event: WindowEvent) {
         let Some(gpu) = &mut self.gpu else { return };
         let Some((&id, view)) = self.views.iter_mut().find(|(_, v)| v.window.id() == window) else { return };
+        let zoom = view.zoom;
         let result = match event {
             WindowEvent::CloseRequested => {
                 self.close(events, id);
@@ -408,32 +468,36 @@ impl ApplicationHandler<Wake> for App {
             WindowEvent::ScaleFactorChanged { .. } => view.fit(gpu),
             WindowEvent::ModifiersChanged(modifiers) => {
                 view.modifiers = modifiers.state();
+                view.point();
+                Ok(())
+            }
+            WindowEvent::Focused(focused) => {
+                let bytes = view.session.term.focus(focused);
+                view.session.pty.write(bytes);
                 Ok(())
             }
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => {
-                if let Some(command) = keys::command(&event, view.modifiers) {
-                    if let Some(clipboard) = &self.clipboard
-                        && event.state == ElementState::Pressed
-                        && !event.repeat
-                    {
-                        match command {
-                            keys::Command::Copy => {
-                                if let Some(text) = view.session.term.selected() {
-                                    clipboard.store(false, text);
-                                }
-                            }
-                            keys::Command::Paste => view.paste(clipboard, false),
-                            keys::Command::PastePrimary => view.paste(clipboard, true),
+                // The paging keys are the program's where there is no history.
+                let command = keys::command(&event, view.modifiers).filter(|command| {
+                    !matches!(command, keys::Command::PageUp | keys::Command::PageDown)
+                        || view.session.term.has_history()
+                });
+                if let Some(command) = command {
+                    if event.state == ElementState::Pressed {
+                        view.command(command, event.repeat, gpu, self.clipboard.as_ref())
+                    } else {
+                        Ok(())
+                    }
+                } else {
+                    if let Some(event) = keys::event(&event, view.modifiers) {
+                        let bytes = view.session.term.key(&event);
+                        if !bytes.is_empty() {
+                            view.session.pty.write(bytes);
+                            view.window.request_redraw();
                         }
                     }
-                } else if let Some(event) = keys::event(&event, view.modifiers) {
-                    let bytes = view.session.term.key(&event);
-                    if !bytes.is_empty() {
-                        view.session.pty.write(bytes);
-                        view.window.request_redraw();
-                    }
+                    Ok(())
                 }
-                Ok(())
             }
             WindowEvent::CursorMoved { position, .. } => {
                 view.pointer = (position.x as f32, position.y as f32);
@@ -448,7 +512,7 @@ impl ApplicationHandler<Wake> for App {
                     MouseScrollDelta::LineDelta(_, y) => {
                         f64::from(y) * if view.session.term.reports_mouse() { 1.0 } else { WHEEL_LINES }
                     }
-                    MouseScrollDelta::PixelDelta(p) => match gpu.renderer(view.window.scale_factor()) {
+                    MouseScrollDelta::PixelDelta(p) => match gpu.renderer(view.window.scale_factor(), view.zoom) {
                         Ok(renderer) => p.y / f64::from(renderer.cell().1),
                         Err(_) => 0.0,
                     },
@@ -465,8 +529,11 @@ impl ApplicationHandler<Wake> for App {
             WindowEvent::RedrawRequested => view.draw(gpu),
             _ => Ok(()),
         };
+        let zoomed = view.zoom != zoom;
         if let Err(error) = result {
             self.fail(events, id, error);
+        } else if zoomed {
+            self.tidy();
         }
     }
 
