@@ -2,7 +2,7 @@
 # `just term::install` is the whole update. The checkout is the desk repository root.
 # The first build of libghostty-vt downloads its release, checked by hash.
 pkgname=desk-term
-pkgver=0.1.0.r233.g5d1be20
+pkgver=0.1.0.r234.ga4705e1
 pkgrel=1
 pkgdesc='Minimal Wayland terminal of the desk desktop, on libghostty'
 arch=(x86_64)
