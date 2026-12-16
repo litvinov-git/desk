@@ -11,14 +11,21 @@ use crate::{
     settings::{Action::*, *},
 };
 
-const TERMINAL: &str = "rio";
+/// A window of the terminal's daemon, or of a process of its own if there is none.
+const TERMINAL: &str = "desk-term --client";
+/// That daemon: started by the compositor so that the first window finds it ready. It asks nothing of the
+/// compositor, so it has no grant.
+const TERMINAL_DAEMON: Tool = Tool {
+    path: "/usr/bin/desk-term",
+    args: &["--server"],
+    scopes: &[],
+};
 /// The hub, started by the compositor so that it may list the windows, go to them and close them (its `wrk`).
 const HUB: Tool = Tool {
     path: "/usr/bin/hub",
     args: &[],
     scopes: &[Scope::Inspect, Scope::Windows],
 };
-const CONFIG_MENU: &str = "zsh -c $HOME/.local/bin/menu.sh";
 /// The laptop's own screen.
 const PANEL: &str = "eDP-1";
 
@@ -91,7 +98,6 @@ pub const CONFIG: Config = Config {
         bind(SUPER, key::KEY_Up, Resize(Up)),
         bind(SUPER, key::KEY_Down, Resize(Down)),
         bind(CTRL_ALT, key::KEY_BackSpace, Quit),
-        bind(SUPER, key::KEY_g, Spawn(CONFIG_MENU)),
         bind(SUPER, key::KEY_Escape, Spawn("makoctl dismiss -a")),
         bind(SUPER_CTRL, key::KEY_q, Spawn("hyprpicker -a")),
         // The lock screen is `lock/`; the screenshot tool is `screenshot/`. Its overlay (screen, window or region,
@@ -122,7 +128,7 @@ pub const CONFIG: Config = Config {
     super_tap: Some(ToggleHub),
     on_event,
     autostart: &[],
-    tools: &[HUB],
+    tools: &[HUB, TERMINAL_DAEMON],
     launch_cooldown: Duration::from_secs(5),
     typeahead_timeout: Duration::from_secs(1),
     border: Border {

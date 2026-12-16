@@ -119,7 +119,7 @@ copy, without drawing it again.
 |---------------------------|---------------------------------------|
 | Super (tap)               | the hub: its mini card over windows, the full hub on an empty workspace; again: put it away                      |
 | Super + an unbound key    | bring up the hub and type the key there (the focused window sees only Super) |
-| Super+Return, Super+R     | terminal                              |
+| Super+Return, Super+R     | terminal (`desk-term`)                |
 | Super+Q                   | close window; with the hub in front, put the hub away instead |
 | Super+U                   | toggle dwindle/monocle                |
 | Super+O                   | turn the split side by side / stacked |
@@ -129,7 +129,6 @@ copy, without drawing it again.
 | Super+right drag          | move the split dividers with the mouse |
 | Super+workspace key       | show workspace                        |
 | Super+Ctrl+workspace key  | move window there and follow          |
-| Super+G                   | system menu                           |
 | Super+Escape              | dismiss notifications                 |
 | Super+Ctrl+Escape         | lock the screen (`desk-lock`)         |
 | Print | screenshot overlay: choose screen, window or region (`desk-screenshot`); keys typed before it is up go to it |

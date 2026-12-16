@@ -1,14 +1,15 @@
 # Local package: builds the checkout this file lives in (no download), so
 # `makepkg -fsi` in this directory is the whole update.
 pkgname=compositor
-pkgver=0.1.0.r198.g0f13325
+pkgver=0.1.0.r237.gbb073b9
 pkgrel=1
 pkgdesc='Minimal dwl-like Smithay compositor with named workspaces'
 arch=(x86_64)
 url='https://github.com/litvinov-git/desk'
 license=(unknown)
 depends=(libdrm libinput libxkbcommon lua mesa pam seatd systemd-libs wayland)
-optdepends=('desk-lock: the lock screen (without it the screen cannot be locked)'
+optdepends=('desk-term: the terminal and its daemon'
+            'desk-lock: the lock screen (without it the screen cannot be locked)'
             'desk-screenshot: screenshots (also what `cctl screenshot` runs)')
 makedepends=(cargo git)
 options=(!lto !debug)

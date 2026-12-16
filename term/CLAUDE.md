@@ -14,7 +14,8 @@ official libghostty-vt release by hash on the first build and builds it with Zig
 
 ## One process or one per window
 `desk-term` alone is a process with one window. `desk-term --server` stays and opens windows for
-`desk-term --client`, which does it itself if there is no server. Both run the same `window::App`; all windows
+`desk-term --client`, which does it itself if there is no server. The compositor starts the server with the session
+(`TERMINAL_DAEMON` in its `config.rs`) and binds the client. Both run the same `window::App`; all windows
 share one GL context (`winit/src/gpu.rs`), made without a window so a server has it, the regular font and the
 shaders ready. In a server nothing is freed by the process ending: closing a window must hang up its terminal
 (`Pty`'s drop). Programs in a server's windows are its descendants, not the client's.

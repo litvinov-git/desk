@@ -1,4 +1,4 @@
-//! Starting the desktop's own tools (the hub) with a grant that comes from the
+//! Starting the desktop's own tools (the hub, the terminal's daemon), with a grant that comes from the
 //! configuration, so that they need no prompt, and starting them again when
 //! they die. Tools are started by absolute path only, never looked up in
 //! `PATH`, and only if the file is one only root could have put there.
@@ -122,7 +122,7 @@ impl State {
         self.set_client_env(&mut command);
         let mut child = command.spawn()?;
         // Where grants are off it runs all the same, without what a grant would let it do.
-        if self.ipc.grants.enabled {
+        if self.ipc.grants.enabled && !tool.scopes.is_empty() {
             // The child is not waited for yet, so its number is still its own.
             let granted = Pidfd::open(child.id()).and_then(|pidfd| {
                 self.ipc.grants.add(NewGrant {
