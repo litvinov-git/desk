@@ -17,6 +17,8 @@ pub struct Session {
     pub title: Option<String>,
     /// What the program copied, until a window takes it.
     pub copies: Vec<Copy>,
+    /// The program rang, and no window has answered yet.
+    pub bell: bool,
 }
 
 /// What a [`Session::read`] found.
@@ -34,7 +36,7 @@ impl Session {
     ) -> io::Result<Self> {
         let term = Term::new(cols, rows).map_err(io::Error::other)?;
         let pty = pty::Pty::spawn(launch, cols, rows, wake)?;
-        Ok(Self { term, pty, grid: (cols, rows), title: None, copies: Vec::new() })
+        Ok(Self { term, pty, grid: (cols, rows), title: None, copies: Vec::new(), bell: false })
     }
 
     /// Takes the waiting output.
@@ -46,6 +48,7 @@ impl Session {
             let out = self.term.feed(&bytes);
             self.pty.write(out.reply);
             self.copies.extend(out.copies);
+            self.bell |= out.bell;
             if out.title.is_some() {
                 self.title = out.title;
             }

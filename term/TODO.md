@@ -6,7 +6,6 @@
 - search in the history, a sign of how far back the view is
 - a new window in the current directory
 - ask before closing a window with a running program
-- the bell
 - cursor blink, IME, kitty graphics
 - curly, double, dotted and dashed underlines (drawn single now), underline colour
 - colours and font from the desktop's theme

@@ -9,7 +9,7 @@ arch=(x86_64)
 url='https://github.com/litvinov-git/desk'
 license=(unknown)
 # The Wayland and GL libraries are loaded at run time.
-depends=(gcc-libs glibc fontconfig libglvnd libxkbcommon mesa ttf-font wayland xdg-utils)
+depends=(gcc-libs glibc fontconfig libglvnd libxkbcommon mesa ttf-font wayland xdg-utils libcanberra)
 makedepends=(cargo git zig)
 options=(!lto !debug)
 

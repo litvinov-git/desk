@@ -32,6 +32,8 @@ pub struct Output {
     pub title: Option<String>,
     /// What the program put on the clipboards, in order.
     pub copies: Vec<Copy>,
+    /// The program rang the bell.
+    pub bell: bool,
 }
 
 /// Text a program put on a clipboard (OSC 52).
@@ -98,6 +100,7 @@ impl Term {
             match event {
                 Event::PtyWrite(bytes) => out.reply.extend(bytes),
                 Event::TitleChanged(title) => out.title = Some(title),
+                Event::Bell => out.bell = true,
                 Event::ClipboardWrite(write) => {
                     let text = write.contents.into_iter().find(|c| c.mime.starts_with("text/"));
                     if let Some(text) = text.and_then(|c| String::from_utf8(c.data).ok()) {
@@ -288,6 +291,13 @@ mod tests {
         assert_eq!(shown(&mut term), "de");
         term.feed(b"\x1b[?1049h");
         assert!(!term.has_history());
+    }
+
+    #[test]
+    fn a_bell_is_heard_but_not_the_one_that_ends_a_title() {
+        let mut term = Term::new(80, 24).unwrap();
+        assert!(!term.feed(b"\x1b]2;hi\x07").bell);
+        assert!(term.feed(b"\x07").bell);
     }
 
     #[test]

@@ -17,14 +17,14 @@ use winit::{
     keyboard::ModifiersState,
     platform::{startup_notify::WindowExtStartupNotify, wayland::WindowAttributesExtWayland},
     raw_window_handle::{HasDisplayHandle, HasWindowHandle},
-    window::{CursorIcon, Window, WindowId},
+    window::{CursorIcon, UserAttentionType, Window, WindowId},
 };
 
 use crate::{
     clipboard::Clipboard,
     daemon::{Launch, Request},
     gpu::{self, Gpu},
-    keys, open,
+    helper, keys,
     session::Session,
     spare::{self, Spare},
 };
@@ -33,6 +33,8 @@ use crate::{
 const WHEEL_LINES: f64 = 3.0;
 /// Between the lines that come by while a selection is dragged beyond the window.
 const PULL: Duration = Duration::from_millis(50);
+/// Between two sounds of the bell, however often it is rung.
+const BELLS: Duration = Duration::from_millis(200);
 /// How long a program may hold the screen still for a frame.
 const HOLD: Duration = Duration::from_secs(1);
 
@@ -70,6 +72,8 @@ struct View {
     inside: bool,
     /// A link waiting for its activation token, to be opened with it.
     opening: Option<String>,
+    /// When the bell last sounded.
+    rang: Option<Instant>,
 }
 
 pub struct App {
@@ -179,12 +183,23 @@ impl View {
         self.session.pty.write(bytes);
     }
 
+    /// The bell, as kitty has it: a sound, and a window out of focus asks for attention.
+    fn ring(&mut self) {
+        if self.rang.is_none_or(|at| at.elapsed() >= BELLS) {
+            self.rang = Some(Instant::now());
+            helper::bell();
+        }
+        if !self.window.has_focus() {
+            self.window.request_user_attention(Some(UserAttentionType::Informational));
+        }
+    }
+
     /// Opens a link, once the compositor has given a token that lets what opens it come to the front.
     fn open(&mut self, link: String) {
         if self.window.request_activation_token().is_ok() {
             self.opening = Some(link);
         } else {
-            open::link(&link, None);
+            helper::open(&link, None);
         }
     }
 
@@ -264,6 +279,9 @@ impl View {
         let held = self.session.term.held();
         if held != self.hold.map(|(number, _)| number) {
             self.hold = held.map(|number| (number, Instant::now() + HOLD));
+        }
+        if std::mem::take(&mut self.session.bell) {
+            self.ring();
         }
         for copy in self.session.copies.drain(..) {
             if let Some(clipboard) = clipboard {
@@ -380,6 +398,7 @@ impl App {
             icon: CursorIcon::Default,
             inside: false,
             opening: None,
+            rang: None,
         };
         view.fit(gpu)?;
         view.point();
@@ -536,7 +555,7 @@ impl ApplicationHandler<Wake> for App {
             }
             WindowEvent::ActivationTokenDone { token, .. } => {
                 if let Some(link) = view.opening.take() {
-                    open::link(&link, Some(&token.into_raw()));
+                    helper::open(&link, Some(&token.into_raw()));
                 }
                 Ok(())
             }

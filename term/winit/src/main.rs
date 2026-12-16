@@ -5,8 +5,8 @@
 mod clipboard;
 mod daemon;
 mod gpu;
+mod helper;
 mod keys;
-mod open;
 mod pty;
 mod session;
 mod spare;
