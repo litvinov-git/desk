@@ -1,12 +1,14 @@
 //! The monospace font, found through fontconfig, with fallbacks for what it lacks. A face is looked up
 //! and mapped when something first needs it, so a window waits only for the regular one.
 
-use std::{collections::HashMap, fs::File};
+use std::{collections::HashMap, fs::File, rc::Rc};
 
 use memmap2::Mmap;
 use swash::{
     FontRef,
     scale::{Render, ScaleContext, Source, StrikeWith, image::Image},
+    shape::ShapeContext,
+    text::Script,
     zeno::Format,
 };
 
@@ -17,6 +19,8 @@ const FAMILY: &str = "JetBrainsMono Nerd Font";
 /// Regular, bold, italic, bold italic.
 const STYLES: [&str; 4] = [":semibold", ":bold", ":semibold:italic", ":bold:italic"];
 const REGULAR: usize = 0;
+/// How many shaped runs are remembered before starting over.
+const SHAPED: usize = 4096;
 
 struct Face {
     data: Mmap,
@@ -55,6 +59,15 @@ pub(crate) struct Metrics {
     pub stroke: f32,
 }
 
+/// A glyph of a shaped run.
+pub(crate) struct Shaped {
+    /// The cell of the run it belongs to.
+    pub cell: usize,
+    pub glyph: u16,
+    /// From that cell's pen: right and up.
+    pub offset: [f32; 2],
+}
+
 pub(crate) struct Fonts {
     regular: Face,
     /// Bold, italic and bold italic, once asked for; `None` inside if the lookup failed.
@@ -64,6 +77,9 @@ pub(crate) struct Fonts {
     /// Which of the fallbacks has a character, if any.
     found: HashMap<char, Option<usize>>,
     context: ScaleContext,
+    shaper: ShapeContext,
+    /// Runs already shaped, for each face.
+    shaped: [HashMap<String, Rc<[Shaped]>>; 4],
     size: f32,
 }
 
@@ -76,6 +92,8 @@ impl Fonts {
             fallbacks: Vec::new(),
             found: HashMap::new(),
             context: ScaleContext::new(),
+            shaper: ShapeContext::new(),
+            shaped: Default::default(),
             size,
         })
     }
@@ -95,30 +113,83 @@ impl Fonts {
         }
     }
 
-    /// The image of a character in a style (bit 0 bold, bit 1 italic).
-    pub fn rasterize(&mut self, c: char, style: usize) -> Option<Image> {
+    /// The face of the family that draws a character in a style (bit 0 bold, bit 1 italic): the
+    /// style's, else the regular one. `None` if neither has it.
+    pub fn face_of(&mut self, c: char, style: usize) -> Option<usize> {
         if style != REGULAR {
             self.styles[style - 1].get_or_insert_with(|| Face::matching(&format!("{FAMILY}{}", STYLES[style])));
         }
-        let styled = match style {
+        [style, REGULAR].into_iter().find(|&face| self.face(face).is_some_and(|f| f.glyph(c).is_some()))
+    }
+
+    fn face(&self, face: usize) -> Option<&Face> {
+        match face {
             REGULAR => Some(&self.regular),
-            _ => self.styles[style - 1].as_ref().and_then(Option::as_ref),
-        };
-        // The style's face, else the regular one, else another font's.
-        let (face, glyph) = match styled.into_iter().chain([&self.regular]).find_map(|f| Some((f, f.glyph(c)?))) {
-            Some(found) => found,
+            _ => self.styles[face - 1].as_ref().and_then(Option::as_ref),
+        }
+    }
+
+    /// The image of a character in a style, from another font if the family lacks it.
+    pub fn rasterize(&mut self, c: char, style: usize) -> Option<Image> {
+        match self.face_of(c, style) {
+            Some(face) => {
+                let glyph = self.face(face)?.glyph(c)?;
+                self.rasterize_glyph(face, glyph)
+            }
             None => {
                 let at = fallback(&mut self.fallbacks, &mut self.found, c)?;
                 let face = &self.fallbacks[at];
-                (face, face.glyph(c)?)
+                render(&mut self.context, face, face.glyph(c)?, self.size)
             }
-        };
-        let font = face.font()?;
-        let mut scaler = self.context.builder(font).size(self.size).hint(false).build();
-        Render::new(&[Source::ColorOutline(0), Source::ColorBitmap(StrikeWith::BestFit), Source::Outline])
-            .format(Format::Alpha)
-            .render(&mut scaler, glyph)
+        }
     }
+
+    /// The image of a glyph of a face that [`Fonts::face_of`] named.
+    pub fn rasterize_glyph(&mut self, face: usize, glyph: u16) -> Option<Image> {
+        let face = match face {
+            REGULAR => &self.regular,
+            _ => self.styles[face - 1].as_ref()?.as_ref()?,
+        };
+        render(&mut self.context, face, glyph, self.size)
+    }
+
+    /// The glyphs a face draws for a run of one character to a cell, ligatures and all. Each stays at
+    /// its own cell, so the grid holds whatever the font's advances are.
+    pub fn shape(&mut self, text: &str, face: usize) -> Rc<[Shaped]> {
+        if let Some(shaped) = self.shaped[face].get(text) {
+            return shaped.clone();
+        }
+        let font = match face {
+            REGULAR => Some(&self.regular),
+            _ => self.styles[face - 1].as_ref().and_then(Option::as_ref),
+        };
+        let mut glyphs = Vec::new();
+        if let Some(font) = font.and_then(Face::font) {
+            let mut shaper = self.shaper.builder(font).script(Script::Latin).size(self.size).build();
+            shaper.add_str(text);
+            shaper.shape_with(|cluster| {
+                let cell = text[..cluster.source.start as usize].chars().count();
+                let mut pen = 0.0;
+                for glyph in cluster.glyphs {
+                    glyphs.push(Shaped { cell, glyph: glyph.id, offset: [pen + glyph.x, glyph.y] });
+                    pen += glyph.advance;
+                }
+            });
+        }
+        let shaped: Rc<[Shaped]> = glyphs.into();
+        if self.shaped[face].len() >= SHAPED {
+            self.shaped[face].clear();
+        }
+        self.shaped[face].insert(text.to_owned(), shaped.clone());
+        shaped
+    }
+}
+
+fn render(context: &mut ScaleContext, face: &Face, glyph: u16, size: f32) -> Option<Image> {
+    let mut scaler = context.builder(face.font()?).size(size).hint(false).build();
+    Render::new(&[Source::ColorOutline(0), Source::ColorBitmap(StrikeWith::BestFit), Source::Outline])
+        .format(Format::Alpha)
+        .render(&mut scaler, glyph)
 }
 
 fn fallback(faces: &mut Vec<Face>, found: &mut HashMap<char, Option<usize>>, c: char) -> Option<usize> {

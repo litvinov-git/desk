@@ -8,6 +8,7 @@ mod font;
 mod frame;
 mod render;
 mod report;
+mod runs;
 mod select;
 mod term;
 

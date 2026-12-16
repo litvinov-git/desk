@@ -34,6 +34,11 @@ impl Mask {
 }
 
 /// The mask of a character drawn here, `width` by `height` pixels, with light lines `light` thick.
+/// Whether a character is in the range drawn here; the dashes and diagonals in it are the font's still.
+pub(crate) fn covers(c: char) -> bool {
+    ('\u{2500}'..='\u{259f}').contains(&c)
+}
+
 pub(crate) fn draw(c: char, width: usize, height: usize, light: usize) -> Option<Vec<u8>> {
     let mut mask = Mask { width, height, pixels: vec![0; width * height] };
     match u32::from(c) {

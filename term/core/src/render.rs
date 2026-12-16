@@ -9,6 +9,7 @@ use swash::scale::image::{Content, Image};
 use crate::{
     Term, boxes,
     font::{Fonts, Metrics},
+    runs::{self, Run},
 };
 
 const ATLAS: i32 = 1024;
@@ -59,10 +60,19 @@ struct Glyph {
     color: bool,
 }
 
+/// What a glyph in the atlas was made from.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Key {
+    /// A character drawn alone, in a style.
+    Char(char, usize),
+    /// A glyph a face's shaping gave.
+    Shaped(usize, u16),
+}
+
 /// Glyphs packed in rows, left to right.
 #[derive(Default)]
 struct Atlas {
-    glyphs: HashMap<(char, usize), Option<Glyph>>,
+    glyphs: HashMap<Key, Option<Glyph>>,
     next: [i32; 2],
     row_height: i32,
 }
@@ -177,7 +187,7 @@ impl Renderer {
             let x = f32::from(cell.column) * m.width;
             let y = f32::from(cell.row) * m.height;
             let width = if cell.wide { 2.0 * m.width } else { m.width };
-            let mut fg = cell.fg;
+            let fg = runs::foreground(&frame, cell);
             if let Some(bg) = cell.bg {
                 solid(&mut batch.back, [x, y, width, m.height], bg);
             }
@@ -200,27 +210,8 @@ impl Renderer {
                             solid(&mut batch.back, rect, color);
                         }
                     }
-                    _ => {
-                        solid(&mut batch.back, [x, y, width, m.height], color);
-                        fg = cell.bg.unwrap_or(frame.background);
-                    }
+                    _ => solid(&mut batch.back, [x, y, width, m.height], color),
                 }
-            }
-            let alpha = if cell.faint { 0.5 } else { 1.0 };
-            for &c in &frame.chars[cell.text.clone()] {
-                let Some(glyph) = self.glyph(gl, &mut batch, size, c, cell.face) else { continue };
-                let [w, h] = glyph.size.map(|v| v as f32);
-                // Bitmap emoji may come larger than the cell.
-                let scale = if glyph.color { (m.height / h).min(width / w).min(1.0) } else { 1.0 };
-                let rect = [
-                    x + glyph.bearing[0] as f32 * scale,
-                    y + m.baseline - glyph.bearing[1] as f32 * scale,
-                    w * scale,
-                    h * scale,
-                ];
-                let atlas = ATLAS as f32;
-                let uv = [glyph.at[0] as f32, glyph.at[1] as f32, w, h].map(|v| v / atlas);
-                quad(&mut batch.front, rect, uv, fg, alpha, if glyph.color { COLOR } else { MASK });
             }
             if cell.underline {
                 solid(&mut batch.front, [x, y + m.underline.min(m.height - m.stroke), width, m.stroke], fg);
@@ -229,17 +220,60 @@ impl Renderer {
                 solid(&mut batch.front, [x, y + m.strikeout, width, m.stroke], fg);
             }
         }
+        for run in runs::cut(&frame, |c, style| self.fonts.face_of(c, style)) {
+            self.text(gl, &mut batch, size, &run);
+        }
         self.flush(gl, &mut batch, size);
         Ok(())
     }
 
+    /// The glyphs of a run: shaped together if there is more than one character to join.
+    fn text(&mut self, gl: &glow::Context, batch: &mut Batch, size: [f32; 2], run: &Run) {
+        let m = self.metrics;
+        let pen = [f32::from(run.column) * m.width, f32::from(run.row) * m.height + m.baseline];
+        let width = if run.wide { 2.0 * m.width } else { m.width };
+        match run.face {
+            Some(face) if run.text.chars().nth(1).is_some() => {
+                for shaped in self.fonts.shape(&run.text, face).iter() {
+                    if let Some(glyph) = self.glyph(gl, batch, size, Key::Shaped(face, shaped.glyph)) {
+                        let [right, up] = shaped.offset;
+                        let pen = [pen[0] + shaped.cell as f32 * m.width + right, pen[1] - up];
+                        self.place(batch, glyph, pen, width, run);
+                    }
+                }
+            }
+            _ => {
+                for c in run.text.chars() {
+                    if let Some(glyph) = self.glyph(gl, batch, size, Key::Char(c, run.style)) {
+                        self.place(batch, glyph, pen, width, run);
+                    }
+                }
+            }
+        }
+    }
+
+    fn place(&self, batch: &mut Batch, glyph: Glyph, [x, y]: [f32; 2], width: f32, run: &Run) {
+        let [w, h] = glyph.size.map(|v| v as f32);
+        // Bitmap emoji may come larger than the cell.
+        let scale = if glyph.color { (self.metrics.height / h).min(width / w).min(1.0) } else { 1.0 };
+        let rect = [x + glyph.bearing[0] as f32 * scale, y - glyph.bearing[1] as f32 * scale, w * scale, h * scale];
+        let atlas = ATLAS as f32;
+        let uv = [glyph.at[0] as f32, glyph.at[1] as f32, w, h].map(|v| v / atlas);
+        let alpha = if run.faint { 0.5 } else { 1.0 };
+        quad(&mut batch.front, rect, uv, run.fg, alpha, if glyph.color { COLOR } else { MASK });
+    }
+
     /// The glyph from the atlas, rasterized into it first if it is new. A full atlas is emptied,
     /// after drawing what already refers to it.
-    fn glyph(&mut self, gl: &glow::Context, batch: &mut Batch, size: [f32; 2], c: char, face: usize) -> Option<Glyph> {
-        if let Some(&glyph) = self.atlas.glyphs.get(&(c, face)) {
+    fn glyph(&mut self, gl: &glow::Context, batch: &mut Batch, size: [f32; 2], key: Key) -> Option<Glyph> {
+        if let Some(&glyph) = self.atlas.glyphs.get(&key) {
             return glyph;
         }
-        let glyph = self.image(c, face).and_then(|image| {
+        let image = match key {
+            Key::Char(c, style) => self.image(c, style),
+            Key::Shaped(face, glyph) => self.fonts.rasterize_glyph(face, glyph).filter(visible),
+        };
+        let glyph = image.and_then(|image| {
             let (w, h) = (image.placement.width as i32, image.placement.height as i32);
             // A pixel of space keeps the filtering from reaching the neighbour.
             let at = self.atlas.place(w + 1, h + 1).or_else(|| {
@@ -270,7 +304,7 @@ impl Renderer {
             let bearing = [image.placement.left, image.placement.top];
             Some(Glyph { at, size: [w, h], bearing, color })
         });
-        self.atlas.glyphs.insert((c, face), glyph);
+        self.atlas.glyphs.insert(key, glyph);
         glyph
     }
 
@@ -288,7 +322,7 @@ impl Renderer {
             image.data = data;
             return Some(image);
         }
-        self.fonts.rasterize(c, face).filter(|i| i.placement.width > 0 && i.placement.height > 0)
+        self.fonts.rasterize(c, face).filter(visible)
     }
 
     fn flush(&self, gl: &glow::Context, batch: &mut Batch, size: [f32; 2]) {
@@ -310,4 +344,8 @@ impl Renderer {
         }
         batch.back.clear();
     }
+}
+
+fn visible(image: &Image) -> bool {
+    image.placement.width > 0 && image.placement.height > 0
 }
