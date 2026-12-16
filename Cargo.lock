@@ -1201,6 +1201,7 @@ dependencies = [
  "glow",
  "glutin",
  "libc",
+ "smithay-clipboard",
  "term-core",
  "winit 0.30.13",
 ]

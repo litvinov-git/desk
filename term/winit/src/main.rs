@@ -2,6 +2,7 @@
 //! opens windows on request, and `desk-term --client [command args…]` asks it for one, or does it
 //! itself if there is no server.
 
+mod clipboard;
 mod daemon;
 mod gpu;
 mod keys;

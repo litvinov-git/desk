@@ -60,6 +60,25 @@ fn char_of(key: &Logical) -> Option<&str> {
     }
 }
 
+/// What a key means to the window itself rather than to the program.
+#[derive(Clone, Copy)]
+pub enum Command {
+    Copy,
+    Paste,
+    PastePrimary,
+}
+
+/// By the physical key, so that they are where they are in every layout.
+pub fn command(key: &KeyEvent, state: ModifiersState) -> Option<Command> {
+    let PhysicalKey::Code(code) = key.physical_key else { return None };
+    match (code, state.control_key(), state.shift_key()) {
+        (KeyCode::KeyC, true, true) => Some(Command::Copy),
+        (KeyCode::KeyV, true, true) => Some(Command::Paste),
+        (KeyCode::Insert, false, true) => Some(Command::PastePrimary),
+        _ => None,
+    }
+}
+
 pub fn event(key: &KeyEvent, state: ModifiersState) -> Option<Event> {
     let mut event = Event::new().ok()?;
     let action = match (key.state, key.repeat) {

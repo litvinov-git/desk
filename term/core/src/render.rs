@@ -182,6 +182,7 @@ impl Renderer {
         let mut rows = term.rows.update(&snapshot)?;
         let mut row_index = 0u16;
         while let Some(row) = rows.next() {
+            let selected = row.selection()?.map(|s| s.start_x..=s.end_x);
             let mut cells = term.cells.update(row)?;
             let mut column = 0u16;
             while let Some(cell) = cells.next() {
@@ -191,6 +192,7 @@ impl Renderer {
                     .viewport
                     .filter(|_| cursor.visible)
                     .is_some_and(|c| c.y == row_index && c.x - u16::from(c.at_wide_tail) == column);
+                let selected = selected.as_ref().is_some_and(|s| s.contains(&column));
                 column += 1;
 
                 let wide = cell.raw_cell()?.wide()?;
@@ -201,7 +203,8 @@ impl Renderer {
                 let style = cell.style()?;
                 let mut fg = cell.fg_color()?.unwrap_or(colors.foreground);
                 let mut bg = cell.bg_color()?;
-                if style.inverse {
+                // A selection shows as inverse video, undoing that of the cell.
+                if style.inverse != selected {
                     (fg, bg) = (bg.unwrap_or(colors.background), Some(fg));
                 }
                 if let Some(bg) = bg {

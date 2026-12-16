@@ -5,8 +5,10 @@ use ghostty_vt::{
     render::{CellIterator, RowIterator},
     screen::Screen,
     style::RgbColor,
-    terminal::{Mode, ScrollViewport},
+    terminal::{ClipboardLocation, Mode, ScrollViewport},
 };
+
+use crate::select::Pointer;
 
 const SCROLLBACK_BYTES: usize = 10 * 1024 * 1024;
 const FOREGROUND: RgbColor = RgbColor { r: 0xd0, g: 0xd0, b: 0xd0 };
@@ -19,14 +21,25 @@ pub struct Output {
     pub reply: Vec<u8>,
     /// The new title, if it changed.
     pub title: Option<String>,
+    /// What the program put on the clipboards, in order.
+    pub copies: Vec<Copy>,
+}
+
+/// Text a program put on a clipboard (OSC 52).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Copy {
+    /// On the primary selection rather than the clipboard.
+    pub primary: bool,
+    pub text: String,
 }
 
 pub struct Term {
     pub(crate) vt: Terminal,
     encoder: key::Encoder,
     mouse: mouse::Encoder,
+    pub(crate) pointer: Pointer,
     /// Of the last resize, in pixels.
-    cell: (u32, u32),
+    pub(crate) cell: (u32, u32),
     pub(crate) state: RenderState,
     pub(crate) rows: RowIterator,
     pub(crate) cells: CellIterator,
@@ -40,6 +53,7 @@ impl Term {
             vt,
             encoder: key::Encoder::new()?,
             mouse: mouse::Encoder::new()?,
+            pointer: Pointer::new()?,
             cell: (1, 1),
             state: RenderState::new()?,
             rows: RowIterator::new()?,
@@ -55,6 +69,12 @@ impl Term {
             match event {
                 Event::PtyWrite(bytes) => out.reply.extend(bytes),
                 Event::TitleChanged(title) => out.title = Some(title),
+                Event::ClipboardWrite(write) => {
+                    let text = write.contents.into_iter().find(|c| c.mime.starts_with("text/"));
+                    if let Some(text) = text.and_then(|c| String::from_utf8(c.data).ok()) {
+                        out.copies.push(Copy { primary: write.location != ClipboardLocation::Standard, text });
+                    }
+                }
                 _ => {}
             }
         }
@@ -74,6 +94,7 @@ impl Term {
         self.encoder.set_options_from_terminal(&self.vt);
         if self.encoder.encode_to_vec(event, &mut bytes).is_ok() && !bytes.is_empty() {
             self.vt.scroll_viewport(ScrollViewport::Bottom);
+            let _ = self.vt.set_selection(None);
         }
         bytes
     }
@@ -170,6 +191,13 @@ mod tests {
         term.feed(b"\x1b[?1000h\x1b[?1006h");
         assert_eq!(term.wheel(-1, (25.0, 45.0), none), b"\x1b[<64;3;3M");
         assert_eq!(term.wheel(1, (25.0, 45.0), none), b"\x1b[<65;3;3M");
+    }
+
+    #[test]
+    fn a_program_can_copy() {
+        let mut term = Term::new(80, 24).unwrap();
+        let out = term.feed(b"\x1b]52;c;aGk=\x07");
+        assert_eq!(out.copies, [Copy { primary: false, text: "hi".into() }]);
     }
 
     #[test]

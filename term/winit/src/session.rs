@@ -2,7 +2,7 @@
 
 use std::io;
 
-use term_core::Term;
+use term_core::{Copy, Term};
 
 use crate::{daemon::Launch, pty};
 
@@ -15,6 +15,8 @@ pub struct Session {
     pub grid: (u16, u16),
     /// What the program last called itself.
     pub title: Option<String>,
+    /// What the program copied, until a window takes it.
+    pub copies: Vec<Copy>,
 }
 
 /// What a [`Session::read`] found.
@@ -32,7 +34,7 @@ impl Session {
     ) -> io::Result<Self> {
         let term = Term::new(cols, rows).map_err(io::Error::other)?;
         let pty = pty::Pty::spawn(launch, cols, rows, wake)?;
-        Ok(Self { term, pty, grid: (cols, rows), title: None })
+        Ok(Self { term, pty, grid: (cols, rows), title: None, copies: Vec::new() })
     }
 
     /// Takes the waiting output.
@@ -43,6 +45,7 @@ impl Session {
             taken += bytes.len().max(pty::CHUNK / 16);
             let out = self.term.feed(&bytes);
             self.pty.write(out.reply);
+            self.copies.extend(out.copies);
             if out.title.is_some() {
                 self.title = out.title;
             }

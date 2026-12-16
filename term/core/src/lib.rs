@@ -5,8 +5,9 @@
 mod discover;
 mod font;
 mod render;
+mod select;
 mod term;
 
 pub use ghostty_vt::key;
 pub use render::Renderer;
-pub use term::{Output, Term};
+pub use term::{Copy, Output, Term};

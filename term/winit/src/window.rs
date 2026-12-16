@@ -1,14 +1,18 @@
 //! The windows, between their ptys and their terminals.
 
-use std::{collections::HashMap, num::NonZeroU32};
+use std::{
+    collections::HashMap,
+    num::NonZeroU32,
+    time::{Duration, Instant},
+};
 
 use glow::HasContext;
 use glutin::{api::egl::surface::Surface, surface::WindowSurface};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalSize},
-    event::{MouseScrollDelta, WindowEvent},
-    event_loop::{ActiveEventLoop, EventLoopProxy},
+    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy},
     keyboard::ModifiersState,
     platform::wayland::WindowAttributesExtWayland,
     raw_window_handle::{HasDisplayHandle, HasWindowHandle},
@@ -16,6 +20,7 @@ use winit::{
 };
 
 use crate::{
+    clipboard::Clipboard,
     daemon::{Launch, Request},
     gpu::Gpu,
     keys,
@@ -25,6 +30,8 @@ use crate::{
 
 /// Lines per notch of the wheel, unless the program reads the wheel itself: then a notch is one report.
 const WHEEL_LINES: f64 = 3.0;
+/// Between the lines that come by while a selection is dragged beyond the window.
+const PULL: Duration = Duration::from_millis(50);
 
 #[derive(Debug)]
 pub enum Wake {
@@ -44,6 +51,8 @@ struct View {
     modifiers: ModifiersState,
     /// Where the pointer was last, in pixels.
     pointer: (f32, f32),
+    /// The left button is held, selecting.
+    dragging: bool,
     /// Scroll not yet amounting to a line.
     scrolled: f64,
 }
@@ -54,6 +63,11 @@ pub struct App {
     server: bool,
     proxy: EventLoopProxy<Wake>,
     gpu: Option<Gpu>,
+    /// Made with `gpu`, on the same display.
+    clipboard: Option<Clipboard>,
+    /// The start that click times count from, and when a drag beyond a window next scrolls.
+    started: Instant,
+    pull: Instant,
     views: HashMap<u64, View>,
     next: u64,
     /// A server's shell in waiting, and what the next one is to be like.
@@ -89,9 +103,22 @@ impl View {
         Ok(())
     }
 
+    fn paste(&mut self, clipboard: &Clipboard, primary: bool) {
+        if let Some(text) = clipboard.load(primary) {
+            let bytes = self.session.term.paste(&text);
+            self.session.pty.write(bytes);
+            self.window.request_redraw();
+        }
+    }
+
     /// Takes the waiting output; whether some is left.
-    fn read(&mut self) -> bool {
+    fn read(&mut self, clipboard: Option<&Clipboard>) -> bool {
         let read = self.session.read();
+        for copy in self.session.copies.drain(..) {
+            if let Some(clipboard) = clipboard {
+                clipboard.store(copy.primary, copy.text);
+            }
+        }
         if read.any {
             if let Some(title) = &self.session.title {
                 self.window.set_title(title);
@@ -120,6 +147,9 @@ impl App {
             server,
             proxy,
             gpu: None,
+            clipboard: None,
+            started: Instant::now(),
+            pull: Instant::now(),
             views: HashMap::new(),
             next: 0,
             spare: None,
@@ -134,6 +164,8 @@ impl App {
             let display = events.display_handle().map_err(|e| e.to_string())?.as_raw();
             // SAFETY: the event loop's display lives until the loop ends, and `exiting` drops this then.
             self.gpu = Some(unsafe { Gpu::new(display) }?);
+            // SAFETY: as above; `exiting` drops this too.
+            self.clipboard = unsafe { Clipboard::new(display) };
         }
         self.gpu.as_mut().ok_or_else(|| "no GL".into())
     }
@@ -182,8 +214,15 @@ impl App {
         let (width, height) = non_zero(window.inner_size());
         // SAFETY: the view holds the window and drops the surface first.
         let surface = unsafe { gpu.surface(handle, width, height) }?;
-        let mut view =
-            View { surface, window, session, modifiers: ModifiersState::empty(), pointer: (0.0, 0.0), scrolled: 0.0 };
+        let mut view = View {
+            surface,
+            window,
+            session,
+            modifiers: ModifiersState::empty(),
+            pointer: (0.0, 0.0),
+            dragging: false,
+            scrolled: 0.0,
+        };
         view.fit(gpu)?;
         if let Some(title) = &view.session.title {
             view.window.set_title(title);
@@ -258,7 +297,7 @@ impl ApplicationHandler<Wake> for App {
             Wake::Output(id) => {
                 let more = match &mut self.spare {
                     Some(spare) if spare.id == id => spare.session.read().more,
-                    _ => self.views.get_mut(&id).is_some_and(View::read),
+                    _ => self.views.get_mut(&id).is_some_and(|view| view.read(self.clipboard.as_ref())),
                 };
                 if more {
                     let _ = self.proxy.send_event(Wake::Output(id));
@@ -297,7 +336,22 @@ impl ApplicationHandler<Wake> for App {
                 Ok(())
             }
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => {
-                if let Some(event) = keys::event(&event, view.modifiers) {
+                if let Some(command) = keys::command(&event, view.modifiers) {
+                    if let Some(clipboard) = &self.clipboard
+                        && event.state == ElementState::Pressed
+                        && !event.repeat
+                    {
+                        match command {
+                            keys::Command::Copy => {
+                                if let Some(text) = view.session.term.selected() {
+                                    clipboard.store(false, text);
+                                }
+                            }
+                            keys::Command::Paste => view.paste(clipboard, false),
+                            keys::Command::PastePrimary => view.paste(clipboard, true),
+                        }
+                    }
+                } else if let Some(event) = keys::event(&event, view.modifiers) {
                     let bytes = view.session.term.key(&event);
                     if !bytes.is_empty() {
                         view.session.pty.write(bytes);
@@ -308,6 +362,31 @@ impl ApplicationHandler<Wake> for App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 view.pointer = (position.x as f32, position.y as f32);
+                if view.dragging {
+                    view.window.request_redraw();
+                    view.session.term.drag(view.pointer, view.modifiers.alt_key()).map_err(|e| e.to_string())
+                } else {
+                    Ok(())
+                }
+            }
+            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
+                view.dragging = state == ElementState::Pressed;
+                view.window.request_redraw();
+                let term = &mut view.session.term;
+                if view.dragging {
+                    term.press(view.pointer, self.started.elapsed()).map_err(|e| e.to_string())
+                } else {
+                    let released = term.release().map_err(|e| e.to_string());
+                    if let (Some(clipboard), Some(text)) = (&self.clipboard, term.selected()) {
+                        clipboard.store(true, text);
+                    }
+                    released
+                }
+            }
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Middle, .. } => {
+                if let Some(clipboard) = &self.clipboard {
+                    view.paste(clipboard, true);
+                }
                 Ok(())
             }
             WindowEvent::MouseWheel { delta, .. } => {
@@ -337,8 +416,26 @@ impl ApplicationHandler<Wake> for App {
         }
     }
 
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        let pulled = self.views.values_mut().find(|v| v.dragging && v.session.term.pull(v.pointer) != 0);
+        let Some(view) = pulled else {
+            events.set_control_flow(ControlFlow::Wait);
+            return;
+        };
+        let now = Instant::now();
+        if now >= self.pull {
+            if let Err(error) = view.session.term.drag_beyond(view.pointer, view.modifiers.alt_key()) {
+                eprintln!("desk-term: {error}");
+            }
+            view.window.request_redraw();
+            self.pull = now + PULL;
+        }
+        events.set_control_flow(ControlFlow::WaitUntil(self.pull));
+    }
+
     fn exiting(&mut self, _: &ActiveEventLoop) {
         // Before the display goes.
+        self.clipboard = None;
         if let Some(gpu) = &self.gpu {
             let _ = gpu.release();
         }
