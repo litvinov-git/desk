@@ -80,10 +80,6 @@ impl Fonts {
         })
     }
 
-    pub fn set_size(&mut self, size: f32) {
-        self.size = size;
-    }
-
     pub fn metrics(&self) -> Metrics {
         let font = self.regular.font().expect("checked on load");
         let m = font.metrics(&[]).scale(self.size);

@@ -4,12 +4,24 @@ A minimal Wayland terminal, and the base of a compositor-level client for Rex (S
 
 - `core/` (package `term-core`): libghostty's state (`Term`) and its drawing with `glow` (`Renderer`). It takes
   bytes and a GL context: no window, no pty, so another host can use it. Keep it that way.
-- `winit/` (package `desk-term`): the window (winit, glutin), the shell on a pty, winit keys to libghostty's.
+- `winit/` (package `desk-term`): the windows (winit, glutin), the shells on ptys, winit keys to libghostty's,
+  and the server.
 
 It is not egui, so it takes nothing from deskkit; its colours and font size are constants for now.
 
 libghostty comes from the `ghostty-vt` crate (a fork of `libghostty-rs`), pinned exactly: it downloads the
 official libghostty-vt release by hash on the first build and builds it with Zig 0.17.
+
+## One process or one per window
+`desk-term` alone is a process with one window. `desk-term --server` stays and opens windows for
+`desk-term --client`, which does it itself if there is no server. Both run the same `window::App`; all windows
+share one GL context (`winit/src/gpu.rs`), made without a window so a server has it, the regular font and the
+shaders ready. In a server nothing is freed by the process ending: closing a window must hang up its terminal
+(`Pty`'s drop). Programs in a server's windows are its descendants, not the client's.
+
+The program is started before its window is made, at the last grid known, so that it loads meanwhile. A server
+goes further and keeps a spare shell (`winit/src/spare.rs`) for the next plain window: no command, the home
+directory, the same environment, zsh's files unchanged. Anything else gets a fresh shell.
 
 ## For another host of `term-core`
 - `Term` is neither `Send` nor `Sync`: it lives on one thread.

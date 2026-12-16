@@ -164,12 +164,6 @@ impl Renderer {
         }
     }
 
-    pub fn set_font_size(&mut self, pixels: f32) {
-        self.fonts.set_size(pixels);
-        self.metrics = self.fonts.metrics();
-        self.atlas = Atlas::default();
-    }
-
     /// Width and height of a cell in pixels.
     pub fn cell(&self) -> (u32, u32) {
         (self.metrics.width as u32, self.metrics.height as u32)

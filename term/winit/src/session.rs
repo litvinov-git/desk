@@ -1,0 +1,52 @@
+//! A program and the terminal it writes to, with or without a window.
+
+use std::io;
+
+use term_core::Term;
+
+use crate::{daemon::Launch, pty};
+
+/// Output taken between two looks at the windows' own events.
+const BURST: usize = 4 * 1024 * 1024;
+
+pub struct Session {
+    pub term: Term,
+    pub pty: pty::Pty,
+    pub grid: (u16, u16),
+    /// What the program last called itself.
+    pub title: Option<String>,
+}
+
+/// What a [`Session::read`] found.
+pub struct Read {
+    pub any: bool,
+    /// Some is left.
+    pub more: bool,
+}
+
+impl Session {
+    pub fn start(
+        launch: &Launch,
+        (cols, rows): (u16, u16),
+        wake: impl Fn(bool) + Clone + Send + 'static,
+    ) -> io::Result<Self> {
+        let term = Term::new(cols, rows).map_err(io::Error::other)?;
+        let pty = pty::Pty::spawn(launch, cols, rows, wake)?;
+        Ok(Self { term, pty, grid: (cols, rows), title: None })
+    }
+
+    /// Takes the waiting output.
+    pub fn read(&mut self) -> Read {
+        let mut taken = 0;
+        while taken < BURST {
+            let Ok(bytes) = self.pty.output.try_recv() else { break };
+            taken += bytes.len().max(pty::CHUNK / 16);
+            let out = self.term.feed(&bytes);
+            self.pty.write(out.reply);
+            if out.title.is_some() {
+                self.title = out.title;
+            }
+        }
+        Read { any: taken > 0, more: taken >= BURST }
+    }
+}
