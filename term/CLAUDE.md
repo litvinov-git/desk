@@ -26,6 +26,8 @@ directory, the same environment, zsh's files unchanged. Anything else gets a fre
 
 ## For another host of `term-core`
 - `Term` is neither `Send` nor `Sync`: it lives on one thread.
+- While `Term::held` answers, the screen stays at the frame the hold began with (mode 2026). libghostty has no
+  clock: the host ends a hold that lasts (`Term::end_hold`).
 - `Renderer` needs GLES 3, draws over the current viewport, and leaves its program, texture, buffer and blending
   set.
 - `Renderer::new`, the first bold or italic and the first use of a character the font lacks ask fontconfig and

@@ -2,11 +2,7 @@
 
 use std::collections::HashMap;
 
-use ghostty_vt::{
-    render::CursorVisualStyle,
-    screen::CellWide,
-    style::{RgbColor, Underline},
-};
+use ghostty_vt::{render::CursorVisualStyle, style::RgbColor};
 use glow::HasContext;
 use swash::scale::image::{Content, Image};
 
@@ -171,100 +167,67 @@ impl Renderer {
 
     /// Draws the terminal over the whole current viewport, which is `size` pixels.
     pub fn draw(&mut self, gl: &glow::Context, term: &mut Term, size: (u32, u32)) -> ghostty_vt::error::Result<()> {
-        let snapshot = term.state.update(&term.vt)?;
-        let colors = snapshot.colors()?;
-        let cursor = snapshot.cursor()?;
+        let frame = term.frame()?;
         let m = self.metrics;
         let size = [size.0 as f32, size.1 as f32];
         let mut batch = Batch::default();
-        solid(&mut batch.back, [0.0, 0.0, size[0], size[1]], colors.background);
+        solid(&mut batch.back, [0.0, 0.0, size[0], size[1]], frame.background);
 
-        let mut rows = term.rows.update(&snapshot)?;
-        let mut row_index = 0u16;
-        while let Some(row) = rows.next() {
-            let selected = row.selection()?.map(|s| s.start_x..=s.end_x);
-            let mut cells = term.cells.update(row)?;
-            let mut column = 0u16;
-            while let Some(cell) = cells.next() {
-                let x = f32::from(column) * m.width;
-                let y = f32::from(row_index) * m.height;
-                let at_cursor = cursor
-                    .viewport
-                    .filter(|_| cursor.visible)
-                    .is_some_and(|c| c.y == row_index && c.x - u16::from(c.at_wide_tail) == column);
-                let selected = selected.as_ref().is_some_and(|s| s.contains(&column));
-                column += 1;
-
-                let wide = cell.raw_cell()?.wide()?;
-                if matches!(wide, CellWide::SpacerTail | CellWide::SpacerHead) {
-                    continue;
-                }
-                let width = if wide == CellWide::Wide { 2.0 * m.width } else { m.width };
-                let style = cell.style()?;
-                let mut fg = cell.fg_color()?.unwrap_or(colors.foreground);
-                let mut bg = cell.bg_color()?;
-                // A selection shows as inverse video, undoing that of the cell.
-                if style.inverse != selected {
-                    (fg, bg) = (bg.unwrap_or(colors.background), Some(fg));
-                }
-                if let Some(bg) = bg {
-                    solid(&mut batch.back, [x, y, width, m.height], bg);
-                }
-                if at_cursor {
-                    let color = colors.cursor.unwrap_or(colors.foreground);
-                    let line = m.stroke.max(2.0);
-                    match cursor.visual_style {
-                        CursorVisualStyle::Bar => solid(&mut batch.back, [x, y, line, m.height], color),
-                        CursorVisualStyle::Underline => {
-                            solid(&mut batch.back, [x, y + m.height - line, width, line], color);
-                        }
-                        CursorVisualStyle::BlockHollow => {
-                            let l = m.stroke;
-                            for rect in [
-                                [x, y, width, l],
-                                [x, y + m.height - l, width, l],
-                                [x, y, l, m.height],
-                                [x + width - l, y, l, m.height],
-                            ] {
-                                solid(&mut batch.back, rect, color);
-                            }
-                        }
-                        _ => {
-                            solid(&mut batch.back, [x, y, width, m.height], color);
-                            fg = bg.unwrap_or(colors.background);
+        for cell in &frame.cells {
+            let x = f32::from(cell.column) * m.width;
+            let y = f32::from(cell.row) * m.height;
+            let width = if cell.wide { 2.0 * m.width } else { m.width };
+            let mut fg = cell.fg;
+            if let Some(bg) = cell.bg {
+                solid(&mut batch.back, [x, y, width, m.height], bg);
+            }
+            if let Some(cursor) = frame.cursor.as_ref().filter(|c| (c.column, c.row) == (cell.column, cell.row)) {
+                let color = cursor.color;
+                let line = m.stroke.max(2.0);
+                match cursor.style {
+                    CursorVisualStyle::Bar => solid(&mut batch.back, [x, y, line, m.height], color),
+                    CursorVisualStyle::Underline => {
+                        solid(&mut batch.back, [x, y + m.height - line, width, line], color);
+                    }
+                    CursorVisualStyle::BlockHollow => {
+                        let l = m.stroke;
+                        for rect in [
+                            [x, y, width, l],
+                            [x, y + m.height - l, width, l],
+                            [x, y, l, m.height],
+                            [x + width - l, y, l, m.height],
+                        ] {
+                            solid(&mut batch.back, rect, color);
                         }
                     }
-                }
-                if style.invisible {
-                    continue;
-                }
-                let alpha = if style.faint { 0.5 } else { 1.0 };
-                let face = usize::from(style.bold) | usize::from(style.italic) << 1;
-                if cell.graphemes_len()? > 0 {
-                    for c in cell.graphemes()?.into_iter().filter(|&c| c != ' ') {
-                        let Some(glyph) = self.glyph(gl, &mut batch, size, c, face) else { continue };
-                        let [w, h] = glyph.size.map(|v| v as f32);
-                        // Bitmap emoji may come larger than the cell.
-                        let scale = if glyph.color { (m.height / h).min(width / w).min(1.0) } else { 1.0 };
-                        let rect = [
-                            x + glyph.bearing[0] as f32 * scale,
-                            y + m.baseline - glyph.bearing[1] as f32 * scale,
-                            w * scale,
-                            h * scale,
-                        ];
-                        let atlas = ATLAS as f32;
-                        let uv = [glyph.at[0] as f32, glyph.at[1] as f32, w, h].map(|v| v / atlas);
-                        quad(&mut batch.front, rect, uv, fg, alpha, if glyph.color { COLOR } else { MASK });
+                    _ => {
+                        solid(&mut batch.back, [x, y, width, m.height], color);
+                        fg = cell.bg.unwrap_or(frame.background);
                     }
-                }
-                if style.underline != Underline::None {
-                    solid(&mut batch.front, [x, y + m.underline.min(m.height - m.stroke), width, m.stroke], fg);
-                }
-                if style.strikethrough {
-                    solid(&mut batch.front, [x, y + m.strikeout, width, m.stroke], fg);
                 }
             }
-            row_index += 1;
+            let alpha = if cell.faint { 0.5 } else { 1.0 };
+            for &c in &frame.chars[cell.text.clone()] {
+                let Some(glyph) = self.glyph(gl, &mut batch, size, c, cell.face) else { continue };
+                let [w, h] = glyph.size.map(|v| v as f32);
+                // Bitmap emoji may come larger than the cell.
+                let scale = if glyph.color { (m.height / h).min(width / w).min(1.0) } else { 1.0 };
+                let rect = [
+                    x + glyph.bearing[0] as f32 * scale,
+                    y + m.baseline - glyph.bearing[1] as f32 * scale,
+                    w * scale,
+                    h * scale,
+                ];
+                let atlas = ATLAS as f32;
+                let uv = [glyph.at[0] as f32, glyph.at[1] as f32, w, h].map(|v| v / atlas);
+                quad(&mut batch.front, rect, uv, fg, alpha, if glyph.color { COLOR } else { MASK });
+            }
+            if cell.underline {
+                solid(&mut batch.front, [x, y + m.underline.min(m.height - m.stroke), width, m.stroke], fg);
+            }
+            if cell.strikethrough {
+                solid(&mut batch.front, [x, y + m.strikeout, width, m.stroke], fg);
+            }
         }
         self.flush(gl, &mut batch, size);
         Ok(())

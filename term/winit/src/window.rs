@@ -32,6 +32,8 @@ use crate::{
 const WHEEL_LINES: f64 = 3.0;
 /// Between the lines that come by while a selection is dragged beyond the window.
 const PULL: Duration = Duration::from_millis(50);
+/// How long a program may hold the screen still for a frame.
+const HOLD: Duration = Duration::from_secs(1);
 
 #[derive(Debug)]
 pub enum Wake {
@@ -53,6 +55,8 @@ struct View {
     pointer: (f32, f32),
     /// The left button is held, selecting.
     dragging: bool,
+    /// The program's hold on the screen, by number, and when it is ended for it.
+    hold: Option<(u64, Instant)>,
     /// Scroll not yet amounting to a line.
     scrolled: f64,
 }
@@ -114,6 +118,10 @@ impl View {
     /// Takes the waiting output; whether some is left.
     fn read(&mut self, clipboard: Option<&Clipboard>) -> bool {
         let read = self.session.read();
+        let held = self.session.term.held();
+        if held != self.hold.map(|(number, _)| number) {
+            self.hold = held.map(|number| (number, Instant::now() + HOLD));
+        }
         for copy in self.session.copies.drain(..) {
             if let Some(clipboard) = clipboard {
                 clipboard.store(copy.primary, copy.text);
@@ -221,6 +229,7 @@ impl App {
             modifiers: ModifiersState::empty(),
             pointer: (0.0, 0.0),
             dragging: false,
+            hold: None,
             scrolled: 0.0,
         };
         view.fit(gpu)?;
@@ -416,21 +425,33 @@ impl ApplicationHandler<Wake> for App {
         }
     }
 
+    /// Does what is due by the clock, and sleeps until the next of it.
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
-        let pulled = self.views.values_mut().find(|v| v.dragging && v.session.term.pull(v.pointer) != 0);
-        let Some(view) = pulled else {
-            events.set_control_flow(ControlFlow::Wait);
-            return;
-        };
         let now = Instant::now();
-        if now >= self.pull {
-            if let Err(error) = view.session.term.drag_beyond(view.pointer, view.modifiers.alt_key()) {
-                eprintln!("desk-term: {error}");
+        let mut next: Option<Instant> = None;
+        let mut wake = |at: Instant| next = Some(next.map_or(at, |next| next.min(at)));
+        for view in self.views.values_mut() {
+            if let Some((_, end)) = view.hold {
+                if now >= end {
+                    view.hold = None;
+                    view.session.term.end_hold();
+                    view.window.request_redraw();
+                } else {
+                    wake(end);
+                }
             }
-            view.window.request_redraw();
-            self.pull = now + PULL;
+            if view.dragging && view.session.term.pull(view.pointer) != 0 {
+                if now >= self.pull {
+                    if let Err(error) = view.session.term.drag_beyond(view.pointer, view.modifiers.alt_key()) {
+                        eprintln!("desk-term: {error}");
+                    }
+                    view.window.request_redraw();
+                    self.pull = now + PULL;
+                }
+                wake(self.pull);
+            }
         }
-        events.set_control_flow(ControlFlow::WaitUntil(self.pull));
+        events.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
     fn exiting(&mut self, _: &ActiveEventLoop) {

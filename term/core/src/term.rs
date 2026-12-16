@@ -1,14 +1,21 @@
 //! libghostty's terminal and key encoder.
 
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
 use ghostty_vt::{
-    Event, RenderState, Terminal, TerminalOptions, key, mouse,
-    render::{CellIterator, RowIterator},
+    Event, Terminal, TerminalOptions, key, mouse,
     screen::Screen,
     style::RgbColor,
     terminal::{ClipboardLocation, Mode, ScrollViewport},
 };
 
-use crate::select::Pointer;
+use crate::{
+    frame::{Frame, Reader},
+    select::Pointer,
+};
 
 const SCROLLBACK_BYTES: usize = 10 * 1024 * 1024;
 const FOREGROUND: RgbColor = RgbColor { r: 0xd0, g: 0xd0, b: 0xd0 };
@@ -40,24 +47,35 @@ pub struct Term {
     pub(crate) pointer: Pointer,
     /// Of the last resize, in pixels.
     pub(crate) cell: (u32, u32),
-    pub(crate) state: RenderState,
-    pub(crate) rows: RowIterator,
-    pub(crate) cells: CellIterator,
+    /// Shared with the terminal's callback, which reads the frame a hold leaves up.
+    reader: Rc<RefCell<Reader>>,
+    holds: Rc<Cell<u64>>,
+    size: (u16, u16),
 }
 
 impl Term {
     pub fn new(cols: u16, rows: u16) -> ghostty_vt::error::Result<Self> {
         let mut vt = Terminal::new(TerminalOptions { cols, rows, max_scrollback: SCROLLBACK_BYTES })?;
         vt.set_default_fg_color(Some(FOREGROUND))?.set_default_bg_color(Some(BACKGROUND))?;
+        let reader = Rc::new(RefCell::new(Reader::new()?));
+        let holds = Rc::new(Cell::new(0));
+        let (held, count) = (reader.clone(), holds.clone());
+        vt.set_render_hold(Some(Box::new(move |vt, begins| {
+            if begins {
+                // A failure leaves the frame before, which is whole too.
+                let _ = held.borrow_mut().read(vt);
+                count.set(count.get() + 1);
+            }
+        })));
         Ok(Self {
             vt,
             encoder: key::Encoder::new()?,
             mouse: mouse::Encoder::new()?,
             pointer: Pointer::new()?,
             cell: (1, 1),
-            state: RenderState::new()?,
-            rows: RowIterator::new()?,
-            cells: CellIterator::new()?,
+            reader,
+            holds,
+            size: (cols, rows),
         })
     }
 
@@ -84,6 +102,11 @@ impl Term {
     /// The cell size is in pixels, for the programs that ask.
     pub fn resize(&mut self, cols: u16, rows: u16, cell: (u32, u32)) -> ghostty_vt::error::Result<()> {
         self.cell = (cell.0.max(1), cell.1.max(1));
+        // A frame held for another size would not fit.
+        if self.size != (cols, rows) {
+            self.size = (cols, rows);
+            self.end_hold();
+        }
         self.vt.resize(cols, rows, cell.0, cell.1)
     }
 
@@ -97,6 +120,25 @@ impl Term {
             let _ = self.vt.set_selection(None);
         }
         bytes
+    }
+
+    /// While the program writes a frame it wants shown all at once (mode 2026), the number of that
+    /// hold; the screen shows what was there when it began. A program may never end it: the caller is
+    /// to, with [`Term::end_hold`], after a second or so.
+    pub fn held(&self) -> Option<u64> {
+        self.vt.mode(Mode::SYNC_OUTPUT).unwrap_or(false).then(|| self.holds.get())
+    }
+
+    pub fn end_hold(&mut self) {
+        let _ = self.vt.set_mode(Mode::SYNC_OUTPUT, false);
+    }
+
+    /// What is to be on screen now.
+    pub(crate) fn frame(&mut self) -> ghostty_vt::error::Result<std::cell::Ref<'_, Frame>> {
+        if self.held().is_none() {
+            self.reader.borrow_mut().read(&self.vt)?;
+        }
+        Ok(std::cell::Ref::map(self.reader.borrow(), |reader| &reader.frame))
     }
 
     /// Whether the program has asked for the mouse, so that the wheel is its to read.
@@ -191,6 +233,24 @@ mod tests {
         term.feed(b"\x1b[?1000h\x1b[?1006h");
         assert_eq!(term.wheel(-1, (25.0, 45.0), none), b"\x1b[<64;3;3M");
         assert_eq!(term.wheel(1, (25.0, 45.0), none), b"\x1b[<65;3;3M");
+    }
+
+    #[test]
+    fn a_held_frame_stays_until_the_program_is_done() {
+        let shown = |term: &mut Term| term.frame().unwrap().chars.iter().collect::<String>();
+        let mut term = Term::new(80, 24).unwrap();
+        // The hold begins in the middle of what was read: what came before it shows.
+        term.feed(b"a\x1b[?2026hb");
+        assert_eq!(shown(&mut term), "a");
+        let first = term.held();
+        assert!(first.is_some());
+        // One ends and the next begins at once: another hold, with the finished frame.
+        term.feed(b"c\x1b[?2026l\x1b[?2026hd");
+        assert_eq!(shown(&mut term), "abc");
+        assert_ne!(term.held(), first);
+        term.end_hold();
+        assert_eq!(term.held(), None);
+        assert_eq!(shown(&mut term), "abcd");
     }
 
     #[test]

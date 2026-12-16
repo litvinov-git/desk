@@ -5,6 +5,7 @@
 mod boxes;
 mod discover;
 mod font;
+mod frame;
 mod render;
 mod select;
 mod term;

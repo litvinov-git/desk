@@ -10,7 +10,6 @@
 - a new window in the current directory
 - ask before closing a window with a running program
 - the text pointer over the window; the bell
-- synchronized output (mode 2026), so full-screen programs do not tear
 - cursor blink, IME, kitty graphics
 - curly, double, dotted and dashed underlines (drawn single now), underline colour
 - colours and font from the desktop's theme
