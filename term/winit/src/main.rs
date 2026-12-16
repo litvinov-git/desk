@@ -44,6 +44,9 @@ fn run(mut command: Vec<OsString>) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    // The compositor runs the file it checked (`/proc/self/fd/N`), which would name the process after the number.
+    // Safety: the name is a C string that outlives the call.
+    unsafe { libc::prctl(libc::PR_SET_NAME, c"desk-term".as_ptr()) };
     match run(std::env::args_os().skip(1).collect()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
