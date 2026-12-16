@@ -25,7 +25,7 @@ use winit::{
 use crate::{keys, pty};
 
 /// In logical pixels.
-const FONT_SIZE: f64 = 14.0;
+const FONT_SIZE: f64 = 19.0;
 /// Lines per notch of the wheel.
 const WHEEL_LINES: f64 = 3.0;
 /// Output taken between two looks at the window's own events.

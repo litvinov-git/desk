@@ -15,5 +15,5 @@ official libghostty-vt release by hash on the first build and builds it with Zig
 - `Term` is neither `Send` nor `Sync`: it lives on one thread.
 - `Renderer` needs GLES 3, draws over the current viewport, and leaves its program, texture, buffer and blending
   set.
-- `Renderer::new` and the first use of a character the font lacks run `fc-match` and read files, on the calling
-  thread.
+- `Renderer::new`, the first bold or italic and the first use of a character the font lacks ask fontconfig and
+  map files, on the calling thread.

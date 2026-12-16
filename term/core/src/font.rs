@@ -1,25 +1,37 @@
-//! The monospace font, found through fontconfig, with fallbacks for what it lacks.
+//! The monospace font, found through fontconfig, with fallbacks for what it lacks. A face is looked up
+//! and mapped when something first needs it, so a window waits only for the regular one.
 
-use std::{collections::HashMap, process::Command};
+use std::{collections::HashMap, fs::File};
 
+use memmap2::Mmap;
 use swash::{
     FontRef,
     scale::{Render, ScaleContext, Source, StrikeWith, image::Image},
     zeno::Format,
 };
 
+use crate::discover;
+
+/// As rio is set up; the desktop's theme is to say this later.
+const FAMILY: &str = "JetBrainsMono Nerd Font";
+/// Regular, bold, italic, bold italic.
+const STYLES: [&str; 4] = [":semibold", ":bold", ":semibold:italic", ":bold:italic"];
+const REGULAR: usize = 0;
+
 struct Face {
-    data: Vec<u8>,
+    data: Mmap,
     index: usize,
 }
 
 impl Face {
     /// The best match for a fontconfig pattern.
     fn matching(pattern: &str) -> Option<Self> {
-        let out = Command::new("fc-match").args(["-f", "%{index}\n%{file}", pattern]).output().ok()?;
-        let out = String::from_utf8(out.stdout).ok()?;
-        let (index, file) = out.split_once('\n')?;
-        let face = Self { data: std::fs::read(file).ok()?, index: index.parse().ok()? };
+        let (file, index) = discover::best(pattern)?;
+        let file = File::open(file).ok()?;
+        // SAFETY: an installed font is replaced by renaming over it, not rewritten, so the bytes under
+        // the mapping do not change.
+        let data = unsafe { Mmap::map(&file) }.ok()?;
+        let face = Self { data, index };
         face.font().is_some().then_some(face)
     }
 
@@ -44,18 +56,28 @@ pub(crate) struct Metrics {
 }
 
 pub(crate) struct Fonts {
-    /// Regular, bold, italic, bold italic, then the fallbacks as they are needed.
-    faces: Vec<Face>,
-    fallbacks: HashMap<char, Option<usize>>,
+    regular: Face,
+    /// Bold, italic and bold italic, once asked for; `None` inside if the lookup failed.
+    styles: [Option<Option<Face>>; 3],
+    /// Faces for the characters the family lacks.
+    fallbacks: Vec<Face>,
+    /// Which of the fallbacks has a character, if any.
+    found: HashMap<char, Option<usize>>,
     context: ScaleContext,
     size: f32,
 }
 
 impl Fonts {
     pub fn new(size: f32) -> Option<Self> {
-        let styles = ["", ":bold", ":italic", ":bold:italic"];
-        let faces = styles.iter().map(|s| Face::matching(&format!("monospace{s}"))).collect::<Option<_>>()?;
-        Some(Self { faces, fallbacks: HashMap::new(), context: ScaleContext::new(), size })
+        let regular = Face::matching(&format!("{FAMILY}{}", STYLES[REGULAR]))?;
+        Some(Self {
+            regular,
+            styles: [None, None, None],
+            fallbacks: Vec::new(),
+            found: HashMap::new(),
+            context: ScaleContext::new(),
+            size,
+        })
     }
 
     pub fn set_size(&mut self, size: f32) {
@@ -63,7 +85,7 @@ impl Fonts {
     }
 
     pub fn metrics(&self) -> Metrics {
-        let font = self.faces[0].font().expect("checked on load");
+        let font = self.regular.font().expect("checked on load");
         let m = font.metrics(&[]).scale(self.size);
         let advance = font.glyph_metrics(&[]).scale(self.size).advance_width(font.charmap().map('M'));
         let baseline = (m.ascent + m.leading / 2.0).round();
@@ -79,32 +101,38 @@ impl Fonts {
 
     /// The image of a character in a style (bit 0 bold, bit 1 italic).
     pub fn rasterize(&mut self, c: char, style: usize) -> Option<Image> {
-        let (face, glyph) = match self.faces[style].glyph(c) {
-            Some(glyph) => (style, glyph),
+        if style != REGULAR {
+            self.styles[style - 1].get_or_insert_with(|| Face::matching(&format!("{FAMILY}{}", STYLES[style])));
+        }
+        let styled = match style {
+            REGULAR => Some(&self.regular),
+            _ => self.styles[style - 1].as_ref().and_then(Option::as_ref),
+        };
+        // The style's face, else the regular one, else another font's.
+        let (face, glyph) = match styled.into_iter().chain([&self.regular]).find_map(|f| Some((f, f.glyph(c)?))) {
+            Some(found) => found,
             None => {
-                let face = self.fallback(c)?;
-                (face, self.faces[face].glyph(c)?)
+                let at = fallback(&mut self.fallbacks, &mut self.found, c)?;
+                let face = &self.fallbacks[at];
+                (face, face.glyph(c)?)
             }
         };
-        let font = self.faces[face].font()?;
-        let mut scaler = self.context.builder(font).size(self.size).hint(true).build();
+        let font = face.font()?;
+        let mut scaler = self.context.builder(font).size(self.size).hint(false).build();
         Render::new(&[Source::ColorOutline(0), Source::ColorBitmap(StrikeWith::BestFit), Source::Outline])
             .format(Format::Alpha)
             .render(&mut scaler, glyph)
     }
+}
 
-    fn fallback(&mut self, c: char) -> Option<usize> {
-        if let Some(&face) = self.fallbacks.get(&c) {
-            return face;
-        }
+fn fallback(faces: &mut Vec<Face>, found: &mut HashMap<char, Option<usize>>, c: char) -> Option<usize> {
+    *found.entry(c).or_insert_with(|| {
         // A face already loaded for another character often has this one too.
-        let face = self.faces.iter().position(|f| f.glyph(c).is_some()).or_else(|| {
+        faces.iter().position(|f| f.glyph(c).is_some()).or_else(|| {
             let face = Face::matching(&format!("monospace:charset={:x}", u32::from(c)))?;
             face.glyph(c)?;
-            self.faces.push(face);
-            Some(self.faces.len() - 1)
-        });
-        self.fallbacks.insert(c, face);
-        face
-    }
+            faces.push(face);
+            Some(faces.len() - 1)
+        })
+    })
 }
