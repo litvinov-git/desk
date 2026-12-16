@@ -14,6 +14,7 @@ use ghostty_vt::{
 
 use crate::{
     frame::{Frame, Reader},
+    link::Link,
     report,
     select::Pointer,
 };
@@ -48,6 +49,7 @@ pub struct Term {
     /// The last report of a move.
     pub(crate) moved: Vec<u8>,
     pub(crate) pointer: Pointer,
+    pub(crate) link: Option<Link>,
     /// Of the last resize, in pixels.
     pub(crate) cell: (u32, u32),
     /// Shared with the terminal's callback, which reads the frame a hold leaves up.
@@ -80,6 +82,7 @@ impl Term {
             },
             moved: Vec::new(),
             pointer: Pointer::new()?,
+            link: None,
             cell: (1, 1),
             reader,
             holds,

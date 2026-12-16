@@ -6,6 +6,7 @@ mod boxes;
 mod discover;
 mod font;
 mod frame;
+mod link;
 mod render;
 mod report;
 mod runs;

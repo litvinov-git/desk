@@ -15,7 +15,7 @@ use winit::{
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy},
     keyboard::ModifiersState,
-    platform::wayland::WindowAttributesExtWayland,
+    platform::{startup_notify::WindowExtStartupNotify, wayland::WindowAttributesExtWayland},
     raw_window_handle::{HasDisplayHandle, HasWindowHandle},
     window::{CursorIcon, Window, WindowId},
 };
@@ -24,7 +24,7 @@ use crate::{
     clipboard::Clipboard,
     daemon::{Launch, Request},
     gpu::{self, Gpu},
-    keys,
+    keys, open,
     session::Session,
     spare::{self, Spare},
 };
@@ -66,6 +66,10 @@ struct View {
     zoom: i32,
     /// The pointer's shape over the window.
     icon: CursorIcon,
+    /// The pointer is over the window.
+    inside: bool,
+    /// A link waiting for its activation token, to be opened with it.
+    opening: Option<String>,
 }
 
 pub struct App {
@@ -114,10 +118,22 @@ impl View {
         Ok(())
     }
 
-    /// A text pointer where dragging selects, an arrow where the program has the mouse.
+    /// Underlines the link a click would open, and gives the pointer the shape of what a click would
+    /// do: open that link, select, or go to the program that has the mouse.
     fn point(&mut self) {
         let program = self.session.term.reports_mouse() && !self.modifiers.shift_key();
-        let icon = if program { CursorIcon::Default } else { CursorIcon::Text };
+        // Links are opened with Ctrl, and Shift too where the program has the mouse.
+        let seeking = self.inside && self.modifiers.control_key() && !program && !self.dragging;
+        if self.session.term.hover(seeking.then_some(self.pointer)) {
+            self.window.request_redraw();
+        }
+        let icon = if self.session.term.hovered().is_some() {
+            CursorIcon::Pointer
+        } else if program {
+            CursorIcon::Default
+        } else {
+            CursorIcon::Text
+        };
         if icon != self.icon {
             self.icon = icon;
             self.window.set_cursor(icon);
@@ -145,6 +161,7 @@ impl View {
             }
             keys::Command::PageUp | keys::Command::PageDown => {
                 self.session.term.page(matches!(command, keys::Command::PageUp));
+                self.point();
                 self.window.request_redraw();
             }
             keys::Command::Zoom(step) => {
@@ -162,8 +179,18 @@ impl View {
         self.session.pty.write(bytes);
     }
 
+    /// Opens a link, once the compositor has given a token that lets what opens it come to the front.
+    fn open(&mut self, link: String) {
+        if self.window.request_activation_token().is_ok() {
+            self.opening = Some(link);
+        } else {
+            open::link(&link, None);
+        }
+    }
+
     /// The pointer moved: a selection follows it, or the program hears of it.
     fn moved(&mut self) -> Result<(), String> {
+        self.point();
         if self.dragging {
             self.window.request_redraw();
             return self.session.term.drag(self.pointer, self.modifiers.alt_key()).map_err(|e| e.to_string());
@@ -191,7 +218,13 @@ impl View {
             _ => return Ok(()),
         };
         self.window.request_redraw();
-        if down && !self.modifiers.shift_key() && self.session.term.reports_mouse() {
+        self.point();
+        if down
+            && button == MouseButton::Left
+            && let Some(link) = self.session.term.hovered().map(str::to_owned)
+        {
+            self.open(link);
+        } else if down && !self.modifiers.shift_key() && self.session.term.reports_mouse() {
             self.told.push(told);
             self.session.term.deselect();
             self.report(mouse::Action::Press, Some(told), true);
@@ -345,6 +378,8 @@ impl App {
             scrolled: 0.0,
             zoom: 0,
             icon: CursorIcon::Default,
+            inside: false,
+            opening: None,
         };
         view.fit(gpu)?;
         view.point();
@@ -499,7 +534,19 @@ impl ApplicationHandler<Wake> for App {
                     Ok(())
                 }
             }
+            WindowEvent::ActivationTokenDone { token, .. } => {
+                if let Some(link) = view.opening.take() {
+                    open::link(&link, Some(&token.into_raw()));
+                }
+                Ok(())
+            }
+            WindowEvent::CursorLeft { .. } => {
+                view.inside = false;
+                view.point();
+                Ok(())
+            }
             WindowEvent::CursorMoved { position, .. } => {
+                view.inside = true;
                 view.pointer = (position.x as f32, position.y as f32);
                 view.moved()
             }
@@ -523,6 +570,7 @@ impl ApplicationHandler<Wake> for App {
                     let bytes = view.session.term.wheel(-lines as isize, view.pointer, keys::mods(view.modifiers));
                     view.session.pty.write(bytes);
                     view.window.request_redraw();
+                    view.point();
                 }
                 Ok(())
             }

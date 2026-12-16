@@ -188,6 +188,7 @@ impl Renderer {
 
     /// Draws the terminal over the whole current viewport, which is `size` pixels.
     pub fn draw(&mut self, gl: &glow::Context, term: &mut Term, size: (u32, u32)) -> ghostty_vt::error::Result<()> {
+        let link = term.link.as_ref().map(|link| link.cells.clone()).unwrap_or_default();
         let frame = term.frame()?;
         let m = self.metrics;
         let size = [size.0 as f32, size.1 as f32];
@@ -224,7 +225,7 @@ impl Renderer {
                     _ => solid(&mut batch.back, [x, y, width, m.height], color),
                 }
             }
-            if cell.underline {
+            if cell.underline || link.contains(&(cell.column, cell.row)) {
                 solid(&mut batch.front, [x, y + m.underline.min(m.height - m.stroke), width, m.stroke], fg);
             }
             if cell.strikethrough {
