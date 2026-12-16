@@ -99,6 +99,8 @@ pub struct App {
     plain: Option<Launch>,
     /// The last window's grid, the best guess of the next one's.
     grid: (u16, u16),
+    /// And the size of its cells.
+    cell: (u32, u32),
     pub error: Option<String>,
 }
 
@@ -119,9 +121,9 @@ impl View {
         let (cols, rows) = grid(self.window.inner_size(), cell);
         let session = &mut self.session;
         session.term.resize(cols, rows, cell).map_err(|e| e.to_string())?;
-        if session.grid != (cols, rows) {
-            session.grid = (cols, rows);
-            session.pty.resize(cols, rows);
+        if (session.grid, session.cell) != ((cols, rows), cell) {
+            (session.grid, session.cell) = ((cols, rows), cell);
+            session.pty.resize(cols, rows, cell);
         }
         self.window.request_redraw();
         Ok(())
@@ -331,6 +333,7 @@ impl App {
             spare: None,
             plain: server.then(spare::first),
             grid: (80, 24),
+            cell: (0, 0),
             error: None,
         }
     }
@@ -351,7 +354,7 @@ impl App {
         let id = self.next;
         self.next += 1;
         let proxy = self.proxy.clone();
-        let session = Session::start(launch, self.grid, move |ended| {
+        let session = Session::start(launch, self.grid, self.cell, move |ended| {
             let _ = proxy.send_event(if ended { Wake::Ended(id) } else { Wake::Output(id) });
         })
         .map_err(|e| format!("cannot start the program: {e}"))?;
@@ -418,7 +421,7 @@ impl App {
         if let Some(title) = &view.session.title {
             view.window.set_title(title);
         }
-        self.grid = view.session.grid;
+        (self.grid, self.cell) = (view.session.grid, view.session.cell);
         self.views.insert(id, view);
 
         if self.server {

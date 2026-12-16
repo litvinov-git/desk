@@ -13,6 +13,8 @@ pub struct Session {
     pub term: Term,
     pub pty: pty::Pty,
     pub grid: (u16, u16),
+    /// The size of a cell in pixels, zero until a window has had one.
+    pub cell: (u32, u32),
     /// What the program last called itself.
     pub title: Option<String>,
     /// What the program copied, until a window takes it.
@@ -32,11 +34,15 @@ impl Session {
     pub fn start(
         launch: &Launch,
         (cols, rows): (u16, u16),
+        cell: (u32, u32),
         wake: impl Fn(bool) + Clone + Send + 'static,
     ) -> io::Result<Self> {
-        let term = Term::new(cols, rows).map_err(io::Error::other)?;
-        let pty = pty::Pty::spawn(launch, cols, rows, wake)?;
-        Ok(Self { term, pty, grid: (cols, rows), title: None, copies: Vec::new(), bell: false })
+        let mut term = Term::new(cols, rows).map_err(io::Error::other)?;
+        if cell != (0, 0) {
+            term.resize(cols, rows, cell).map_err(io::Error::other)?;
+        }
+        let pty = pty::Pty::spawn(launch, cols, rows, cell, wake)?;
+        Ok(Self { term, pty, grid: (cols, rows), cell, title: None, copies: Vec::new(), bell: false })
     }
 
     /// Takes the waiting output.

@@ -13,6 +13,10 @@ desktop's `theme.toml`, overridden by `term.toml` (`winit/src/settings.rs`); `te
 libghostty comes from the `ghostty-vt` crate (a fork of `libghostty-rs`), pinned exactly: it downloads the
 official libghostty-vt release by hash on the first build and builds it with Zig 0.17.
 
+Kitty graphics: libghostty speaks the protocol and stores the images, `core/src/image.rs` reads them into the
+frame and draws them. Programs may hand images over in a file or shared memory, not only in the stream. The
+pty's size carries pixels, which programs need to scale a picture.
+
 ## One process or one per window
 `desk-term` alone is a process with one window. `desk-term --server` stays and opens windows for
 `desk-term --client`, which does it itself if there is no server. The compositor starts the server with the session

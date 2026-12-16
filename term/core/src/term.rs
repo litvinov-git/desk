@@ -13,6 +13,7 @@ use ghostty_vt::{
 
 use crate::{
     frame::{Frame, Reader},
+    image,
     link::Link,
     look::Look,
     report,
@@ -61,6 +62,7 @@ pub struct Term {
 impl Term {
     pub fn new(cols: u16, rows: u16) -> ghostty_vt::error::Result<Self> {
         let mut vt = Terminal::new(TerminalOptions { cols, rows, max_scrollback: SCROLLBACK_BYTES })?;
+        image::enable(&mut vt)?;
         let reader = Rc::new(RefCell::new(Reader::new()?));
         let holds = Rc::new(Cell::new(0));
         let (held, count) = (reader.clone(), holds.clone());

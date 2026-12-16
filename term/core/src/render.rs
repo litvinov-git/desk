@@ -9,6 +9,7 @@ use swash::scale::image::{Content, Image};
 use crate::{
     Term, boxes,
     font::{Fonts, Metrics},
+    image::{Layer, Placement, Textures},
     runs::{self, Run},
 };
 
@@ -37,7 +38,7 @@ void main() {
 ";
 
 const FRAGMENT: &str = r"#version 300 es
-precision mediump float;
+precision highp float;
 uniform sampler2D atlas;
 in vec2 v_uv;
 in vec4 v_color;
@@ -121,6 +122,9 @@ pub struct Renderer {
     fonts: Fonts,
     metrics: Metrics,
     atlas: Atlas,
+    images: Textures,
+    /// The longest side a texture may have.
+    limit: u32,
 }
 
 impl Renderer {
@@ -166,12 +170,15 @@ impl Renderer {
             for filter in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, filter, glow::LINEAR as i32);
             }
-            Ok(Self { program, size, vao, buffer, texture, fonts, metrics, atlas: Atlas::default() })
+            let limit = u32::try_from(gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE)).unwrap_or(0);
+            let (atlas, images) = (Atlas::default(), Textures::default());
+            Ok(Self { program, size, vao, buffer, texture, fonts, metrics, atlas, images, limit })
         }
     }
 
     /// Frees what it holds in the context, which must be the current one it was made in.
     pub fn delete(self, gl: &glow::Context) {
+        self.images.delete(gl);
         // SAFETY: the objects are this renderer's own, and it is gone with them.
         unsafe {
             gl.delete_program(self.program);
@@ -194,6 +201,12 @@ impl Renderer {
         let size = [size.0 as f32, size.1 as f32];
         let mut batch = Batch::default();
         solid(&mut batch.back, [0.0, 0.0, size[0], size[1]], frame.background);
+        self.images.keep(gl, &frame.images, self.limit);
+        // Pictures go between the parts of the text, so what is under them is drawn first.
+        if !frame.images.is_empty() {
+            self.submit(gl, &mut batch.back, self.texture, size);
+            self.pictures(gl, &frame.images, Layer::BelowBackground, size);
+        }
 
         for cell in &frame.cells {
             let x = f32::from(cell.column) * m.width;
@@ -232,11 +245,29 @@ impl Renderer {
                 solid(&mut batch.front, [x, y + m.strikeout, width, m.stroke], fg);
             }
         }
+        if !frame.images.is_empty() {
+            self.submit(gl, &mut batch.back, self.texture, size);
+            self.pictures(gl, &frame.images, Layer::BelowText, size);
+        }
         for run in runs::cut(&frame, |c, style| self.fonts.face_of(c, style)) {
             self.text(gl, &mut batch, size, &run);
         }
         self.flush(gl, &mut batch, size);
+        self.pictures(gl, &frame.images, Layer::AboveText, size);
         Ok(())
+    }
+
+    fn pictures(&self, gl: &glow::Context, images: &[Placement], layer: Layer, size: [f32; 2]) {
+        let m = self.metrics;
+        let mut quads = Vec::new();
+        for image in images.iter().filter(|image| image.layer == layer) {
+            let Some(texture) = self.images.of(image) else { continue };
+            let x = image.cell.0 as f32 * m.width + image.offset.0 as f32;
+            let y = image.cell.1 as f32 * m.height + image.offset.1 as f32;
+            let rect = [x, y, image.size.0 as f32, image.size.1 as f32];
+            quad(&mut quads, rect, image.uv(), RgbColor::default(), 1.0, COLOR);
+            self.submit(gl, &mut quads, texture, size);
+        }
     }
 
     /// The glyphs of a run: shaped together if there is more than one character to join.
@@ -339,7 +370,12 @@ impl Renderer {
 
     fn flush(&self, gl: &glow::Context, batch: &mut Batch, size: [f32; 2]) {
         batch.back.append(&mut batch.front);
-        let bytes: Vec<u8> = batch.back.iter().flat_map(|f| f.to_ne_bytes()).collect();
+        self.submit(gl, &mut batch.back, self.texture, size);
+    }
+
+    /// Draws the quads with one texture and empties the list.
+    fn submit(&self, gl: &glow::Context, quads: &mut Vec<f32>, texture: glow::Texture, size: [f32; 2]) {
+        let bytes: Vec<u8> = quads.iter().flat_map(|f| f.to_ne_bytes()).collect();
         // SAFETY: the context is current, and the buffer layout is the one set up in `new`.
         unsafe {
             gl.use_program(Some(self.program));
@@ -347,14 +383,14 @@ impl Renderer {
             gl.enable(glow::BLEND);
             gl.blend_func_separate(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA, glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
             gl.active_texture(glow::TEXTURE0);
-            gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
             gl.bind_vertex_array(Some(self.vao));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &bytes, glow::STREAM_DRAW);
-            gl.draw_arrays(glow::TRIANGLES, 0, (batch.back.len() / FLOATS) as i32);
+            gl.draw_arrays(glow::TRIANGLES, 0, (quads.len() / FLOATS) as i32);
             gl.bind_vertex_array(None);
         }
-        batch.back.clear();
+        quads.clear();
     }
 }
 

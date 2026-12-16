@@ -45,8 +45,10 @@ impl Drop for Pty {
     }
 }
 
-fn winsize(cols: u16, rows: u16) -> libc::winsize {
-    libc::winsize { ws_col: cols, ws_row: rows, ws_xpixel: 0, ws_ypixel: 0 }
+/// Programs that draw pictures work out a cell's size from the pixels; zero says they are not known.
+fn winsize(cols: u16, rows: u16, cell: (u32, u32)) -> libc::winsize {
+    let pixels = |count: u16, cell: u32| u16::try_from(u32::from(count).saturating_mul(cell)).unwrap_or(0);
+    libc::winsize { ws_col: cols, ws_row: rows, ws_xpixel: pixels(cols, cell.0), ws_ypixel: pixels(rows, cell.1) }
 }
 
 /// Waits for output to read; false once the other end of `closed` is gone.
@@ -79,10 +81,11 @@ impl Pty {
         launch: &Launch,
         cols: u16,
         rows: u16,
+        cell: (u32, u32),
         wake: impl Fn(bool) + Clone + Send + 'static,
     ) -> io::Result<Self> {
         let (mut master, mut slave) = (0, 0);
-        let size = winsize(cols, rows);
+        let size = winsize(cols, rows, cell);
         // SAFETY: the pointers are valid for the call; no name or termios is asked for.
         if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), &size) } != 0 {
             return Err(io::Error::last_os_error());
@@ -168,8 +171,8 @@ impl Pty {
         }
     }
 
-    pub fn resize(&self, cols: u16, rows: u16) {
-        let size = winsize(cols, rows);
+    pub fn resize(&self, cols: u16, rows: u16, cell: (u32, u32)) {
+        let size = winsize(cols, rows, cell);
         // SAFETY: the request reads one winsize.
         unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ, &size) };
     }

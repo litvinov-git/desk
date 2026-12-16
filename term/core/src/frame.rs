@@ -3,12 +3,15 @@
 
 use std::ops::Range;
 
+use crate::image::{Images, Placement};
 use ghostty_vt::{
     RenderState, Terminal,
     render::{CellIterator, CursorVisualStyle, RowIterator},
     screen::CellWide,
     style::{RgbColor, Underline},
 };
+
+const PLACEHOLDER: char = '\u{10EEEE}';
 
 pub(crate) struct Cell {
     pub column: u16,
@@ -39,6 +42,7 @@ pub(crate) struct Frame {
     pub cursor: Option<Cursor>,
     pub cells: Vec<Cell>,
     pub chars: Vec<char>,
+    pub images: Vec<Placement>,
 }
 
 /// The last frame read, and what reading takes.
@@ -46,6 +50,7 @@ pub(crate) struct Reader {
     state: RenderState,
     rows: RowIterator,
     cells: CellIterator,
+    images: Images,
     pub frame: Frame,
     /// The colours of selected text and its ground; with neither, the cell's are swapped.
     pub selection: (Option<RgbColor>, Option<RgbColor>),
@@ -57,6 +62,7 @@ impl Reader {
             state: RenderState::new()?,
             rows: RowIterator::new()?,
             cells: CellIterator::new()?,
+            images: Images::new()?,
             frame: Frame::default(),
             selection: (None, None),
         })
@@ -105,7 +111,11 @@ impl Reader {
                 }
                 let start = frame.chars.len();
                 if !style.invisible && cell.graphemes_len()? > 0 {
-                    frame.chars.extend(cell.graphemes()?.into_iter().filter(|&c| c != ' '));
+                    let graphemes = cell.graphemes()?;
+                    // Stands for a part of a picture, which is not drawn this way here.
+                    if graphemes.first() != Some(&PLACEHOLDER) {
+                        frame.chars.extend(graphemes.into_iter().filter(|&c| c != ' '));
+                    }
                 }
                 frame.cells.push(Cell {
                     column: at,
@@ -122,6 +132,6 @@ impl Reader {
             }
             row_index += 1;
         }
-        Ok(())
+        self.images.read(vt, &mut frame.images)
     }
 }

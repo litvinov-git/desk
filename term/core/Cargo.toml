@@ -4,7 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-ghostty-vt = { version = "=0.9.0", default-features = false }
+ghostty-vt = { version = "=0.9.0", default-features = false, features = ["kitty-graphics"] }
+png = "0.18"
 glow = "0.17"
 swash = "0.2"
 memmap2 = "0.9"
