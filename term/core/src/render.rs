@@ -2,7 +2,10 @@
 
 use std::collections::HashMap;
 
-use ghostty_vt::{render::CursorVisualStyle, style::RgbColor};
+use ghostty_vt::{
+    render::CursorVisualStyle,
+    style::{RgbColor, Underline},
+};
 use glow::HasContext;
 use swash::scale::image::{Content, Image};
 
@@ -111,6 +114,42 @@ fn quad(out: &mut Vec<f32>, [x, y, w, h]: [f32; 4], [u, v, uw, vh]: [f32; 4], co
 
 fn solid(out: &mut Vec<f32>, rect: [f32; 4], color: RgbColor) {
     quad(out, rect, [0.0; 4], color, 1.0, SOLID);
+}
+
+/// An underline of a cell at `[x, y, width]`, in the style the program asked for.
+fn underline(out: &mut Vec<f32>, style: Underline, [x, y, width]: [f32; 3], m: &Metrics, color: RgbColor) {
+    let s = m.stroke;
+    let line = (y + m.underline).min(y + m.height - s);
+    match style {
+        Underline::None => {}
+        Underline::Single => solid(out, [x, line, width, s], color),
+        Underline::Double => {
+            let first = (line - 2.0 * s).max(y);
+            solid(out, [x, first, width, s], color);
+            solid(out, [x, line, width, s], color);
+        }
+        Underline::Dotted | Underline::Dashed => {
+            let (on, off) = if style == Underline::Dotted { (s, s) } else { (3.0 * s, 2.0 * s) };
+            let mut at = 0.0;
+            while at < width {
+                solid(out, [x + at, line, on.min(width - at), s], color);
+                at += on + off;
+            }
+        }
+        Underline::Curly => {
+            // A triangle wave a cell wide, a pixel column at a time; the cell width is a whole number of waves.
+            let amplitude = (m.height - (line - y) - s).clamp(0.0, 2.0 * s);
+            let period = (m.width / 2.0).round().max(2.0);
+            let mut at = 0.0;
+            while at < width {
+                let phase = (at % period) / period;
+                let up = if phase < 0.5 { phase * 2.0 } else { 2.0 - phase * 2.0 };
+                solid(out, [x + at, line + (up * amplitude).round() - amplitude / 2.0, 1.0, s], color);
+                at += 1.0;
+            }
+        }
+        _ => solid(out, [x, line, width, s], color),
+    }
 }
 
 pub struct Renderer {
@@ -238,8 +277,11 @@ impl Renderer {
                     _ => solid(&mut batch.back, [x, y, width, m.height], color),
                 }
             }
-            if cell.underline || link.contains(&(cell.column, cell.row)) {
-                solid(&mut batch.front, [x, y + m.underline.min(m.height - m.stroke), width, m.stroke], fg);
+            let linked = link.contains(&(cell.column, cell.row));
+            if cell.underline != Underline::None || linked {
+                let style = if linked { Underline::Single } else { cell.underline };
+                let color = cell.underline_color.filter(|_| !linked).unwrap_or(fg);
+                underline(&mut batch.front, style, [x, y, width], &m, color);
             }
             if cell.strikethrough {
                 solid(&mut batch.front, [x, y + m.strikeout, width, m.stroke], fg);

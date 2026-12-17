@@ -8,7 +8,7 @@ use ghostty_vt::{
     RenderState, Terminal,
     render::{CellIterator, CursorVisualStyle, RowIterator},
     screen::CellWide,
-    style::{RgbColor, Underline},
+    style::{RgbColor, StyleColor, Underline},
 };
 
 const PLACEHOLDER: char = '\u{10EEEE}';
@@ -23,7 +23,9 @@ pub(crate) struct Cell {
     /// Bit 0 bold, bit 1 italic.
     pub face: usize,
     pub faint: bool,
-    pub underline: bool,
+    pub underline: Underline,
+    /// The colour of the underline; none for the text's.
+    pub underline_color: Option<RgbColor>,
     pub strikethrough: bool,
     /// Its characters in [`Frame::chars`]; none if there is nothing to see.
     pub text: Range<usize>,
@@ -125,7 +127,12 @@ impl Reader {
                     bg,
                     face: usize::from(style.bold) | usize::from(style.italic) << 1,
                     faint: style.faint,
-                    underline: !style.invisible && style.underline != Underline::None,
+                    underline: if style.invisible { Underline::None } else { style.underline },
+                    underline_color: match style.underline_color {
+                        StyleColor::None => None,
+                        StyleColor::Rgb(c) => Some(c),
+                        StyleColor::Palette(i) => Some(colors.palette[usize::from(i.0)]),
+                    },
                     strikethrough: !style.invisible && style.strikethrough,
                     text: start..frame.chars.len(),
                 });
