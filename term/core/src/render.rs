@@ -14,6 +14,7 @@ use crate::{
     font::{Fonts, Metrics},
     image::{Layer, Placement, Textures},
     runs::{self, Run},
+    underline::{self, Pattern, Span},
 };
 
 const ATLAS: i32 = 1024;
@@ -77,6 +78,8 @@ enum Key {
 #[derive(Default)]
 struct Atlas {
     glyphs: HashMap<Key, Option<Glyph>>,
+    /// Which pixels of a glyph have anything, row by row: the underline leaves them free.
+    inks: HashMap<Key, Vec<bool>>,
     next: [i32; 2],
     row_height: i32,
 }
@@ -103,6 +106,10 @@ impl Atlas {
 struct Batch {
     back: Vec<f32>,
     front: Vec<f32>,
+    /// The underlines, drawn over the text once its glyphs are known.
+    spans: Vec<Span>,
+    /// The span and the cell of it that a cell of the grid, `(row, column)`, belongs to.
+    spans_at: HashMap<(u32, u32), (usize, u32)>,
 }
 
 fn quad(out: &mut Vec<f32>, [x, y, w, h]: [f32; 4], [u, v, uw, vh]: [f32; 4], color: RgbColor, alpha: f32, kind: f32) {
@@ -116,42 +123,6 @@ fn solid(out: &mut Vec<f32>, rect: [f32; 4], color: RgbColor) {
     quad(out, rect, [0.0; 4], color, 1.0, SOLID);
 }
 
-/// An underline of a cell at `[x, y, width]`, in the style the program asked for.
-fn underline(out: &mut Vec<f32>, style: Underline, [x, y, width]: [f32; 3], m: &Metrics, color: RgbColor) {
-    let s = m.stroke;
-    let line = (y + m.underline).min(y + m.height - s);
-    match style {
-        Underline::None => {}
-        Underline::Single => solid(out, [x, line, width, s], color),
-        Underline::Double => {
-            let first = (line - 2.0 * s).max(y);
-            solid(out, [x, first, width, s], color);
-            solid(out, [x, line, width, s], color);
-        }
-        Underline::Dotted | Underline::Dashed => {
-            let (on, off) = if style == Underline::Dotted { (s, s) } else { (3.0 * s, 2.0 * s) };
-            let mut at = 0.0;
-            while at < width {
-                solid(out, [x + at, line, on.min(width - at), s], color);
-                at += on + off;
-            }
-        }
-        Underline::Curly => {
-            // A triangle wave a cell wide, a pixel column at a time; the cell width is a whole number of waves.
-            let amplitude = (m.height - (line - y) - s).clamp(0.0, 2.0 * s);
-            let period = (m.width / 2.0).round().max(2.0);
-            let mut at = 0.0;
-            while at < width {
-                let phase = (at % period) / period;
-                let up = if phase < 0.5 { phase * 2.0 } else { 2.0 - phase * 2.0 };
-                solid(out, [x + at, line + (up * amplitude).round() - amplitude / 2.0, 1.0, s], color);
-                at += 1.0;
-            }
-        }
-        _ => solid(out, [x, line, width, s], color),
-    }
-}
-
 pub struct Renderer {
     program: glow::Program,
     size: glow::UniformLocation,
@@ -160,6 +131,10 @@ pub struct Renderer {
     texture: glow::Texture,
     fonts: Fonts,
     metrics: Metrics,
+    /// The underline of each style over a cell, by `underline::slot`.
+    patterns: Vec<Pattern>,
+    /// The first row any underline takes: glyphs above it cannot reach one.
+    first_row: u32,
     atlas: Atlas,
     images: Textures,
     /// The longest side a texture may have.
@@ -211,7 +186,9 @@ impl Renderer {
             }
             let limit = u32::try_from(gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE)).unwrap_or(0);
             let (atlas, images) = (Atlas::default(), Textures::default());
-            Ok(Self { program, size, vao, buffer, texture, fonts, metrics, atlas, images, limit })
+            let patterns = underline::patterns(&metrics);
+            let first_row = patterns.iter().map(|p| p.top).min().unwrap_or(0);
+            Ok(Self { program, size, vao, buffer, texture, fonts, metrics, patterns, first_row, atlas, images, limit })
         }
     }
 
@@ -281,7 +258,12 @@ impl Renderer {
             if cell.underline != Underline::None || linked {
                 let style = if linked { Underline::Single } else { cell.underline };
                 let color = cell.underline_color.filter(|_| !linked).unwrap_or(fg);
-                underline(&mut batch.front, style, [x, y, width], &m, color);
+                let cells = if cell.wide { 2 } else { 1 };
+                let index = batch.spans.len();
+                batch.spans.push(Span::new(&m, [x, y], cells, underline::slot(style), color));
+                for k in 0..cells {
+                    batch.spans_at.insert((u32::from(cell.row), u32::from(cell.column) + k), (index, k));
+                }
             }
             if cell.strikethrough {
                 solid(&mut batch.front, [x, y + m.strikeout, width, m.stroke], fg);
@@ -293,6 +275,11 @@ impl Renderer {
         }
         for run in runs::cut(&frame, |c, style| self.fonts.face_of(c, style)) {
             self.text(gl, &mut batch, size, &run);
+        }
+        for span in &batch.spans {
+            span.paint(&self.patterns[span.shape], &m, |rect, alpha| {
+                quad(&mut batch.front, rect, [0.0; 4], span.color, alpha, SOLID)
+            });
         }
         self.flush(gl, &mut batch, size);
         self.pictures(gl, &frame.images, Layer::AboveText, size);
@@ -320,24 +307,26 @@ impl Renderer {
         match run.face {
             Some(face) if run.text.chars().nth(1).is_some() => {
                 for shaped in self.fonts.shape(&run.text, face).iter() {
-                    if let Some(glyph) = self.glyph(gl, batch, size, Key::Shaped(face, shaped.glyph)) {
+                    let key = Key::Shaped(face, shaped.glyph);
+                    if let Some(glyph) = self.glyph(gl, batch, size, key) {
                         let [right, up] = shaped.offset;
                         let pen = [pen[0] + shaped.cell as f32 * m.width + right, pen[1] - up];
-                        self.place(batch, glyph, pen, width, run);
+                        self.place(batch, glyph, key, pen, width, run);
                     }
                 }
             }
             _ => {
                 for c in run.text.chars() {
-                    if let Some(glyph) = self.glyph(gl, batch, size, Key::Char(c, run.style)) {
-                        self.place(batch, glyph, pen, width, run);
+                    let key = Key::Char(c, run.style);
+                    if let Some(glyph) = self.glyph(gl, batch, size, key) {
+                        self.place(batch, glyph, key, pen, width, run);
                     }
                 }
             }
         }
     }
 
-    fn place(&self, batch: &mut Batch, glyph: Glyph, [x, y]: [f32; 2], width: f32, run: &Run) {
+    fn place(&self, batch: &mut Batch, glyph: Glyph, key: Key, [x, y]: [f32; 2], width: f32, run: &Run) {
         let [w, h] = glyph.size.map(|v| v as f32);
         // Bitmap emoji may come larger than the cell.
         let scale = if glyph.color { (self.metrics.height / h).min(width / w).min(1.0) } else { 1.0 };
@@ -346,6 +335,37 @@ impl Renderer {
         let uv = [glyph.at[0] as f32, glyph.at[1] as f32, w, h].map(|v| v / atlas);
         let alpha = if run.faint { 0.5 } else { 1.0 };
         quad(&mut batch.front, rect, uv, run.fg, alpha, if glyph.color { COLOR } else { MASK });
+        self.mark_ink(batch, glyph, key, rect, scale);
+    }
+
+    /// Notes the pixels of a placed glyph in the underlined cells it lies on.
+    fn mark_ink(&self, batch: &mut Batch, glyph: Glyph, key: Key, rect: [f32; 4], scale: f32) {
+        let Some(ink) = self.atlas.inks.get(&key).filter(|_| !batch.spans.is_empty()) else { return };
+        let (cw, ch) = (self.metrics.width as i32, self.metrics.height as i32);
+        let [gw, gh] = glyph.size;
+        let (left, top) = (rect[0].round() as i32, rect[1].round() as i32);
+        let (cols, rows) = (rect[2].round() as i32, rect[3].round() as i32);
+        for dy in 0..rows {
+            let py = top + dy;
+            if py < 0 || py % ch < self.first_row as i32 {
+                continue;
+            }
+            let (row, line) = (py / ch, py % ch);
+            let sy = ((dy as f32 / scale) as i32).min(gh - 1);
+            for dx in 0..cols {
+                let px = left + dx;
+                let sx = ((dx as f32 / scale) as i32).min(gw - 1);
+                if px < 0 || !ink[(sy * gw + sx) as usize] {
+                    continue;
+                }
+                let column = px / cw;
+                if let Some(&(index, k)) = batch.spans_at.get(&(row as u32, column as u32)) {
+                    let span = &mut batch.spans[index];
+                    let stride = span.cells as i32 * cw;
+                    span.ink[(line * stride + k as i32 * cw + px % cw) as usize] = true;
+                }
+            }
+        }
     }
 
     /// The glyph from the atlas, rasterized into it first if it is new. A full atlas is emptied,
@@ -386,6 +406,8 @@ impl Renderer {
                     glow::PixelUnpackData::Slice(Some(&rgba)),
                 );
             }
+            let ink = rgba.as_chunks::<4>().0.iter().map(|pixel| pixel[3] > 0).collect();
+            self.atlas.inks.insert(key, ink);
             let bearing = [image.placement.left, image.placement.top];
             Some(Glyph { at, size: [w, h], bearing, color })
         });

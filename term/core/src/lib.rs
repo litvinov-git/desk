@@ -14,6 +14,7 @@ mod report;
 mod runs;
 mod select;
 mod term;
+mod underline;
 
 pub use ghostty_vt::{key, mouse};
 pub use look::{CursorStyle, Look, RgbColor};
