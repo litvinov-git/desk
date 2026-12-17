@@ -1,5 +1,5 @@
 //! `~/.config/desk/compositor.toml`: what of the configuration is the user's to change, read when the compositor
-//! starts and again on `SIGHUP`. It is the look and the basic keys; whatever needs code (hooks, the workspaces, the
+//! starts, when it is written (an inotify watch on its directory) and on `SIGHUP`. It is the look and the basic keys; whatever needs code (hooks, the workspaces, the
 //! devices) and whatever is about security (the tools, the prompt) stays in `config.rs`. Every key is optional. The
 //! wallpaper's keys (`wallpaper`, `blur`, `dim`) are in the same file and are read by the `wallpaper` crate.
 //!
@@ -26,10 +26,19 @@
 //! `resize` with `left`, `right`, `up` or `down`; `spawn COMMAND`, and `open COMMAND` for a program that takes the
 //! keyboard. Modifiers are `super`, `ctrl`, `alt` and `shift`; the key is an XKB name of the Latin layout.
 
-use std::{collections::BTreeMap, io::ErrorKind, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    ffi::CString,
+    io::{ErrorKind, Read},
+    os::fd::{AsRawFd, FromRawFd, OwnedFd},
+    path::PathBuf,
+};
 
 use serde::Deserialize;
-use smithay::input::keyboard::xkb;
+use smithay::{
+    input::keyboard::xkb,
+    reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
+};
 
 use crate::{
     model::layout::Direction,
@@ -257,8 +266,67 @@ fn action(text: &str) -> Result<Option<Action>, String> {
     }
 }
 
+/// Calls `reload_user` whenever `compositor.toml` is written or moved into place. The directory is watched, not the
+/// file, because editors replace a file by renaming a new one over it.
+pub fn watch(handle: &LoopHandle<'static, State>) -> Result<(), String> {
+    let path = path().ok_or("no config directory")?;
+    let dir = path.parent().ok_or("no directory")?;
+    let name = path
+        .file_name()
+        .ok_or("no name")?
+        .as_encoded_bytes()
+        .to_vec();
+    let dir = CString::new(dir.as_os_str().as_encoded_bytes()).map_err(|err| err.to_string())?;
+    let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    // Owned from here, so that it is closed on every way out.
+    let file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    let mask = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO;
+    if unsafe { libc::inotify_add_watch(file.as_raw_fd(), dir.as_ptr(), mask) } < 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    handle
+        .insert_source(
+            Generic::new(file, Interest::READ, Mode::Level),
+            move |_, file, state| {
+                let mut buffer = [0u8; 4096];
+                let mut changed = false;
+                // Whatever is queued: events of a header and a name padded with zeros.
+                loop {
+                    let n = match (&**file).read(&mut buffer) {
+                        Ok(0) => break,
+                        Ok(n) => n,
+                        Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+                        Err(_) => break,
+                    };
+                    let header = std::mem::size_of::<libc::inotify_event>();
+                    let mut at = 0;
+                    while at + header <= n {
+                        let len = u32::from_ne_bytes(buffer[at + 12..at + 16].try_into().unwrap())
+                            as usize;
+                        let end = (at + header + len).min(n);
+                        let text = buffer[at + header..end]
+                            .split(|&b| b == 0)
+                            .next()
+                            .unwrap_or_default();
+                        changed |= text == name.as_slice();
+                        at = end;
+                    }
+                }
+                if changed {
+                    state.reload_user();
+                }
+                Ok(PostAction::Continue)
+            },
+        )
+        .map_err(|err| err.to_string())?;
+    Ok(())
+}
+
 impl State {
-    /// Reads `compositor.toml` and applies it: at startup, and on `SIGHUP`. A mistake in it is logged and changes
+    /// Reads `compositor.toml` and applies it: at startup, when the file changes and on `SIGHUP`. A mistake in it is logged and changes
     /// nothing, so a file that is being edited cannot take the keys away.
     pub fn reload_user(&mut self) {
         match load(Look::of(self.config)) {

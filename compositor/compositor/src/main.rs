@@ -28,7 +28,7 @@ The wallpaper, its blur and dimming are set in ~/.config/desk/theme.toml, and
     wallpaper = \"~/Pictures/picture.jpg\"
     blur = 24    # radius on a monitor 1080 high; 0 keeps it sharp
     dim = 50     # percent darker
-It also has the gaps, border colours, corner radius and some keys (see src/user.rs); SIGHUP reads it again.";
+It also has the gaps, border colours, corner radius and some keys (see src/user.rs); it is read again when it changes, and on SIGHUP.";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A short run of its own: it decodes the picture (`render/paper.rs`).
@@ -82,6 +82,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     tracing::info!(socket = ?state.socket_name, "listening");
     state.reload_user();
+    if let Err(err) = user::watch(&handle) {
+        tracing::warn!(%err, "compositor.toml is not watched; SIGHUP reads it");
+    }
     state.start_ipc();
     let socket = state.socket_name.clone();
     if let Err(err) = state.paper.start(&handle, socket) {

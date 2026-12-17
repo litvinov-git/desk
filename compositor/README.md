@@ -38,7 +38,7 @@ desktop (top-level keys, before any `[section]`); `~/.config/desk/compositor.tom
 It is looked at again when the monitors or the workspaces they show change; `compositor wallpaper` prepares it at
 once. It shows in gaps, round corners and translucent windows, and on an empty workspace without the hub.
 
-The same `compositor.toml` has the look and some keys, read at startup and again on `SIGHUP`
+The same `compositor.toml` has the look and some keys, read at startup, again when the file changes and on `SIGHUP`
 (`kill -HUP $(pidof compositor)`); a mistake in it is logged and changes nothing. Hooks, workspaces, devices and
 everything about grants (the tools, the prompt) stay in `config.rs`. The keys and actions are documented at the top of
 `compositor/src/user.rs`.
