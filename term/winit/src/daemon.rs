@@ -1,5 +1,4 @@
-//! One process for many windows: the socket, and what a client says on it. The server (`desk-term --server`) listens;
-//! `desk-term --client` asks.
+//! One process for many windows: the socket, and what a client says on it.
 //!
 //! A request is a list of strings, each ended by a zero byte: the protocol, the directory, how many
 //! words the command has, the command, then the environment. The answer is `ok`, or why not.
@@ -15,7 +14,7 @@ use std::{
         unix::fs::PermissionsExt,
         unix::net::{UnixListener, UnixStream},
     },
-    path::{Path, PathBuf},
+    path::PathBuf,
     thread,
     time::Duration,
 };
@@ -61,19 +60,16 @@ fn path() -> io::Result<PathBuf> {
 
 /// Takes requests from now on, each handed to `open` on a thread of its own.
 pub fn listen(open: impl Fn(Request) + Send + 'static) -> io::Result<()> {
-    listen_at(&path()?, open)
-}
-
-fn listen_at(path: &Path, open: impl Fn(Request) + Send + 'static) -> io::Result<()> {
-    if UnixStream::connect(path).is_ok() {
+    let path = path()?;
+    if UnixStream::connect(&path).is_ok() {
         return Err(io::Error::other("a server is already running"));
     }
-    match fs::remove_file(path) {
+    match fs::remove_file(&path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
         _ => {}
     }
-    let listener = UnixListener::bind(path)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    let listener = UnixListener::bind(&path)?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     thread::spawn(move || {
         for stream in listener.incoming().filter_map(Result::ok) {
             match receive(&stream) {
@@ -97,30 +93,14 @@ fn receive(stream: &UnixStream) -> io::Result<Option<Launch>> {
     decode(&bytes).map(Some).ok_or_else(|| io::Error::other("not a request"))
 }
 
-impl Launch {
-    /// `command` run where and as this process is: its directory and environment.
-    pub fn here(command: &[OsString]) -> Self {
-        Self { command: command.to_vec(), cwd: env::current_dir().ok(), env: Some(env::vars_os().collect()) }
-    }
-}
-
-/// Asks the server for a window running `command` (empty for the shell), as this process would. `None` if there is
-/// no server to ask.
+/// Asks the server for a window. `None` if there is no server to ask.
 pub fn request(command: &[OsString]) -> Option<Result<(), String>> {
-    send(&Launch::here(command))
-}
-
-/// Asks the server for a window. Answers once it is open. `None` if there is no server to ask: nothing was sent, so
-/// the caller may start the program itself.
-pub fn send(launch: &Launch) -> Option<Result<(), String>> {
-    send_to(&path().ok()?, launch)
-}
-
-fn send_to(path: &Path, launch: &Launch) -> Option<Result<(), String>> {
-    let mut stream = UnixStream::connect(path).ok()?;
+    let mut stream = UnixStream::connect(path().ok()?).ok()?;
+    let launch =
+        Launch { command: command.to_vec(), cwd: env::current_dir().ok(), env: Some(env::vars_os().collect()) };
     let mut ask = || -> io::Result<String> {
         stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-        stream.write_all(&encode(launch))?;
+        stream.write_all(&encode(&launch))?;
         stream.shutdown(Shutdown::Write)?;
         let mut answer = String::new();
         stream.read_to_string(&mut answer)?;
@@ -187,28 +167,6 @@ mod tests {
             env: Some(vec![("A".into(), "1=2\n".into()), ("EMPTY".into(), String::new().into())]),
         };
         assert_eq!(decode(&encode(&launch)), Some(launch));
-    }
-
-    #[test]
-    fn a_window_is_asked_for_and_answered() {
-        let dir = env::temp_dir().join(format!("termlink-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("a.sock");
-        let launch = Launch { command: vec!["top".into()], cwd: Some("/tmp".into()), env: Some(vec![]) };
-        // No server: nothing is sent and the caller may start the program itself.
-        assert_eq!(send_to(&path, &launch), None);
-        let (seen, heard) = std::sync::mpsc::channel();
-        let seen = std::sync::Mutex::new(seen);
-        listen_at(&path, move |request| {
-            seen.lock().unwrap().send(request.launch.clone()).unwrap();
-            request.answer(Err("no room"));
-        })
-        .unwrap();
-        assert_eq!(send_to(&path, &launch), Some(Err("no room".into())));
-        assert_eq!(heard.recv().unwrap(), launch);
-        // A second server for the same display is refused.
-        assert!(listen_at(&path, |_| {}).is_err());
-        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
