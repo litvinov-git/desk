@@ -57,9 +57,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // `SIGUSR1` locks the screen and `SIGHUP` reads `compositor.toml` again. Set up before any thread exists, so that
-    // all of them leave the signals to the event loop.
-    let signals = Signals::new(&[Signal::SIGUSR1, Signal::SIGHUP])?;
+    // `SIGUSR1` locks the screen, `SIGHUP` reads `compositor.toml` again, and `SIGTERM` (what `loginctl
+    // terminate-session` sends on logout) and `SIGINT` leave the loop, so that the seat and the DRM device are
+    // released and the login manager gets its VT back. Set up before any thread exists, so that all of them leave
+    // the signals to the event loop.
+    let signals = Signals::new(&[
+        Signal::SIGUSR1,
+        Signal::SIGHUP,
+        Signal::SIGTERM,
+        Signal::SIGINT,
+    ])?;
 
     let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
     let handle = event_loop.handle();
@@ -92,6 +99,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     handle.insert_source(signals, |event, _, state| match event.signal() {
         Signal::SIGHUP => state.reload_user(),
+        Signal::SIGTERM | Signal::SIGINT => state.loop_signal.stop(),
         _ => state.lock_screen(),
     })?;
     state.start_lock_watchdog();
