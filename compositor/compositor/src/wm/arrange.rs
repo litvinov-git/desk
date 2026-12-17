@@ -88,7 +88,7 @@ impl State {
     /// Whether a layout with this many tiles shows one window that gets no gaps and square corners
     /// (`Config::smart_gaps`). Floating windows over it do not count.
     fn alone(&self, mode: Mode, tiles: usize) -> bool {
-        self.config.smart_gaps && (mode == Mode::Monocle || tiles <= 1)
+        self.look.smart_gaps && (mode == Mode::Monocle || tiles <= 1)
     }
 
     /// The gap around the tiles of a workspace.
@@ -96,14 +96,14 @@ impl State {
         if fullscreen || self.alone(mode, tiles) {
             0
         } else {
-            self.config.gap.max(0)
+            self.look.gap.max(0)
         }
     }
 
     /// The border of the tiles of a workspace: none for a tile that is alone.
     pub fn border_width(&self, mode: Mode, tiles: usize) -> i32 {
         if mode == Mode::Dwindle && tiles > 1 {
-            self.config.border.width
+            self.look.border.width
         } else {
             0
         }
@@ -200,7 +200,7 @@ impl State {
         let area = self.usable_area(&self.outputs[monitor]);
         let ws = &self.workspaces.list[self.workspaces.shown[monitor]];
         let mut placed = self.tiled.get(monitor).cloned().unwrap_or_default();
-        let border = self.config.border.width;
+        let border = self.look.border.width;
         for window in &ws.floating {
             let mut size = window.geometry().size;
             size.w += 2 * border;

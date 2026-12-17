@@ -25,7 +25,16 @@ use crate::state::State;
 pub const WALLPAPER: wallpaper::App = wallpaper::App {
     name: "compositor",
     scaled: false,
-    others: &[],
+    // The keys of `user.rs`.
+    others: &[
+        "gap",
+        "smart_gaps",
+        "corner_radius",
+        "background",
+        "resize_step",
+        "border",
+        "binds",
+    ],
 };
 
 type Pixels = (u32, u32);
@@ -92,6 +101,11 @@ impl Paper {
             })?;
         self.ask = Some(ask);
         Ok(())
+    }
+
+    /// Has the thread look again at the next `follow`, whatever the monitors show: the config may have changed.
+    pub fn forget(&mut self) {
+        self.asked = Default::default();
     }
 
     /// Has the thread look again if the monitors or what they show have changed.

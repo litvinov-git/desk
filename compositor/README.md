@@ -1,7 +1,7 @@
 # compositor
 
-A minimal Smithay compositor in the spirit of dwl. All configuration is
-compile-time (but for the wallpaper, see Looks): edit the values in `compositor/src/config.rs` and rebuild. The types are in
+A minimal Smithay compositor in the spirit of dwl. The configuration is
+compile-time (but for the look, the basic keys and the wallpaper, see Looks): edit the values in `compositor/src/config.rs` and rebuild. The types are in
 `compositor/src/settings.rs`, and only `main.rs` reads the configuration, handing it to the
 core.
 
@@ -37,6 +37,18 @@ desktop (top-level keys, before any `[section]`); `~/.config/desk/compositor.tom
 
 It is looked at again when the monitors or the workspaces they show change; `compositor wallpaper` prepares it at
 once. It shows in gaps, round corners and translucent windows, and on an empty workspace without the hub.
+
+The same `compositor.toml` has the look and some keys, read at startup and again on `SIGHUP`
+(`kill -HUP $(pidof compositor)`); a mistake in it is logged and changes nothing. Hooks, workspaces, devices and
+everything about grants (the tools, the prompt) stay in `config.rs`. The keys and actions are documented at the top of
+`compositor/src/user.rs`.
+
+    gap = 8
+    corner_radius = 8
+    [border]
+    focused = "#eecd88"
+    [binds]
+    "super+t" = "spawn foot"       # replaces the key of `config.rs`; "none" frees it
 
 ## Extending from the configuration
 

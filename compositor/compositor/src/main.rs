@@ -8,6 +8,7 @@ mod model;
 mod render;
 mod settings;
 mod state;
+mod user;
 mod wm;
 
 use smithay::reexports::{
@@ -26,7 +27,8 @@ The wallpaper, its blur and dimming are set in ~/.config/desk/theme.toml, and
 ~/.config/desk/compositor.toml overrides them:
     wallpaper = \"~/Pictures/picture.jpg\"
     blur = 24    # radius on a monitor 1080 high; 0 keeps it sharp
-    dim = 50     # percent darker";
+    dim = 50     # percent darker
+It also has the gaps, border colours, corner radius and some keys (see src/user.rs); SIGHUP reads it again.";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A short run of its own: it decodes the picture (`render/paper.rs`).
@@ -55,9 +57,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // `SIGUSR1` locks the screen. Set up before any thread exists, so that all
-    // of them leave the signal to the event loop.
-    let lock_signal = Signals::new(&[Signal::SIGUSR1])?;
+    // `SIGUSR1` locks the screen and `SIGHUP` reads `compositor.toml` again. Set up before any thread exists, so that
+    // all of them leave the signals to the event loop.
+    let signals = Signals::new(&[Signal::SIGUSR1, Signal::SIGHUP])?;
 
     let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
     let handle = event_loop.handle();
@@ -79,12 +81,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state
     };
     tracing::info!(socket = ?state.socket_name, "listening");
+    state.reload_user();
     state.start_ipc();
     let socket = state.socket_name.clone();
     if let Err(err) = state.paper.start(&handle, socket) {
         tracing::warn!(%err, "no wallpaper");
     }
-    handle.insert_source(lock_signal, |_, _, state| state.lock_screen())?;
+    handle.insert_source(signals, |event, _, state| match event.signal() {
+        Signal::SIGHUP => state.reload_user(),
+        _ => state.lock_screen(),
+    })?;
     state.start_lock_watchdog();
 
     state.start_xwayland();

@@ -35,7 +35,7 @@ impl State {
             Action::Focus(direction) => self.focus_direction(direction),
             Action::Swap(direction) => self.swap(direction),
             Action::Resize(direction) => {
-                let step = self.config.resize_step;
+                let step = self.look.resize_step;
                 let delta = if direction.is_forward() { step } else { -step };
                 if let Some(window) = self.focused_window() {
                     self.resize_split(&window, direction.axis(), delta);

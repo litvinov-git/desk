@@ -24,6 +24,7 @@ use crate::{
     api::{Event, Switch},
     settings::{Action, Bind, Config, Keymap, Mods},
     state::State,
+    user::{self, UserBind},
 };
 
 pub struct InputState {
@@ -49,6 +50,25 @@ pub struct InputState {
 
 impl InputState {
     pub fn new(config: &Config) -> Self {
+        Self {
+            binds: Self::binds(config, &[]),
+            keymap: config.keyboard.keymap,
+            swallowed: HashSet::new(),
+            repeat: None,
+            super_tap: None,
+            hold: None,
+            drag: None,
+            buttons: HashSet::new(),
+            cursor_hint: None,
+        }
+    }
+
+    /// Replaces the binds: the user's, the configuration's they leave, and two per workspace.
+    pub fn set_binds(&mut self, config: &Config, user: &[UserBind]) {
+        self.binds = Self::binds(config, user);
+    }
+
+    fn binds(config: &Config, user: &[UserBind]) -> Vec<Bind> {
         let workspaces = config.workspaces.iter().enumerate().flat_map(|(i, ws)| {
             [
                 (config.show_mods, Action::Show(i)),
@@ -62,17 +82,10 @@ impl InputState {
                 repeat: false,
             })
         });
-        Self {
-            binds: config.binds.iter().copied().chain(workspaces).collect(),
-            keymap: config.keyboard.keymap,
-            swallowed: HashSet::new(),
-            repeat: None,
-            super_tap: None,
-            hold: None,
-            drag: None,
-            buttons: HashSet::new(),
-            cursor_hint: None,
-        }
+        user::binds(config.binds, user)
+            .into_iter()
+            .chain(workspaces)
+            .collect()
     }
 
     fn bind(&self, held: &ModifiersState, key: Keysym) -> Option<Bind> {

@@ -55,6 +55,31 @@ pub struct Config {
     pub internal_output_prefix: &'static str,
 }
 
+/// What the user's `compositor.toml` may change while the compositor runs: how it looks. It starts as the
+/// configuration's values (`Look::of`), and `user.rs` lays the file over them.
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub border: Border,
+    pub gap: i32,
+    pub smart_gaps: bool,
+    pub corner_radius: i32,
+    pub background: u32,
+    pub resize_step: i32,
+}
+
+impl Look {
+    pub fn of(config: &Config) -> Self {
+        Self {
+            border: config.border,
+            gap: config.gap,
+            smart_gaps: config.smart_gaps,
+            corner_radius: config.corner_radius,
+            background: config.background,
+            resize_step: config.resize_step,
+        }
+    }
+}
+
 pub struct Workspace {
     pub name: &'static str,
     /// An XKB keysym of the Latin layout.
@@ -174,6 +199,7 @@ pub struct MiniHub {
     pub command: &'static str,
 }
 
+#[derive(Clone, Copy)]
 pub struct Border {
     pub width: i32,
     pub focused: u32,

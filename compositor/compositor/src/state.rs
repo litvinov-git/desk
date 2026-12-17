@@ -32,12 +32,14 @@ use crate::{
     ipc::Ipc,
     model::workspaces::Workspaces,
     render::{Corners, capture::Captures, cursor::Cursor, paper::Paper},
-    settings::Config,
+    settings::{Config, Look},
     wm::arrange::Placed,
 };
 
 pub struct State {
     pub config: &'static Config,
+    /// The look: the configuration's, with `compositor.toml` over it (`user.rs`).
+    pub look: Look,
     pub display_handle: DisplayHandle,
     pub loop_handle: LoopHandle<'static, State>,
     pub loop_signal: LoopSignal,
@@ -142,6 +144,7 @@ impl State {
             workspaces: Workspaces::new(config.workspaces.iter().map(|ws| (ws.name, ws.mode))),
             cursor: Cursor::new(config.cursor.size),
             input: InputState::new(config),
+            look: Look::of(config),
             config,
             display_handle,
             loop_handle,

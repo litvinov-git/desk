@@ -1,5 +1,5 @@
 # Extremely simple rust compositor
-The goal is to create a smithay compositor based on the dwl structure, replacing some of its features. All workspaces should be named, no tags - just workspaces. Each monitor always shows exactly one workspace. The only layouts should be dwindle and monocle, a layout should be per workspace. No support for gaps or animations. The code should be minimal, but modularized. No runtime configuration for now. It should be possible to declare workspaces to have certain apps (like the corresponding hyprland feature with workspaces opening things when they are empty)
+The goal is to create a smithay compositor based on the dwl structure, replacing some of its features. All workspaces should be named, no tags - just workspaces. Each monitor always shows exactly one workspace. The only layouts should be dwindle and monocle, a layout should be per workspace. No support for gaps or animations. The code should be minimal, but modularized. Runtime configuration is only the look and basic keys (`compositor.toml`, `user.rs`); the rest is `config.rs`. It should be possible to declare workspaces to have certain apps (like the corresponding hyprland feature with workspaces opening things when they are empty)
 
 ## Working on this project
 

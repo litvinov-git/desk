@@ -97,7 +97,7 @@ fn borders(
 
 impl State {
     pub fn background(&self) -> Color32F {
-        color(self.config.background)
+        color(self.look.background)
     }
 
     /// Elements of a monitor from top to bottom, in output coordinates.
@@ -182,7 +182,7 @@ impl State {
 
     /// The shaders for rounded corners, made on first use; `None` without them.
     fn corner_programs(&mut self, renderer: &mut GlesRenderer) -> Option<Corners> {
-        if self.config.corner_radius <= 0 {
+        if self.look.corner_radius <= 0 {
             return None;
         }
         self.corners
@@ -224,7 +224,7 @@ impl State {
         }
         for placed in windows.iter().rev() {
             let is_focused = focused.as_ref() == Some(&placed.window);
-            let border = &self.config.border;
+            let border = &self.look.border;
             let tint = color(if is_focused {
                 border.focused
             } else {
@@ -235,7 +235,7 @@ impl State {
                 0
             } else {
                 let half = placed.rect.size.w.min(placed.rect.size.h) / 2;
-                self.config.corner_radius.clamp(0, half.max(0))
+                self.look.corner_radius.clamp(0, half.max(0))
             };
             let rounding = rounding.as_ref().filter(|_| radius > 0);
             match rounding {
