@@ -34,6 +34,21 @@ The program is started before its window is made, at the last grid known, so tha
 goes further and keeps a spare shell (`winit/src/spare.rs`) for the next plain window: no command, the home
 directory, the same environment, zsh's files unchanged. Anything else gets a fresh shell.
 
+## Measured against foot (`bench/`, 2026-12-17)
+`bench/README.md` has the method, the data and the limits; `./bench/run_all.sh` repeats it (about 30 minutes, needs
+`cctl` grants and no keyboard use). In short, on this machine with foot 1.28 at its defaults: a plain window from a
+launcher is listed and drawing about 15 ms before foot's (about 7 ms against 22 ms), its shell waits for input at once
+because of the spare shell (foot's about 53 ms; a fresh shell here is about as slow as foot's, so the spare is that whole
+gain), and a key reaches its frame as fast as in foot (a fraction of a millisecond apart, so no claim of lower latency).
+Windows sharing one process and one GL context is what Alacritty's single instance does too; nothing of that is left to
+take. The spare is used only for a plain window in the home directory with the server's own environment: any other
+launch gets a fresh shell. Not measured: time to pixels on the display, cold start, throughput.
+
+Prior art for the spare shell (searched 2026-12-17, documentation and search results only, not source code): the
+multiplexer psmux keeps a warm server and warm pane for new sessions and windows. No terminal emulator was found that
+pre-starts a shell (WezTerm, kitty, iTerm2, Ghostty, Windows Terminal, GNOME Terminal, Zed, Warp, Fleet), which is not
+proof that none does; do not call the idea new.
+
 ## For another host of `term-core`
 - `Term` is neither `Send` nor `Sync`: it lives on one thread.
 - While `Term::held` answers, the screen stays at the frame the hold began with (mode 2026). libghostty has no

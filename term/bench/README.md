@@ -50,3 +50,27 @@ Key to frame, 400 presses each, ms (median, p95):
   spent not yet reading the socket is not in it.
 - One machine, one compositor (the user's own), one day, warm servers. Cold start and throughput (`cat` of a big file)
   are not measured.
+
+## Prior art for the spare shell
+Searched 2026-12-17 (documentation and search results, not source code). The multiplexer psmux keeps a hidden warm server
+and a warm pane for new sessions and windows ([warm-sessions.md](https://docs.rs/crate/psmux/3.3.2/source/docs/warm-sessions.md),
+[pane.rs](https://docs.rs/crate/psmux/3.3.2/source/src/pane.rs)). Alacritty's single instance shares a process and its
+rendering context between windows, as `desk-term --server` does ([note](https://dzx.fr/blog/alacritty-single-instance)).
+No terminal emulator that pre-starts a shell was found (WezTerm, kitty, iTerm2, Ghostty, Windows Terminal, GNOME
+Terminal, Zed, Warp, Fleet); that is absence in what was searched, not proof. Pre-started workers in general are old
+(Android's Zygote, Chrome's zygote, prefork servers).
+
+## Things that went wrong while making these (so they are not repeated)
+- Detecting a new window by comparing the whole `cctl windows` text fires on a title change (the user's own window's
+  title carries an animated indicator). Count window ids instead.
+- foot has a short-lived helper child before the shell. The window's shell is the child that is alive just before the
+  window is closed and gone after.
+- `WAYLAND_DEBUG` stamps are UTC wall clock, to the microsecond, not local time.
+- desk-term names its socket after `WAYLAND_DISPLAY`: a symlink with another name in the runtime directory gives a
+  private server without touching the user's.
+- A shell's readiness cannot be probed by typing: a typed command ran about 110 ms after the keys were in, because
+  zsh-autosuggestions and zsh-syntax-highlighting work on every character. A single Ctrl-D sent at window time is lost
+  (the shell is not reading yet); repeating it risks a stray Ctrl-D in the user's own window. `/proc/PID/wchan` being
+  `wait_woken` is the probe used; it agreed with a `zle-line-init` hook (about 55 ms against 58 ms for foot).
+- A launch from another directory or with another environment does not match the spare: measure the spare with the
+  server's environment and the home directory, as `startup.py` does.
