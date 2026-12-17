@@ -5,7 +5,7 @@ use super::*;
 /// The mini hub's card with its header drawn by `head`.
 pub(super) fn mini_head(ui: &mut Ui, head: impl FnOnce(&mut Ui, &deskkit::mini::Areas)) {
     let areas = deskkit::mini::areas(ui.max_rect());
-    deskkit::mini::frame(ui, &areas);
+    deskkit::mini::frame_with(ui, &areas, deskkit::mini::ACTIVE_BORDER);
     head(ui, &areas);
 }
 
@@ -43,7 +43,7 @@ pub(super) fn mini_card(ui: &mut Ui) -> mini::Areas {
     ui.painter().rect_filled(room, 0.0, mini::DIM);
     let size = room.size().min(mini::SIZE + egui::Vec2::splat(32.0)) - egui::Vec2::splat(32.0);
     let areas = mini::areas(egui::Rect::from_center_size(room.center(), size));
-    mini::frame(ui, &areas);
+    mini::frame_with(ui, &areas, mini::ACTIVE_BORDER);
     areas
 }
 

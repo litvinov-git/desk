@@ -47,9 +47,42 @@ pub fn areas(rect: Rect) -> Areas {
     Areas { card, head, body }
 }
 
-/// Paints the card: the ground's colour with round corners and a thin border. Around it nothing is painted.
+/// The compositor's default for the border of the focused window (`border.focused` in its `compositor.toml`).
+pub const ACTIVE_BORDER: Color32 = Color32::from_rgb(0xee, 0xcd, 0x88);
+
+/// The border of the focused window as `~/.config/desk/compositor.toml` sets it, `ACTIVE_BORDER` without it.
+pub fn active_border() -> Color32 {
+    let read = || -> Option<Color32> {
+        let text = std::fs::read_to_string(base::config_home()?.join("desk/compositor.toml")).ok()?;
+        let table: toml::Table = text.parse().ok()?;
+        let digits = table.get("border")?.get("focused")?.as_str()?.strip_prefix('#')?;
+        let value =
+            u32::from_str_radix(digits.get(..6).filter(|_| digits.len() == 6 || digits.len() == 8)?, 16).ok()?;
+        Some(Color32::from_rgb((value >> 16) as u8, (value >> 8) as u8, value as u8))
+    };
+    read().unwrap_or(ACTIVE_BORDER)
+}
+
+/// Paints the card: the ground's colour with round corners and a thin border in the compositor's colour for the
+/// focused window, read again every few seconds. Around it nothing is painted.
 pub fn frame(ui: &mut Ui, areas: &Areas) {
-    let line = Stroke::new(1.0, widgets::outline(ui));
+    let id = egui::Id::unique("mini-active-border");
+    let now = std::time::Instant::now();
+    let cached: Option<(std::time::Instant, Color32)> = ui.data(|data| data.get_temp(id));
+    let color = match cached {
+        Some((at, color)) if now.duration_since(at) < std::time::Duration::from_secs(3) => color,
+        _ => {
+            let color = active_border();
+            ui.data_mut(|data| data.insert_temp(id, (now, color)));
+            color
+        }
+    };
+    frame_with(ui, areas, color);
+}
+
+/// `frame` with the border's colour given.
+pub fn frame_with(ui: &mut Ui, areas: &Areas, border: Color32) {
+    let line = Stroke::new(1.0, border);
     ui.painter().rect(areas.card, RADIUS, widgets::ground(ui), line, StrokeKind::Inside);
 }
 
