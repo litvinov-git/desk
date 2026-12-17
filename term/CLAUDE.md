@@ -25,6 +25,11 @@ share one GL context (`winit/src/gpu.rs`), made without a window so a server has
 shaders ready. In a server nothing is freed by the process ending: closing a window must hang up its terminal
 (`Pty`'s drop). Programs in a server's windows are its descendants, not the client's.
 
+The socket and its request are `winit/src/daemon.rs`. Every launcher runs the entry's `Exec`, `desk-term --client`.
+Starting that process costs about 2 to 3 ms more than a message sent from the launcher itself; measured (2026-12-17)
+from a key to the keyboard being in the terminal there was no difference (about 25 ms either way), so neither the
+compositor nor the hub sends the request itself.
+
 The program is started before its window is made, at the last grid known, so that it loads meanwhile. A server
 goes further and keeps a spare shell (`winit/src/spare.rs`) for the next plain window: no command, the home
 directory, the same environment, zsh's files unchanged. Anything else gets a fresh shell.
