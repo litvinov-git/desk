@@ -20,6 +20,7 @@ wallpaper (`README.md`, Looks). Read these before changing things:
 - `docs/control.md`: the design for grants, the password prompt and desktop
   control (screenshots, input) for tools and Claude; built except the indicator
   and revoke key (see its last section). `ctl/` is `cctl`, the client.
+- `docs/permissions-notes.md`: notes comparing groups, portals and macOS TCC with the grant design (not a design).
 - `../lock/CLAUDE.md`: the lock screen is its own program, `desk-lock`; the compositor only speaks ext-session-lock and
   starts it. `../screenshot/CLAUDE.md`: the screenshot tool.
 - `docs/status.md`: history, decisions, the installed state and open items.
