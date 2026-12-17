@@ -19,7 +19,7 @@ pub struct Placed {
     /// Area including the border.
     pub rect: Rect,
     pub border: i32,
-    /// Its corners are not rounded (`Config::smart_gaps`, fullscreen).
+    /// Its corners are not rounded (`Config::smart_gaps`).
     pub square: bool,
 }
 
@@ -85,27 +85,29 @@ pub fn gapped(tile: Rect, gap: i32) -> Rect {
 }
 
 impl State {
-    /// Whether a layout with this many tiles shows one window that gets no gaps and square corners
-    /// (`Config::smart_gaps`). Floating windows over it do not count.
+    /// Whether a layout with this many tiles shows one window that gets no gaps, border and square corners
+    /// (`Config::smart_gaps` for one tile, `Config::smart_gaps_monocle` for monocle). Floating windows over it do not count.
     fn alone(&self, mode: Mode, tiles: usize) -> bool {
-        self.look.smart_gaps && (mode == Mode::Monocle || tiles <= 1)
+        (self.look.smart_gaps && tiles <= 1)
+            || (self.look.smart_gaps_monocle && mode == Mode::Monocle)
     }
 
     /// The gap around the tiles of a workspace.
-    pub fn gap(&self, mode: Mode, tiles: usize, fullscreen: bool) -> i32 {
-        if fullscreen || self.alone(mode, tiles) {
+    pub fn gap(&self, mode: Mode, tiles: usize) -> i32 {
+        if self.alone(mode, tiles) {
             0
         } else {
             self.look.gap.max(0)
         }
     }
 
-    /// The border of the tiles of a workspace: none for a tile that is alone.
+    /// The border of the tiles of a workspace: drawn wherever there are gaps, and wherever `alone` does not say
+    /// otherwise; none for a window that is alone (smart gaps).
     pub fn border_width(&self, mode: Mode, tiles: usize) -> i32 {
-        if mode == Mode::Dwindle && tiles > 1 {
-            self.look.border.width
-        } else {
+        if self.alone(mode, tiles) {
             0
+        } else {
+            self.look.border.width
         }
     }
 
@@ -119,9 +121,8 @@ impl State {
             let mode = ws.mode;
             let fullscreen = ws.fullscreen_window().cloned();
             let tiles = ws.tree.windows().len();
-            let whole = mode == Mode::Monocle && fullscreen.is_some();
-            let gap = self.gap(mode, tiles, whole);
-            let square = whole || self.alone(mode, tiles);
+            let gap = self.gap(mode, tiles);
+            let square = self.alone(mode, tiles);
             let ws = &mut self.workspaces.list[index];
             let inner = gap_area(area, gap);
             // Arrange in both modes so the dwindle tree keeps its splits.

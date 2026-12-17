@@ -126,7 +126,7 @@ impl State {
             let window = Window::new_wayland_window(toplevel.clone());
             let fullscreen = wants_fullscreen(toplevel);
             let mode = if fullscreen { Mode::Monocle } else { ws.mode };
-            let gap = self.gap(mode, ws.tree.windows().len() + 1, fullscreen);
+            let gap = self.gap(mode, ws.tree.windows().len() + 1);
             let inner = gap_area(area, gap);
             let (mut tile, count) = ws.preview(window, inner);
             if mode == Mode::Monocle {

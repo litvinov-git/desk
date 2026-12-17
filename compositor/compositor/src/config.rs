@@ -138,6 +138,7 @@ pub const CONFIG: Config = Config {
     },
     gap: 8,
     smart_gaps: true,
+    smart_gaps_monocle: true,
     corner_radius: 8,
     // Under the wallpaper, which is set in `~/.config/desk/compositor.toml`.
     background: 0x000000ff,

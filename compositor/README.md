@@ -23,8 +23,9 @@ Three values in `config.rs`; 8 px gaps and corners as shipped:
 
 - `gap`: pixels between tiles, and between them and the screen's edges.
 - `corner_radius`: how round windows' corners are, the border's included. Popups are not rounded.
-- `smart_gaps` (on): a tiled window that is the only one seen (one tile, or monocle) gets no gap and square corners.
-  Floating windows over it do not count. A fullscreen window never has either.
+- `smart_gaps` (on): a tiled window that is the only one on its workspace gets no gap, no border and square corners.
+  `smart_gaps_monocle` (on): the same for the window monocle shows. With either off, the gaps and the border are
+  drawn there. Floating windows over it do not count.
 
 The wallpaper is the one thing read while running, from `~/.config/desk/theme.toml`, which sets it for the whole
 desktop (top-level keys, before any `[section]`); `~/.config/desk/compositor.toml` overrides it key by key, as
@@ -111,7 +112,8 @@ copy, without drawing it again.
 - Workspaces A S D Z F C V X are fixed. Every monitor shows exactly one.
   Selecting a workspace visible on another monitor swaps the two.
 - Layouts, per workspace: dwindle (splits are preserved) and monocle.
-  An application's fullscreen request switches to monocle until it is undone.
+  An application's fullscreen request switches to monocle until it is undone; it is then monocle in every way, with
+  the look `smart_gaps_monocle` gives.
   Panels stay visible.
 - Windows with a parent or a fixed size float, centered. Nothing else does.
 - Focus follows the mouse: moving over a window focuses it. Moving focus with

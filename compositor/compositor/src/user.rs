@@ -5,7 +5,8 @@
 //!
 //! ```toml
 //! gap = 8                  # pixels between tiles; 0 for none
-//! smart_gaps = true        # a lone window has no gap and square corners
+//! smart_gaps = true        # a lone window has no gap, no border and square corners
+//! smart_gaps_monocle = true # the same for monocle
 //! corner_radius = 8        # 0 keeps corners square
 //! background = "#000000"   # under the wallpaper; "#rrggbb" or "#rrggbbaa"
 //! resize_step = 200        # pixels a divider moves per resize
@@ -52,6 +53,7 @@ use crate::{
 struct File {
     gap: Option<i32>,
     smart_gaps: Option<bool>,
+    smart_gaps_monocle: Option<bool>,
     corner_radius: Option<i32>,
     background: Option<String>,
     resize_step: Option<i32>,
@@ -135,6 +137,7 @@ fn parse(text: &str, defaults: Look) -> Result<User, String> {
         100,
     )?;
     look.smart_gaps = file.smart_gaps.unwrap_or(look.smart_gaps);
+    look.smart_gaps_monocle = file.smart_gaps_monocle.unwrap_or(look.smart_gaps_monocle);
     for (name, text, to) in [
         ("background", &file.background, &mut look.background),
         (
@@ -376,6 +379,7 @@ mod tests {
             },
             gap: 8,
             smart_gaps: true,
+            smart_gaps_monocle: true,
             corner_radius: 8,
             background: 0,
             resize_step: 200,

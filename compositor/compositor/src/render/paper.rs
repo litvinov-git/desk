@@ -29,6 +29,7 @@ pub const WALLPAPER: wallpaper::App = wallpaper::App {
     others: &[
         "gap",
         "smart_gaps",
+        "smart_gaps_monocle",
         "corner_radius",
         "background",
         "resize_step",

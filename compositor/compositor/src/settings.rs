@@ -31,8 +31,10 @@ pub struct Config {
     pub border: Border,
     /// Pixels between tiles, and between them and the edges; 0 for none.
     pub gap: i32,
-    /// A tiled window that is the only one seen gets no gap and square corners.
+    /// A tiled window that is the only one on its workspace gets no gap, no border and square corners.
     pub smart_gaps: bool,
+    /// The same for monocle, whatever the number of windows: the one shown gets no gap, no border, square corners.
+    pub smart_gaps_monocle: bool,
     /// How round windows' corners are, in pixels, the border's included; 0 keeps them square. A window that fills
     /// its monitor stays square.
     pub corner_radius: i32,
@@ -62,6 +64,7 @@ pub struct Look {
     pub border: Border,
     pub gap: i32,
     pub smart_gaps: bool,
+    pub smart_gaps_monocle: bool,
     pub corner_radius: i32,
     pub background: u32,
     pub resize_step: i32,
@@ -73,6 +76,7 @@ impl Look {
             border: config.border,
             gap: config.gap,
             smart_gaps: config.smart_gaps,
+            smart_gaps_monocle: config.smart_gaps_monocle,
             corner_radius: config.corner_radius,
             background: config.background,
             resize_step: config.resize_step,
