@@ -1,0 +1,24 @@
+windows that could not be used: 0
+
+listed by the compositor (ms after the client started)
+                              n     min  median     p95     p99     max
+foot                        100   21.0   22.8   24.2   24.6   25.4
+desk-term (spare)           100    6.4    7.7    8.4    8.9   13.6   spare used 100/100
+desk-term (fresh shell)     100    6.0    7.5    8.9    9.4    9.5   spare used 0/100
+
+shell waits for input (ms after the client started)
+                              n     min  median     p95     p99     max
+foot                        100   50.3   54.0   63.2   64.8   66.2
+desk-term (spare)           100    0.0    0.0    0.0    0.0    0.0   spare used 100/100
+desk-term (fresh shell)     100   43.2   46.2   59.1   64.2   68.6   spare used 0/100
+
+first buffer committed (ms after the client started)
+                              n     min  median     p95     p99     max
+foot                        100   20.9   22.6   24.1   24.6   25.0
+desk-term (spare)           100    6.4    7.2    7.7    8.1   13.2   spare used 100/100
+desk-term (fresh shell)     100    6.1    7.0    8.5    8.6    8.7   spare used 0/100
+
+per-round difference, foot minus desk-term (spare), median and 95% interval, ms
+  listed by the compositor       15.3  [   15.0,    15.5]
+  shell waits for input          54.0  [   53.6,    54.5]
+  first buffer committed         15.5  [   15.3,    15.6]

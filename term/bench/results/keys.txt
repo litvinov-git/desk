@@ -1,0 +1,18 @@
+
+delivery (ms)
+                n     min  median     p95     p99     max
+foot          400    0.7    0.8    0.9    0.9    0.9
+desk-term     400    0.6    0.8    0.9    0.9    1.0
+
+terminal (ms)
+                n     min  median     p95     p99     max
+foot          400    0.6    0.8    0.9    0.9    1.0
+desk-term     400    0.5    0.6    0.7    0.8    2.2
+
+total (ms)
+                n     min  median     p95     p99     max
+foot          400    1.4    1.6    1.7    1.8    1.8
+desk-term     400    1.2    1.4    1.6    1.7    3.1
+
+commits not following a key (blink, resize...): {'foot': 8, 'desk-term': 0}
+terminal, foot minus desk-term, median of paired presses and 95% interval:     0.2 [    0.2,     0.2]
