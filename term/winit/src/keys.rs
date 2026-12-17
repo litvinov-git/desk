@@ -52,6 +52,34 @@ pub fn mods(state: ModifiersState) -> Mods {
     mods
 }
 
+/// The key the keymap made of a physical one, for the keys that its options move about
+/// (`caps:swapescape`, `ctrl:nocaps`, `altwin:swap_alt_win`): the program must see what xkb says, not the
+/// scancode. Keys that type something stay with their physical place, which is the same in every layout.
+fn remapped(logical: &Logical, code: PhysicalKey) -> Option<Key> {
+    let Logical::Named(named) = logical else { return None };
+    let right = matches!(
+        code,
+        PhysicalKey::Code(KeyCode::ShiftRight | KeyCode::ControlRight | KeyCode::AltRight | KeyCode::SuperRight)
+    );
+    Some(match named {
+        NamedKey::Escape => Key::Escape,
+        NamedKey::CapsLock => Key::CapsLock,
+        NamedKey::Backspace => Key::Backspace,
+        NamedKey::Tab => Key::Tab,
+        NamedKey::Enter => Key::Enter,
+        NamedKey::Delete => Key::Delete,
+        NamedKey::Shift if right => Key::ShiftRight,
+        NamedKey::Shift => Key::ShiftLeft,
+        NamedKey::Control if right => Key::ControlRight,
+        NamedKey::Control => Key::ControlLeft,
+        NamedKey::Alt if right => Key::AltRight,
+        NamedKey::Alt => Key::AltLeft,
+        NamedKey::Super if right => Key::MetaRight,
+        NamedKey::Super => Key::MetaLeft,
+        _ => return None,
+    })
+}
+
 fn char_of(key: &Logical) -> Option<&str> {
     match key {
         Logical::Character(text) => Some(text),
@@ -115,7 +143,7 @@ pub fn event(key: &KeyEvent, state: ModifiersState) -> Option<Event> {
     };
     event
         .set_action(action)
-        .set_key(physical(key.physical_key))
+        .set_key(remapped(&key.logical_key, key.physical_key).unwrap_or_else(|| physical(key.physical_key)))
         .set_mods(mods)
         .set_consumed_mods(consumed)
         .set_utf8(text);
