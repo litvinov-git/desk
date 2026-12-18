@@ -92,6 +92,17 @@ Claude Code is `node` running a script, so a grant on the executable would cover
 If persistent per-program grants were ever added, keep them as a convenience layer that only skips the prompt for a
 program the compositor itself started (a startup grant, as built), not as an ambient property of the path.
 
+## Found: the `capture` scope does not stop `grim`
+
+Probed on 2026-12-18, from a process with no grant (Claude Code's shell in the user's session): `cctl screenshot` was
+`denied`, but `grim out.png` captured the whole 1920x1080 screen at once, with no prompt. Any process of the user that
+can reach `$WAYLAND_DISPLAY` can do the same, since the compositor offers its screen-capture protocol to every client.
+So `capture` in `cctl` is a convenience (and what `desk-screenshot` goes through), not a barrier. The same is likely
+true of `input` (a virtual-keyboard or virtual-pointer protocol, if the compositor offers one); not probed.
+
+To make it real, bind the capture (and input) protocols only for clients the compositor started or has granted,
+the same pidfd-keyed way as `cctl`'s grants (above), or run an untrusted agent without the Wayland socket.
+
 ## Open
 
 - Which cost made TCC worrying (per-call lookup, signature checks, prompts)? The first two are avoided above.
@@ -99,3 +110,4 @@ program the compositor itself started (a startup grant, as built), not as an amb
   (config) and runtime grants (password prompt, per process).
 - Portal backend: first, later, or never? It has the same-uid problem as everything else (a portal grant is by app id,
   and an unsandboxed app can claim any id), so it should grant only what the prompt shows and confirms.
+- Should the capture protocols be gated by the grant (see "Found")? Today only `cctl` is.
