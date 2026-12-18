@@ -11,12 +11,15 @@ use std::{
 };
 
 use deskkit::{
-    notification::{self, Notification, Textures},
+    notification::{self, LevelCard, Notification, SystemCard, Textures},
     raster::Raster,
     theme::{self, Theme},
 };
 use egui::{Pos2, Rect, pos2, vec2};
-use notif_core::Visible;
+use notif_core::{
+    Visible,
+    wire::{LevelKind, Ui},
+};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, Region},
     delegate_compositor, delegate_layer, delegate_pointer, delegate_seat,
@@ -59,17 +62,54 @@ use crate::{
 /// pay for them again, and a quiet desktop does not hold them.
 const KEEP: Duration = Duration::from_secs(20);
 
+/// How long a card of the system's UI stays after the last one came. A level is read at a glance and is gone soon after
+/// the key is let go.
+fn stays(ui: &Ui) -> Duration {
+    match ui {
+        Ui::Level(_) => Duration::from_millis(1200),
+    }
+}
+
 const NAMESPACE: &str = "desk-notify";
+
+/// What the daemon hands the UI thread.
+enum Say {
+    /// What is shown, and when it was made.
+    List(Visible, Instant),
+    Ui(Ui),
+}
 
 /// The popups' end of the seam: it hands the list to the UI thread and returns.
 pub struct WaylandPresenter {
-    tx: channel::Sender<(Visible, Instant)>,
+    tx: channel::Sender<Say>,
 }
 
 impl Presenter for WaylandPresenter {
     fn present(&mut self, visible: &Visible) {
         // A UI thread that is gone (the compositor quit) leaves the daemon serving without popups.
-        let _ = self.tx.send((visible.clone(), Instant::now()));
+        let _ = self.tx.send(Say::List(visible.clone(), Instant::now()));
+    }
+
+    fn ui(&mut self, ui: &Ui) {
+        let _ = self.tx.send(Say::Ui(*ui));
+    }
+}
+
+/// The card drawn for what the daemon says.
+fn system_card(ui: &Ui) -> SystemCard {
+    match ui {
+        Ui::Level(level) => {
+            let label = match level.kind {
+                LevelKind::Volume => "Volume",
+                LevelKind::Input => "Microphone",
+                LevelKind::Brightness => "Brightness",
+            };
+            SystemCard::Level(LevelCard {
+                label: label.into(),
+                level: f32::from(level.percent.min(100)) / 100.0,
+                muted: level.muted,
+            })
+        }
     }
 }
 
@@ -101,17 +141,17 @@ pub fn start(feedback: Feedback) -> Result<WaylandPresenter, String> {
     Ok(WaylandPresenter { tx })
 }
 
-fn setup(feedback: Feedback, rx: Channel<(Visible, Instant)>) -> Result<(EventLoop<'static, App>, App), String> {
+fn setup(feedback: Feedback, rx: Channel<Say>) -> Result<(EventLoop<'static, App>, App), String> {
     let conn = Connection::connect_to_env().map_err(|e| format!("no Wayland display: {e}"))?;
     let (globals, queue) = registry_queue_init(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
     let event_loop: EventLoop<App> = EventLoop::try_new().map_err(|e| e.to_string())?;
     event_loop
         .handle()
-        .insert_source(rx, |event, _, app| {
-            if let ChannelEvent::Msg((visible, at)) = event {
-                app.got(&visible, at);
-            }
+        .insert_source(rx, |event, _, app| match event {
+            ChannelEvent::Msg(Say::List(visible, at)) => app.got(&visible, at),
+            ChannelEvent::Msg(Say::Ui(ui)) => app.got_ui(&ui),
+            ChannelEvent::Closed => {}
         })
         .map_err(|e| e.to_string())?;
     let app = App {
@@ -127,6 +167,7 @@ fn setup(feedback: Feedback, rx: Channel<(Visible, Instant)>) -> Result<(EventLo
         pointer: None,
         pictures: Pictures::default(),
         frame: None,
+        card: None,
         gfx: None,
         popup: None,
         layout: Layout::default(),
@@ -174,24 +215,36 @@ impl Gfx {
         output
     }
 
-    /// Where the cards go and how high they are.
-    fn measure(&mut self, scale: f32, shown: &[Notification], more: usize) -> Layout {
+    /// Where the cards go and how high they are; a card of the system's UI, if there is one, is above them.
+    fn measure(&mut self, scale: f32, shown: &[Notification], more: usize, card: Option<&SystemCard>) -> Layout {
         let area = Rect::from_min_size(Pos2::ZERO, vec2(SURFACE_WIDTH, view::MOST_HEIGHT));
         let mut layout = Layout::default();
         self.pass(scale, area.size(), |ui, _| {
-            let height = notification::stack_height(ui, shown, more).ceil();
-            let rects = notification::stack_rects(ui, area, shown);
+            let (height, below) = view::stack_area(ui, area, shown, more, card);
+            let rects = notification::stack_rects(ui, below, shown);
             layout = Layout { height, rects: rects.into_iter().map(|(id, r)| (id as u32, r)).collect() };
         });
         layout
     }
 
     /// The stack on `canvas`, `size` points at `scale`, transparent where nothing is.
-    fn paint(&mut self, canvas: &mut [u8], size: (u32, u32), scale: f32, shown: &[Notification], more: usize) {
+    fn paint(
+        &mut self,
+        canvas: &mut [u8],
+        size: (u32, u32),
+        scale: f32,
+        shown: &[Notification],
+        more: usize,
+        card: Option<&SystemCard>,
+    ) {
         let points = vec2(size.0 as f32, size.1 as f32);
         let area = Rect::from_min_size(Pos2::ZERO, points);
         let output = self.pass(scale, points, |ui, textures| {
-            notification::stack(ui, area, shown, more, textures);
+            if let Some(card) = card {
+                notification::system(ui, area, card);
+            }
+            let below = view::below_card(area, card);
+            notification::stack(ui, below, shown, more, textures);
         });
         self.textures.retain(|id| shown.iter().any(|n| n.id == id));
         let primitives = self.ctx.tessellate(output.shapes, output.pixels_per_point);
@@ -213,7 +266,7 @@ struct Popup {
 }
 
 /// What a picture was made of: when the next differs from it, a new one is drawn.
-type Signature = (Vec<(u32, u64, u32, String)>, (u32, u32), i32);
+type Signature = (Vec<(u32, u64, u32, String)>, Option<SystemCard>, (u32, u32), i32);
 
 struct App {
     conn: Connection,
@@ -229,6 +282,8 @@ struct App {
     pictures: Pictures,
     /// What the daemon last said is shown (empty: nothing).
     frame: Option<Frame>,
+    /// The system UI's card shown, and until when: not a notification, so the daemon keeps nothing of it.
+    card: Option<(SystemCard, Instant)>,
     gfx: Option<Gfx>,
     popup: Option<Popup>,
     layout: Layout,
@@ -258,7 +313,8 @@ fn unix_now() -> u64 {
 impl App {
     /// How long the loop may sleep: until something is due, else for ever.
     fn wait(&self) -> Option<Duration> {
-        let due = [self.wake_at, self.keep_until].into_iter().flatten().min()?;
+        let card = self.card.as_ref().map(|(_, until)| *until);
+        let due = [self.wake_at, self.keep_until, card].into_iter().flatten().min()?;
         Some(due.saturating_duration_since(Instant::now()))
     }
 
@@ -267,9 +323,18 @@ impl App {
         let now = Instant::now();
         if self.keep_until.is_some_and(|t| t <= now) {
             self.keep_until = None;
-            if self.frame.is_none() {
+            if self.frame.is_none() && self.card.is_none() {
                 self.gfx = None;
                 give_back();
+            }
+        }
+        if self.card.as_ref().is_some_and(|(_, until)| *until <= now) {
+            self.card = None;
+            self.layout = Layout::default();
+            if self.frame.is_some() {
+                self.show();
+            } else {
+                self.hide();
             }
         }
         if self.wake_at.is_some_and(|t| t <= now) {
@@ -282,11 +347,24 @@ impl App {
     fn got(&mut self, visible: &Visible, at: Instant) {
         if visible.items.is_empty() {
             self.frame = None;
-            self.hide();
+            self.layout = Layout::default();
+            if self.card.is_some() {
+                self.show();
+            } else {
+                self.hide();
+            }
             return;
         }
         let cards = self.pictures.cards(&visible.items);
         self.frame = Some(Frame { cards, waiting: visible.waiting, clock: visible.now, at });
+        self.keep_until = None;
+        self.layout = Layout::default();
+        self.show();
+    }
+
+    /// A card of the system's UI to show for a moment, in place of the one shown.
+    fn got_ui(&mut self, ui: &Ui) {
+        self.card = Some((system_card(ui), Instant::now() + stays(ui)));
         self.keep_until = None;
         self.layout = Layout::default();
         self.show();
@@ -318,14 +396,18 @@ impl App {
 
     /// Brings the surface and its picture up to date with what is to be shown.
     fn show(&mut self) {
-        let Some(frame) = self.frame.clone() else { return };
+        if self.frame.is_none() && self.card.is_none() {
+            return;
+        }
+        let frame =
+            self.frame.clone().unwrap_or_else(|| Frame { cards: Vec::new(), waiting: 0, clock: 0, at: Instant::now() });
         let scale = self.popup.as_ref().map_or_else(|| self.scale_guess(), |p| p.scale);
         let gfx = self.gfx.get_or_insert_with(Gfx::new);
         let clock = frame.clock + frame.at.elapsed().as_millis() as u64;
         let unix = unix_now();
         let notifications = view::at(&frame.cards, clock, unix);
-        if self.layout.rects.is_empty() {
-            self.layout = gfx.measure(scale as f32, &notifications, frame.waiting);
+        if self.layout.height <= 0.0 {
+            self.layout = gfx.measure(scale as f32, &notifications, frame.waiting, self.card.as_ref().map(|(c, _)| c));
             self.place();
         }
         self.draw(&frame, &notifications, clock);
@@ -398,6 +480,7 @@ impl App {
                     (c.id, c.rev, line, n.time.clone())
                 })
                 .collect(),
+            self.card.as_ref().map(|(card, _)| card.clone()),
             popup.size,
             scale,
         );
@@ -414,7 +497,8 @@ impl App {
             eprintln!("desk-notify: cannot make a buffer for the popups");
             return;
         };
-        gfx.paint(canvas, popup.size, scale as f32, notifications, frame.waiting);
+        let card = self.card.as_ref().map(|(card, _)| card);
+        gfx.paint(canvas, popup.size, scale as f32, notifications, frame.waiting, card);
         let surface = popup.layer.wl_surface();
         surface.set_buffer_scale(scale);
         if buffer.attach_to(surface).is_err() {

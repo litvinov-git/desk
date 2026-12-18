@@ -46,12 +46,46 @@ pub enum ModeOp {
     Toggle(String),
 }
 
+/// What a [`Level`] is the level of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LevelKind {
+    /// The sound output.
+    Volume,
+    /// The microphone.
+    Input,
+    Brightness,
+}
+
+/// A level: the volume, the microphone or the brightness, as a slider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Level {
+    pub kind: LevelKind,
+    /// 0 to 100; more is shown as 100.
+    pub percent: u8,
+    #[serde(default)]
+    pub muted: bool,
+}
+
+/// A card of the system's own UI, shown for a moment by the popups (the `ui` command): the level of a key press now,
+/// later a device or a network coming up. Not a notification, so it never enters the queue, the history, the center or
+/// D-Bus; the card takes no focus and no click, and the next replaces it. A new kind is a new variant here, its card in
+/// deskkit's `notification::SystemCard` and one line in each place that matches on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "ui", rename_all = "kebab-case")]
+pub enum Ui {
+    Level(Level),
+}
+
 /// The requests.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "kebab-case")]
 pub enum Command {
     /// Answers `null`.
     Ping,
+    /// Shows a card of the system's UI for a moment, replacing the one shown. Answers `null`. Not a notification:
+    /// nothing is kept.
+    Ui(Ui),
     /// Closes with reason 2. Answers the ids closed.
     Dismiss {
         target: Target,
@@ -308,6 +342,18 @@ mod tests {
         assert_eq!(unbase64("Zg=").as_deref(), None);
         assert_eq!(unbase64("Z!==").as_deref(), None);
         assert_eq!(unbase64("Zg==Zg==").as_deref(), None);
+    }
+
+    #[test]
+    fn a_ui_card_is_a_request_and_a_level_needs_no_muted() {
+        let line = r#"{"id":1,"cmd":"ui","ui":"level","kind":"input","percent":30}"#;
+        let r: Request = serde_json::from_str(line).unwrap();
+        let level = Level { kind: LevelKind::Input, percent: 30, muted: false };
+        assert_eq!(r.command, Command::Ui(Ui::Level(level)));
+        let level = Level { kind: LevelKind::Brightness, percent: 5, muted: true };
+        let line = serde_json::to_string(&Command::Ui(Ui::Level(level)));
+        assert_eq!(line.unwrap(), r#"{"cmd":"ui","ui":"level","kind":"brightness","percent":5,"muted":true}"#);
+        assert!(serde_json::from_str::<Request>(r#"{"id":1,"cmd":"ui","ui":"nope"}"#).is_err());
     }
 
     #[test]

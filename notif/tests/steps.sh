@@ -50,6 +50,15 @@ log "after a click beside the cards:"; list >> "$OUT/run.log"
 sleep 1; shot 5-empty
 log "empty: pss $(pss $daemon) kB"
 
+# A system UI card, a level (the volume keys), is no notification: a slider card alone, then above a popup; nothing is queued or kept.
+"$notifctl" ui level volume 42; sleep 0.4; shot 5a-level
+notify-send -a Backup -t 0 "Backup finished" "290 GB in 14 min, 0 errors."
+"$notifctl" ui level brightness 80; sleep 0.4; shot 5b-level-over-popup
+"$notifctl" ui level input 0 muted; sleep 0.4; shot 5c-level-muted
+log "level: queue is $(list | wc -l) line(s), history $("$notifctl" history | wc -l)"
+sleep 1.6; shot 5d-level-gone
+"$notifctl" dismiss -a >/dev/null 2>&1; sleep 0.5
+
 # Expiry: a notification of 3 s shows its line shrinking, and is gone after it.
 notify-send -a Timer -t 3000 -i "$RT/picture.png" "Expires" "in three seconds"
 sleep 1.2; shot 6-expiry-early

@@ -4,7 +4,7 @@ use std::{env, path::PathBuf, process::ExitCode};
 
 use notif_core::{
     client::{Client, ClientError},
-    wire::{Command, Event, Info, ModeOp, Target, socket_path},
+    wire::{Command, Event, Info, Level, LevelKind, ModeOp, Target, Ui, socket_path},
 };
 
 const USAGE: &str = "\
@@ -19,6 +19,9 @@ usage: notifctl COMMAND [ARGS]
   clear                              empty the history
   mode                               list the modes that are on
   mode -s MODE... | -a MODE | -r MODE | -t MODE   set, add, remove or toggle modes (do-not-disturb is one)
+  ui level volume|input|brightness PERCENT [muted]
+                                     show a card of the system's UI for a moment: a level as a slider (not a
+                                     notification: nothing is queued or kept)
   reload                             read ~/.config/desk/notif.toml again
   watch                              print the events as JSON lines until the daemon goes
 
@@ -138,6 +141,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 _ => Command::Subscribe,
             }
         }
+        "ui" => ui(&rest)?,
         "mode" => Command::Mode { op: mode_op(&rest)? },
         other => return usage(format!("unknown command \"{other}\"")),
     };
@@ -186,6 +190,35 @@ fn run(args: &[String]) -> Result<(), Failure> {
             Ok(())
         }
     }
+}
+
+/// `ui CARD ARGS`: the card is `level`.
+fn ui(args: &[String]) -> Result<Command, Failure> {
+    match args.split_first() {
+        Some((card, rest)) if card == "level" => level(rest).map(|level| Command::Ui(Ui::Level(level))),
+        Some((card, _)) => usage(format!("\"{card}\" is not a card of the UI (level)")),
+        None => usage("ui needs a card: level"),
+    }
+}
+
+/// `KIND PERCENT [muted]`.
+fn level(args: &[String]) -> Result<Level, Failure> {
+    let [kind, percent, rest @ ..] = args else { return usage("level needs a kind and a percent") };
+    let kind = match kind.as_str() {
+        "volume" => LevelKind::Volume,
+        "input" => LevelKind::Input,
+        "brightness" => LevelKind::Brightness,
+        other => return usage(format!("\"{other}\" is not volume, input or brightness")),
+    };
+    let Ok(percent) = percent.trim_end_matches('%').parse::<u8>() else {
+        return usage(format!("\"{percent}\" is not a percent from 0 to 255"));
+    };
+    let muted = match rest {
+        [] => false,
+        [word] if word == "muted" => true,
+        _ => return usage("only `muted` may follow the percent"),
+    };
+    Ok(Level { kind, percent: percent.min(100), muted })
 }
 
 fn mode_op(args: &[String]) -> Result<ModeOp, Failure> {
@@ -243,6 +276,20 @@ mod tests {
         assert!(mode_op(&args(&["-a"])).is_err());
         assert!(mode_op(&args(&["-a", "x", "y"])).is_err());
         assert!(mode_op(&args(&["-q"])).is_err());
+    }
+
+    #[test]
+    fn a_level_is_read() {
+        let command = |words: &[&str]| ui(&args(words));
+        let level = |kind, percent, muted| Command::Ui(Ui::Level(Level { kind, percent, muted }));
+        assert!(matches!(command(&["level", "volume", "42%"]), Ok(c) if c == level(LevelKind::Volume, 42, false)));
+        assert!(matches!(command(&["level", "input", "0", "muted"]), Ok(c) if c == level(LevelKind::Input, 0, true)));
+        assert!(matches!(command(&["level", "brightness", "300"]), Err(Failure::Usage(_))));
+        for bad in
+            [&["level", "sound", "1"][..], &["level", "volume"], &["level", "volume", "1", "loud"], &["nope"], &[]]
+        {
+            assert!(matches!(command(bad), Err(Failure::Usage(_))), "{bad:?}");
+        }
     }
 
     #[test]

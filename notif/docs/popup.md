@@ -52,6 +52,22 @@ A call about an id that is gone, or an action the notification does not have, is
 popup was a moment behind. The expiry is not the popup's business: it does not close a card by its own timer, it
 waits for the next `present`.
 
+## The system's UI cards
+
+`Presenter::ui(&Ui)` (default: nothing) is called for the `ui` command of the control socket (`docs/protocol.md`): a
+card of the system's own UI shown for a moment above the popups. Today the only card is a level (`Ui::Level`: the
+volume, the microphone or the brightness, as a percent and whether muted); a device or a network coming up would be
+another. It is not a notification, so it bypasses the `Center` (nothing is queued, kept, signalled or sent to
+subscribers), and the presenter owns its timer.
+
+The popups draw it as deskkit's `notification::SystemCard` (a level is `LevelCard`, specimen `notification level`): a
+card at the top of the stack, the popups below it, with nothing to grab. It takes no focus and no input (it is not in
+the input region), is replaced by the next card and goes after `stays(ui)` (1.2 s for a level), when the surface closes
+up or goes if nothing else is shown. A new kind is: a variant of `wire::Ui`, a card in deskkit with its
+`SystemCard` variant (its `height`, its drawing), `system_card` and `stays` in `ui.rs`, a `notifctl ui` word, and a
+specimen. The compositor's volume, mute and brightness keys run `notifctl ui level`
+(`compositor/compositor/src/config.rs`).
+
 ## What the popup does not do
 
 No state of its own about what exists (everything comes in the list), no timers, no D-Bus, no history. It has no key

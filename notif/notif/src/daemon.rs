@@ -169,6 +169,10 @@ impl<S: Signals> Daemon<S> {
         };
         Ok(match command {
             Command::Ping => Value::Null,
+            Command::Ui(ui) => {
+                self.presenter.ui(&ui);
+                Value::Null
+            }
             Command::Dismiss { target } => json(&self.center.dismiss(target).map_err(center_error)?),
             Command::Invoke { notification, action } => {
                 json(&self.center.invoke(notification, action.as_deref()).map_err(center_error)?)

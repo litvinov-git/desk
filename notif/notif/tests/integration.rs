@@ -248,6 +248,15 @@ fn expiry_closes_with_reason_1_and_never_means_never() {
 }
 
 #[test]
+fn a_ui_card_is_not_a_notification() {
+    let rig = rig!("");
+    let level = notif_core::wire::Level { kind: notif_core::wire::LevelKind::Volume, percent: 40, muted: false };
+    let _: serde_json::Value = rig.ask(Command::Ui(notif_core::wire::Ui::Level(level)));
+    assert!(rig.list().is_empty());
+    assert!(rig.history().is_empty());
+}
+
+#[test]
 fn dismissing_and_closing_say_why() {
     let rig = rig!("");
     let signals = rig.signals();

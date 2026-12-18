@@ -3,7 +3,7 @@
 
 use std::sync::mpsc::Sender;
 
-use notif_core::Visible;
+use notif_core::{Visible, wire::Ui};
 
 use crate::daemon::Msg;
 
@@ -16,6 +16,10 @@ use crate::daemon::Msg;
 /// called for a change nobody sees: equal lists are not repeated.
 pub trait Presenter: Send {
     fn present(&mut self, visible: &Visible);
+
+    /// Shows a card of the system's UI (a level, ...) for a moment, replacing the one shown. It is not a notification:
+    /// the daemon keeps nothing of it and the presenter owns its timer. Called on the daemon's thread; return at once.
+    fn ui(&mut self, _ui: &Ui) {}
 }
 
 /// The presenter's way back. Cheap to clone and `Send`: give a clone to the UI's thread. Every call is answered by

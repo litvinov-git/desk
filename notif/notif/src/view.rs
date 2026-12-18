@@ -120,6 +120,33 @@ pub fn at(cards: &[Card], clock: Millis, unix: u64) -> Vec<Notification> {
         .collect()
 }
 
+/// The area the popups go in and how high the surface is, with or without a card of the system's UI above them: the
+/// popups start [`notification::SystemCard::space`] lower, and a card alone is as high as itself.
+pub fn stack_area(
+    ui: &egui::Ui,
+    area: Rect,
+    shown: &[Notification],
+    more: usize,
+    card: Option<&notification::SystemCard>,
+) -> (f32, Rect) {
+    let below = below_card(area, card);
+    let stack = notification::stack_height(ui, shown, more);
+    let height = match (card, shown.is_empty()) {
+        (Some(card), true) => stack + card.height(),
+        (Some(card), false) => stack + card.space(),
+        (None, _) => stack,
+    };
+    (height.ceil(), below)
+}
+
+/// `area` less what a card of the system's UI takes at its top, if there is one.
+pub fn below_card(area: Rect, card: Option<&notification::SystemCard>) -> Rect {
+    match card {
+        Some(card) => Rect::from_min_max(area.min + egui::vec2(0.0, card.space()), area.max),
+        None => area,
+    }
+}
+
 /// Where the cards are on the surface, and how high it is.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Layout {

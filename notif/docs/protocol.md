@@ -24,6 +24,7 @@ read, else 0), `bad-arguments`, `too-long`, `not-found`, `failed`. A request is 
 |---|---|---|
 | `ping` | | `null` |
 | `dismiss` | `target`: `"latest"` (the top one shown), `"all"`, `{"id":N}`, `{"group":N}` (all in N's group; only N without `group-by`) | the ids closed (reason 2) |
+| `ui` | `ui`: the card, which is the second tag of the request: `"level"` with `kind` (`"volume"`, `"input"`, `"brightness"`), `percent` (0 to 100) and `muted` (bool, optional) | `null`. A card of the system's own UI, not a notification: shown by the popups for a moment (a level 1.2 s; the next card replaces it) and kept nowhere: no id, queue, history, signal or event. `{"id":1,"cmd":"ui","ui":"level","kind":"volume","percent":42}`; `notifctl ui level volume 42 [muted]` is what the volume and brightness keys run. Kinds to come (a device or a network coming up) are more cards of the same command |
 | `invoke` | `notification`: N or absent (the top one shown), `action`: key or absent (`default`) | N. Sends `ActionInvoked`, then dismisses unless resident. Error if there is no such action |
 | `list` | | `[Info]`: active, newest first (the order of the group-by) |
 | `history` | | `[Info]`: closed, newest first, with `reason` |
