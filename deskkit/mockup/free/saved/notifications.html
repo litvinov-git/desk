@@ -1,0 +1,120 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Notifications: surface, urgency, size, place</title>
+<!-- Notification popups on the desktop, one look in the hub's language (round icon discs, key pills, thin lines, inverted
+     chip for the important). Fake data over a stand-in wallpaper and a window. Keys: switcher.js. -->
+<style>
+  @font-face { font-family:Inter; src:url(../../fonts/InterVariable.ttf); font-weight:100 900; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; overflow:hidden; background:#000; }
+  body { font:14px Inter,sans-serif; color:var(--ink); font-variant-numeric:tabular-nums;
+    --ground:#000; --ink:#d6d5da; --soft:#b4b3b8; --dim:#949297; --edge:#3f3e42; --line:#312f33; --raise:#1d1b1f;
+    --w:360px; --pad:14px; --icon:33px; --sum:15px; --gap:10px; }
+  /* surface */
+  body.outlined { --nbg:var(--ground); --nborder:var(--edge); --nradius:8px; }
+  body.open { --nbg:var(--ground); --nborder:transparent; --nradius:0; }
+  body { --nbg:var(--raise); --nborder:var(--line); --nradius:8px; }
+  body.open .n { border-bottom:1px solid var(--line); margin-bottom:0; } body.open { --gap:0px; }
+  body.open .n:last-child { border-bottom-color:transparent; }
+  /* size */
+  body.compact { --w:300px; --pad:11px; --icon:0px; --sum:14px; --gap:8px; }
+  body.compact .ic { display:none; } body.compact .body { -webkit-line-clamp:1; }
+  body.compact .n { gap:0; }
+  body.roomy { --w:430px; --pad:18px; --icon:40px; --sum:16px; --gap:12px; }
+  body.roomy .ic { width:40px; height:40px; }
+  body.roomy .body { -webkit-line-clamp:3; font-size:13px; }
+
+  #stage { position:absolute; width:1920px; height:1080px; transform-origin:0 0; }
+  /* stand-in desktop: a wallpaper and one window, to judge the edge and the legibility */
+  #wall { position:absolute; inset:0; background:radial-gradient(120% 90% at 30% 20%, #26283a 0%, #14151f 55%, #08080c 100%); }
+  #win { position:absolute; left:300px; top:150px; width:1000px; height:700px; background:#0d0d10; border:1px solid var(--line); border-radius:8px; padding:24px;
+    color:var(--dim); font:13px/1.7 ui-monospace,monospace; white-space:pre; overflow:hidden; }
+  #win b { color:var(--soft); font-weight:500; }
+
+  #stack { position:absolute; display:flex; flex-direction:column; gap:var(--gap); width:var(--w); top:24px; right:24px; }
+  body.center #stack { right:auto; left:calc(960px - var(--w)/2); }
+  body.bottom #stack { top:auto; bottom:24px; flex-direction:column-reverse; }
+  body.bottom #stack .n { }
+
+  .n { position:relative; display:flex; gap:12px; padding:var(--pad); background:var(--nbg); border:1px solid var(--nborder); border-radius:var(--nradius); overflow:hidden; }
+  .ic { width:var(--icon); height:var(--icon); border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center; color:var(--ground); }
+  .ic svg { width:17px; height:17px; }
+  .main { flex:1; min-width:0; }
+  .top { display:flex; align-items:center; gap:7px; font-size:12px; color:var(--dim); line-height:1; margin-bottom:6px; }
+  .top .t { margin-left:auto; }
+  .sum { font-size:var(--sum); font-weight:500; line-height:1.25; }
+  .body { font-size:12.5px; color:var(--dim); line-height:1.35; margin-top:2px; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+  .acts { display:flex; gap:8px; margin-top:10px; }
+  .pill { height:26px; padding:0 10px 0 6px; border:1px solid var(--line); border-radius:8px; display:flex; align-items:center; gap:7px; font-size:12.5px; color:var(--soft); }
+  .pill kbd { font:600 11px Inter,sans-serif; height:16px; min-width:16px; padding:0 4px; border:1px solid var(--edge); border-radius:5px; display:flex; align-items:center; justify-content:center; color:var(--dim); }
+  .life { position:absolute; left:0; bottom:0; height:1px; background:var(--dim); }
+  .bar { height:6px; border-radius:3px; background:var(--line); position:relative; margin-top:9px; }
+  .bar i { position:absolute; inset:0 auto 0 0; border-radius:3px; background:var(--ink); }
+  .more { font-size:12px; color:var(--dim); padding:2px var(--pad); display:flex; justify-content:space-between; }
+  svg { fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+
+  /* urgency */
+  .n .mark { display:none; }
+  .crit .dot { display:inline-block; }
+  .dot { display:none; width:6px; height:6px; border-radius:50%; background:var(--ink); }
+  body.rule .crit { border-left:3px solid var(--ink); }
+  body.rule .crit .dot, body.invert .crit .dot { display:none; }
+  body.invert .crit { background:var(--ink); border-color:var(--ink); color:var(--ground); }
+  body.invert .crit .top, body.invert .crit .body { color:#3a393d; }
+  body.invert .crit .ic { background:var(--ground) !important; color:var(--ink); }
+  body.invert .crit .pill { border-color:#8d8c91; color:var(--ground); } body.invert .crit .pill kbd { border-color:#8d8c91; color:#3a393d; }
+  body.invert .crit .life { background:var(--ground); }
+</style>
+
+<div id="stage">
+  <div id="wall"></div>
+  <div id="win"><b>~/desk</b> $ just check
+   <b>Checking</b> compositor v0.9.0
+   <b>Checking</b> deskkit v0.4.1
+   <b>Checking</b> hub v0.3.0
+    Finished `dev` profile in 41.2s
+<b>~/desk</b> $ _</div>
+  <div id="stack"></div>
+</div>
+<script src="switcher.js"></script>
+<script>
+const G = {
+  chat:'<path d="M4 5.5h16v10H9.5L5.5 19v-3.5H4z"/>',
+  vol:'<path d="M11 5.5 6.5 9H3v6h3.5l4.5 3.5zM15 9a4.5 4.5 0 0 1 0 6"/>',
+  bat:'<rect x="2.5" y="7.5" width="17" height="9" rx="2.5"/><path d="M22 10.8v2.4M6 10.8v2.4"/>',
+  music:'<path d="M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-2.5-2.5A2.5 2.5 0 0 1 9 18zM19 16a2.5 2.5 0 1 1-2.5-2.5A2.5 2.5 0 0 1 19 16z"/>',
+  disk:'<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 14h.01M10 14h5"/>',
+  mail:'<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m4 8 8 5.5L20 8"/>',
+};
+const ns = [
+  { app:'Telegram', t:'now', c:'#e89999', i:'chat', sum:'Anna', body:'Are we still on for tonight? I booked the table for eight, tell me if that is too early.',
+    acts:[['R','Reply'],['M','Mute']], life:.82 },
+  { app:'Volume', t:'', c:'#99e8d1', i:'vol', sum:'Volume 74%', bar:.74, life:.4 },
+  { app:'Power', t:'1 m', c:'#e8d199', i:'bat', sum:'Battery low', body:'8% left, about 12 minutes. Plug in the charger.', crit:true,
+    acts:[['S','Saver'],['D','Dismiss']], life:1 },
+  { app:'mpdgrid', t:'3 m', c:'#d1e899', i:'music', sum:'Nils Frahm: Says', body:'Spaces, track 3 of 9', life:.15 },
+  { app:'Backup', t:'12 m', c:'#99d1e8', i:'disk', sum:'Backup finished', body:'290 GB in 14 min, 0 errors.', life:.05 },
+];
+stack.innerHTML = ns.map(n => `<div class="n ${n.crit ? 'crit' : ''}">
+  <span class="ic" style="background:${n.c}"><svg viewBox="0 0 24 24">${G[n.i]}</svg></span>
+  <div class="main">
+    <div class="top"><span class="dot"></span><span>${n.app.toUpperCase()}</span><span class="t">${n.t}</span></div>
+    <div class="sum">${n.sum}</div>
+    ${n.body ? `<div class="body">${n.body}</div>` : ''}
+    ${n.bar ? `<div class="bar"><i style="width:${n.bar*100}%"></i></div>` : ''}
+    ${n.acts ? `<div class="acts">${n.acts.map(([k,l]) => `<span class="pill"><kbd>${k}</kbd>${l}</span>`).join('')}</div>` : ''}
+  </div><span class="life" style="width:${n.life*100}%"></span></div>`).join('')
+  + `<div class="more"><span>+ 4 more</span><span>Do not disturb off</span></div>`;
+
+switcher({ groups: [
+  { key: 's', name: 'Surface', options: [['', 'Raised'], ['outlined', 'Outlined'], ['open', 'Open list']] },
+  { key: 'u', name: 'Urgency', options: [['', 'Dot'], ['rule', 'Rule'], ['invert', 'Inverted']] },
+  { key: 'z', name: 'Size', options: [['', 'As hub'], ['compact', 'Compact'], ['roomy', 'Roomy']] },
+  { key: 'p', name: 'Place', options: [['', 'Top right'], ['center', 'Top centre'], ['bottom', 'Bottom right']] },
+] });
+function fit() {
+  const k = Math.min(innerWidth / 1920, innerHeight / 1080);
+  stage.style.transform = `translate(${(innerWidth - 1920*k)/2}px, ${(innerHeight - 1080*k)/2}px) scale(${k})`;
+}
+addEventListener('resize', fit); fit();
+</script>

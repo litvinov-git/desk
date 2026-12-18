@@ -1,0 +1,100 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Notifications with images: placement, size, shape, badge</title>
+<!-- The picked notification look (outlined, dot, compact, now top centre, no key hints in popups; saved/notifications-picked.html) with images:
+     a screenshot, a face, a cover, a file preview. Fake data, the images drawn in CSS. Keys: switcher.js. -->
+<style>
+  @font-face { font-family:Inter; src:url(../../fonts/InterVariable.ttf); font-weight:100 900; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; overflow:hidden; background:#000; }
+  body { font:14px Inter,sans-serif; color:var(--ink); font-variant-numeric:tabular-nums;
+    --ground:#000; --ink:#d6d5da; --soft:#b4b3b8; --dim:#949297; --edge:#3f3e42; --line:#312f33; --raise:#1d1b1f;
+    --w:300px; --pad:11px; --sum:14px; --thumb:56px; --banner:140px; --r:6px; }
+  body.medsize { }
+  body.small { --thumb:44px; --banner:100px; }
+  body.large { --thumb:72px; --banner:150px; }
+  body.square { --r:0px; }
+  body.round { --r:50%; }
+
+  #stage { position:absolute; width:1920px; height:1080px; transform-origin:0 0; }
+  #wall { position:absolute; inset:0; background:radial-gradient(120% 90% at 30% 20%, #26283a 0%, #14151f 55%, #08080c 100%); }
+  #win { position:absolute; left:300px; top:150px; width:1000px; height:700px; background:#0d0d10; border:1px solid var(--line); border-radius:8px; padding:24px;
+    color:var(--dim); font:13px/1.7 ui-monospace,monospace; white-space:pre; overflow:hidden; }
+  #win b { color:var(--soft); font-weight:500; }
+  #stack { position:absolute; display:flex; flex-direction:column; gap:10px; width:var(--w); top:24px; left:calc(960px - var(--w)/2); }
+
+  .n { position:relative; display:flex; flex-wrap:wrap; gap:0 12px; padding:var(--pad); background:var(--ground); border:1px solid var(--edge); border-radius:8px; overflow:hidden; }
+  .main { flex:1 1 0; min-width:0; }
+  .top { display:flex; align-items:center; gap:7px; font-size:12px; color:var(--dim); line-height:1; margin-bottom:6px; }
+  .top .t { margin-left:auto; }
+  .dot { display:none; width:6px; height:6px; border-radius:50%; background:var(--ink); } .crit .dot { display:inline-block; }
+  .badge { display:none; width:12px; height:12px; border-radius:50%; flex:none; }
+  body.disc .badge { display:inline-block; }
+  .sum { font-size:var(--sum); font-weight:500; line-height:1.25; }
+  .body { font-size:12.5px; color:var(--dim); line-height:1.35; margin-top:2px; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+  .acts { display:flex; gap:8px; margin-top:10px; }
+  .pill { height:26px; padding:0 10px 0 6px; border:1px solid var(--line); border-radius:8px; display:flex; align-items:center; gap:7px; font-size:12.5px; color:var(--soft); }
+  .pill kbd { font:600 11px Inter,sans-serif; height:16px; min-width:16px; padding:0 4px; border:1px solid var(--edge); border-radius:5px; display:flex; align-items:center; justify-content:center; color:var(--dim); }
+  .life { position:absolute; left:0; bottom:0; height:1px; background:var(--dim); }
+  .bar { height:6px; border-radius:3px; background:var(--line); position:relative; margin-top:9px; }
+  .bar i { position:absolute; inset:0 auto 0 0; border-radius:3px; background:var(--ink); }
+  .more { font-size:12px; color:var(--dim); padding:2px var(--pad); display:flex; justify-content:space-between; }
+
+  /* images: right (default), left, banner */
+  .img { order:1; flex:none; width:var(--thumb); height:var(--thumb); border-radius:var(--r); overflow:hidden; position:relative; border:1px solid var(--line); }
+  .img.avatar { border-radius:50%; border:0; display:flex; align-items:center; justify-content:center; font-weight:600; font-size:calc(var(--thumb)*.4); color:var(--ground); }
+  .img.wide { width:calc(var(--thumb)*1.6); }
+  body.left .img { order:-1; }
+  body.banner .img:not(.avatar) { order:-1; width:100%; height:var(--banner); margin-bottom:10px; flex-basis:100%; }
+  body.banner .img.avatar { order:-1; }
+  body.banner .img.cover { height:var(--banner); }
+  body.round.banner .img:not(.avatar) { border-radius:8px; }
+  body.round .img.wide { border-radius:8px; }
+  /* stand-in pictures */
+  .shot { background:#0d0d10; } .shot i { position:absolute; left:8%; right:8%; height:3px; border-radius:1px; background:#3a3a42; }
+  .shot i:nth-child(1) { top:18%; width:46%; background:#6b6a73; } .shot i:nth-child(2) { top:34%; width:70% } .shot i:nth-child(3) { top:48%; width:58% } .shot i:nth-child(4) { top:62%; width:64% } .shot i:nth-child(5) { top:76%; width:30%; background:#99d1e8; }
+  .cover { background:conic-gradient(from 210deg at 35% 65%, #2b3a5c, #8a6fb0, #e8a07a, #2b3a5c); }
+  .cover::after { content:''; position:absolute; inset:22% 22% 22% 22%; border:1px solid #ffffff55; border-radius:50%; }
+  .file { background:linear-gradient(135deg,#d6d5da 0 55%,#9a99a0 55%); }
+  .file::before { content:''; position:absolute; inset:14% 20%; background:repeating-linear-gradient(#3a393d 0 2px,transparent 2px 7px); opacity:.7; }
+  svg { fill:none; stroke:currentColor; stroke-width:1.5; }
+</style>
+
+<div id="stage">
+  <div id="wall"></div>
+  <div id="win"><b>~/desk</b> $ just check
+   <b>Checking</b> compositor v0.9.0
+   <b>Checking</b> deskkit v0.4.1
+    Finished `dev` profile in 41.2s
+<b>~/desk</b> $ _</div>
+  <div id="stack"></div>
+</div>
+<script src="switcher.js"></script>
+<script>
+const ns = [
+  { app:'Screenshot', t:'now', c:'#99d1e8', sum:'Screenshot saved', body:'Pictures/Screenshots/2026-12-18 14.07.png, copied', img:'wide shot', inner:'<i></i><i></i><i></i><i></i><i></i>', acts:[['O','Open'],['D','Delete']], life:.9 },
+  { app:'Telegram', t:'1 m', c:'#e89999', sum:'Anna', body:'Are we still on for tonight? I booked the table for eight.', img:'avatar', style:'background:linear-gradient(135deg,#e89999,#e8d199)', inner:'A', acts:[['R','Reply'],['M','Mute']], life:.7 },
+  { app:'mpdgrid', t:'3 m', c:'#d1e899', sum:'Nils Frahm: Says', body:'Spaces, track 3 of 9', img:'cover', life:.3 },
+  { app:'Power', t:'4 m', c:'#e8d199', sum:'Battery low', body:'8% left, about 12 minutes.', crit:true, life:1 },
+  { app:'Downloads', t:'12 m', c:'#99e8d1', sum:'report-q4.pdf', body:'Finished, 2.4 MB', img:'file', life:.05 },
+];
+stack.innerHTML = ns.map(n => `<div class="n ${n.crit ? 'crit' : ''}">
+  ${n.img ? `<span class="img ${n.img}" style="${n.style||''}">${n.inner||''}</span>` : ''}
+  <div class="main">
+    <div class="top"><span class="dot"></span><span class="badge" style="background:${n.c}"></span><span>${n.app.toUpperCase()}</span><span class="t">${n.t}</span></div>
+    <div class="sum">${n.sum}</div><div class="body">${n.body}</div>
+      </div><span class="life" style="width:${n.life*100}%"></span></div>`).join('')
+  + `<div class="more"><span>+ 4 more</span><span>Do not disturb off</span></div>`;
+
+switcher({ groups: [
+  { key: 'i', name: 'Image', options: [['', 'Right'], ['left', 'Left'], ['banner', 'Banner']] },
+  { key: 'z', name: 'Size', options: [['', 'Medium'], ['small', 'Small'], ['large', 'Large']] },
+  { key: 's', name: 'Shape', options: [['', 'Rounded'], ['square', 'Square'], ['round', 'Round']] },
+  { key: 'b', name: 'Badge', options: [['', 'Name only'], ['disc', 'App disc']] },
+] });
+function fit() {
+  const k = Math.min(innerWidth / 1920, innerHeight / 1080);
+  stage.style.transform = `translate(${(innerWidth - 1920*k)/2}px, ${(innerHeight - 1080*k)/2}px) scale(${k})`;
+}
+addEventListener('resize', fit); fit();
+</script>
