@@ -29,10 +29,56 @@ const HUB: Tool = Tool {
 /// The laptop's own screen.
 const PANEL: &str = "eDP-1";
 
-const VOLUME_UP: &str = r#"wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 2%+ && { notifctl dismiss -a || :; } && notify-send "$(wpctl get-volume @DEFAULT_AUDIO_SINK@)" && sleep 0.8 && notifctl dismiss"#;
-const VOLUME_DOWN: &str = r#"wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%- && { notifctl dismiss -a || :; } && notify-send "$(wpctl get-volume @DEFAULT_AUDIO_SINK@)" -t 800"#;
-const MUTE: &str = r#"wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && { notifctl dismiss -a || :; } && notify-send "$(wpctl get-volume @DEFAULT_AUDIO_SINK@)" -t 800"#;
-const MIC_MUTE: &str = r#"wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && { notifctl dismiss -a || :; } && notify-send "[input] $(wpctl get-volume @DEFAULT_AUDIO_SOURCE@)" -t 800"#;
+/// Shows a sound device's level as a slider (`notifctl ui level`, which is no notification: nothing is queued or kept).
+macro_rules! show_sound {
+    ($device:literal, $kind:literal) => {
+        concat!(
+            r#"v=$(wpctl get-volume "#,
+            $device,
+            r#"); p=$(echo "$v" | awk '{printf "%d", $2*100+0.5}'); "#,
+            r#"case $v in *MUTED*) notifctl ui level "#,
+            $kind,
+            r#" "$p" muted;; *) notifctl ui level "#,
+            $kind,
+            r#" "$p";; esac"#
+        )
+    };
+}
+macro_rules! sound {
+    ($change:literal, $device:literal, $kind:literal) => {
+        concat!(
+            "wpctl ",
+            $change,
+            " ",
+            $device,
+            " && { ",
+            show_sound!($device, $kind),
+            "; }"
+        )
+    };
+}
+const VOLUME_UP: &str = sound!(
+    "set-volume -l 1 @DEFAULT_AUDIO_SINK@ 2%+",
+    "@DEFAULT_AUDIO_SINK@",
+    "volume"
+);
+const VOLUME_DOWN: &str = sound!(
+    "set-volume @DEFAULT_AUDIO_SINK@ 2%-",
+    "@DEFAULT_AUDIO_SINK@",
+    "volume"
+);
+const MUTE: &str = sound!(
+    "set-mute @DEFAULT_AUDIO_SINK@ toggle",
+    "@DEFAULT_AUDIO_SINK@",
+    "volume"
+);
+const MIC_MUTE: &str = sound!(
+    "set-mute @DEFAULT_AUDIO_SOURCE@ toggle",
+    "@DEFAULT_AUDIO_SOURCE@",
+    "input"
+);
+const BRIGHTNESS_UP: &str = r#"brightnessctl -e4 -n2 set 5%+ -m | cut -d, -f4 | tr -d % | xargs -r notifctl ui level brightness"#;
+const BRIGHTNESS_DOWN: &str = r#"brightnessctl -e4 -n2 set 5%- -m | cut -d, -f4 | tr -d % | xargs -r notifctl ui level brightness"#;
 
 const SUPER: Mods = Mods {
     logo: true,
@@ -113,14 +159,8 @@ pub const CONFIG: Config = Config {
         held(key::KEY_XF86AudioLowerVolume, VOLUME_DOWN),
         held(key::KEY_XF86AudioMute, MUTE),
         held(key::KEY_XF86AudioMicMute, MIC_MUTE),
-        held(
-            key::KEY_XF86MonBrightnessUp,
-            "brightnessctl -e4 -n2 set 5%+",
-        ),
-        held(
-            key::KEY_XF86MonBrightnessDown,
-            "brightnessctl -e4 -n2 set 5%-",
-        ),
+        held(key::KEY_XF86MonBrightnessUp, BRIGHTNESS_UP),
+        held(key::KEY_XF86MonBrightnessDown, BRIGHTNESS_DOWN),
         media(key::KEY_XF86AudioPlay, "playerctl play-pause"),
         media(key::KEY_XF86AudioNext, "playerctl next"),
         media(key::KEY_XF86AudioPrev, "playerctl previous"),
