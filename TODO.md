@@ -12,6 +12,7 @@ What is not done yet, across the whole desktop. What belongs to one project is i
 | [lock](lock/TODO.md) | fractional scale |
 | [screenshot](screenshot/TODO.md) | window capture, annotation |
 | [term](term/TODO.md) | the Rex client, scrollback search |
+| login | the login manager and its greeter, not started (notes: [`login/docs/login.md`](login/docs/login.md)) |
 
 ## Across the desktop, and tools not started
 
