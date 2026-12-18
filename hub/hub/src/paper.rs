@@ -16,6 +16,11 @@ use egui::{Color32, ColorImage, Context, TextureHandle, TextureOptions};
 const PROCESSES: &str = "processes";
 /// The key that says whether the machine is read for the card also while nothing is shown; it is, unless this is false.
 const BACKGROUND: &str = "background_stats";
+/// The key that says how fast a touchpad scrolls, in per cent of the speed of the desktop's other apps.
+const TOUCHPAD: &str = "touchpad_speed";
+/// What a touchpad scrolls at without the key, in per cent: Wayland's deltas as they come, 1.8 times (GTK's 2.5 felt
+/// too fast here).
+pub const TOUCHPAD_DEFAULT: u32 = 180;
 /// The key that names the directory `pic` picks wallpapers from.
 pub const WALLPAPERS: &str = "wallpapers";
 /// The keys of how typing in the actions opens one: without Enter, from how many letters, with slips forgiven.
@@ -25,7 +30,17 @@ const TYPOS: &str = "open_typos";
 pub const WALLPAPER: wallpaper::App = wallpaper::App {
     name: "hub",
     scaled: true,
-    others: &[PROCESSES, BACKGROUND, WALLPAPERS, AT_ONCE, LETTERS, TYPOS, crate::clips::SAVE, crate::clips::SIZE],
+    others: &[
+        PROCESSES,
+        BACKGROUND,
+        TOUCHPAD,
+        WALLPAPERS,
+        AT_ONCE,
+        LETTERS,
+        TYPOS,
+        crate::clips::SAVE,
+        crate::clips::SIZE,
+    ],
 };
 
 /// What the config says of the hub itself.
@@ -36,6 +51,8 @@ pub struct Settings {
     pub opening: Opening,
     /// The card's figures are kept read, to be current as it comes up.
     pub background: bool,
+    /// The touchpad's speed in per cent; `None` for the default.
+    pub touchpad: Option<u32>,
 }
 
 /// Which pictures are to be shown: when they were prepared, or none.
@@ -70,6 +87,7 @@ pub fn settings() -> Result<Settings, String> {
         processes: keys.switch(PROCESSES)?.unwrap_or(false),
         opening,
         background: keys.switch(BACKGROUND)?.unwrap_or(true),
+        touchpad: keys.number(TOUCHPAD)?.map(|percent| percent.clamp(10, 1000)),
     })
 }
 

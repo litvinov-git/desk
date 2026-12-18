@@ -104,6 +104,11 @@ enum Sort {
 const SORTS: [(Sort, char, &str, &str); 3] =
     [(Sort::Name, 'a', "name", "A–Z"), (Sort::New, 'n', "new", "New"), (Sort::Often, 'o', "often", "Often")];
 
+/// The touchpad's factor the config asks for.
+fn touchpad(settings: paper::Settings) -> f32 {
+    settings.touchpad.unwrap_or(paper::TOUCHPAD_DEFAULT) as f32 / 100.0
+}
+
 pub struct Hub {
     apps: Vec<App>,
     keys: Keymap,
@@ -156,6 +161,8 @@ pub struct Hub {
     due_reading: bool,
     /// The card's figures are read also while it is away.
     background: bool,
+    /// How far a touchpad scrolls, as a factor of Wayland's deltas (`touchpad_speed`).
+    pub touchpad: f32,
     /// The session is locked: nothing is read for a card nobody can see.
     locked: Arc<AtomicBool>,
     /// This hub's clipboard tool is the one that watches.
@@ -207,6 +214,7 @@ impl Hub {
             due_listing: false,
             due_reading: false,
             background: false,
+            touchpad: paper::TOUCHPAD_DEFAULT as f32 / 100.0,
             locked: Default::default(),
             rest: None,
             leaving: None,
@@ -229,6 +237,7 @@ impl Hub {
             Ok(settings) => {
                 self.panes.open_by(settings.opening);
                 self.background = settings.background;
+                self.touchpad = touchpad(settings);
             }
             Err(err) => eprintln!("hub: {err}"),
         }
@@ -306,6 +315,7 @@ impl Hub {
             self.due_reading = true;
         }
         self.processes = settings.processes;
+        self.touchpad = touchpad(settings);
         self.panes.open_by(settings.opening);
     }
 

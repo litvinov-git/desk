@@ -496,6 +496,7 @@ impl Frame {
         deskkit::input::drop_tab(&mut input);
         ctx.run_ui(input, |ui| {
             // First thing in the frame, before any scroll area reads the input.
+            scrolling.set_touchpad_scale(hub.touchpad);
             scrolling.apply(ui.ctx());
             // The pages bring their own margins and fill.
             hub.show(ui);
@@ -827,17 +828,30 @@ fn pointer_event(event: &PointerEvent, modifiers: egui::Modifiers) -> Option<Eve
     }
 }
 
-/// A scroll as egui's event: a wheel's notches as lines, a touchpad's distance as points.
+/// A scroll as egui's event: a wheel's notches as lines, a touchpad's distance as points (`touchpad_speed` scales it, in `fastframe_scroll`). The fingers lifting
+/// is an event of its own (phase `End`), which `fastframe_scroll` needs to glide on from the right moment
+/// instead of guessing the lift from a pause.
 fn wheel(horizontal: AxisScroll, vertical: AxisScroll, modifiers: egui::Modifiers) -> Option<Event> {
     let notches = |axis: AxisScroll| axis.value120 as f32 / 120.0 + axis.discrete as f32;
-    let (unit, delta) = if notches(horizontal) != 0.0 || notches(vertical) != 0.0 {
-        (MouseWheelUnit::Line, vec2(notches(horizontal), notches(vertical)))
+    let (unit, delta, source) = if notches(horizontal) != 0.0 || notches(vertical) != 0.0 {
+        (MouseWheelUnit::Line, vec2(notches(horizontal), notches(vertical)), MouseWheelSource::Wheel)
     } else {
-        (MouseWheelUnit::Point, vec2(horizontal.absolute as f32, vertical.absolute as f32))
+        let points = vec2(horizontal.absolute as f32, vertical.absolute as f32);
+        (MouseWheelUnit::Point, points, MouseWheelSource::Trackpad)
     };
     // Wayland counts towards the end, egui the way the content moves.
-    let (delta, phase, source) = (-delta, TouchPhase::Move, MouseWheelSource::Unknown);
-    (delta != vec2(0.0, 0.0)).then_some(Event::MouseWheel { unit, delta, phase, source, modifiers })
+    let delta = -delta;
+    if delta == vec2(0.0, 0.0) {
+        let lifted = horizontal.stop || vertical.stop;
+        return lifted.then_some(Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta,
+            phase: TouchPhase::End,
+            source: MouseWheelSource::Trackpad,
+            modifiers,
+        });
+    }
+    Some(Event::MouseWheel { unit, delta, phase: TouchPhase::Move, source, modifiers })
 }
 
 delegate_compositor!(App);
