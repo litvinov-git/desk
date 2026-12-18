@@ -5,9 +5,7 @@
 //!
 //! What the machine does not have is left out. This module asks ([`Set`]); the app changes the machine.
 
-use std::collections::VecDeque;
-
-use egui::{Align, Align2, Layout, Rect, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
+use egui::{Align, Align2, Layout, Rect, Ui, UiBuilder, pos2, vec2};
 use fastframe_fonts::Weight;
 
 use crate::{
@@ -24,8 +22,6 @@ const BETWEEN: f32 = 12.0;
 const SIDE: f32 = 21.0;
 /// The most Bluetooth devices listed.
 const DEVICES: usize = 4;
-/// The least traffic that fills the network graphs, in bytes a second.
-const NET_FLOOR: u64 = 16 * 1024;
 
 /// What the time and the date read.
 pub struct Time<'a> {
@@ -103,29 +99,41 @@ const CARDS: [Card; 5] = [Card::Clock, Card::System, Card::Network, Card::Levels
 /// The same, the ones kept first: where not all fit, the sliders are worth more than what is only looked at.
 const KEPT: [Card; 5] = [Card::Clock, Card::Levels, Card::System, Card::Network, Card::Storage];
 
-/// The processors' bars' height, in a column with room and in a short one.
-fn bars(short: bool) -> f32 {
-    if short { 80.0 } else { 150.0 }
+/// How much of a card is said, by the room the column has: all of it, lower bars (the devices still listed), or lower
+/// bars and no list of devices.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Room {
+    Full,
+    Low,
+    Tight,
 }
 
-/// Whether a column `rect` is too short for everything in full.
-fn short(rect: Rect, shown: Shown<'_>) -> bool {
-    let high = CARDS.map(|card| height(card, shown, false));
-    let gaps = high.iter().filter(|&&h| h > 0.0).count().saturating_sub(1);
-    high.iter().sum::<f32>() + gaps as f32 * BETWEEN > rect.height() + 0.5
+/// The processors' bars' height.
+fn bars(room: Room) -> f32 {
+    if room == Room::Full { 150.0 } else { 80.0 }
 }
 
-/// The height of a card; 0 for one with nothing to show. A `short` one says less: lower bars, no list of devices.
-fn height(card: Card, shown: Shown<'_>, short: bool) -> f32 {
+/// The most that fits in a column `rect`: the first of the [`Room`]s that holds every card.
+fn room(rect: Rect, shown: Shown<'_>) -> Room {
+    let fits = |room| {
+        let high = CARDS.map(|card| height(card, shown, room));
+        let gaps = high.iter().filter(|&&h| h > 0.0).count().saturating_sub(1);
+        high.iter().sum::<f32>() + gaps as f32 * BETWEEN <= rect.height() + 0.5
+    };
+    [Room::Full, Room::Low].into_iter().find(|&room| fits(room)).unwrap_or(Room::Tight)
+}
+
+/// The height of a card; 0 for one with nothing to show. With less `room` a card says less.
+fn height(card: Card, shown: Shown<'_>, room: Room) -> f32 {
     let status = shown.status;
     match card {
         Card::Clock => 129.0,
-        Card::System => 50.0 + bars(short),
+        Card::System => 50.0 + bars(room),
         Card::Network => {
             let wifi = if status.wifi.is_some() { 50.0 } else { 0.0 };
             let devices = status.bluetooth.as_ref().map_or(0, |b| b.devices.len().clamp(1, DEVICES));
-            let list = if devices > 0 && !short { 20.0 + devices as f32 * 30.0 } else { 0.0 };
-            128.0 + wifi + list
+            let list = if devices > 0 && room < Room::Tight { 20.0 + devices as f32 * 30.0 } else { 0.0 };
+            50.0 + wifi + list
         }
         Card::Levels => match sliders(status).len() {
             0 => 0.0,
@@ -135,15 +143,15 @@ fn height(card: Card, shown: Shown<'_>, short: bool) -> f32 {
     }
 }
 
-/// The cards in a column `rect`, the disks at its foot. A column too short for all of them makes them [`short`], then
+/// The cards in a column `rect`, the disks at its foot. A column too short for all of them makes them less ([`Room`]), then
 /// leaves out what [`KEPT`] has last.
 fn cards(rect: Rect, shown: Shown<'_>) -> Vec<(Card, Rect)> {
-    let short = short(rect, shown);
+    let room = room(rect, shown);
     let mut left = rect.height() + BETWEEN + 0.5;
     let kept: Vec<Card> = KEPT
         .into_iter()
         .filter(|&card| {
-            let high = height(card, shown, short);
+            let high = height(card, shown, room);
             let fits = high > 0.0 && high + BETWEEN <= left;
             if fits {
                 left -= high + BETWEEN;
@@ -154,7 +162,7 @@ fn cards(rect: Rect, shown: Shown<'_>) -> Vec<(Card, Rect)> {
     let mut top = rect.top();
     let mut placed = Vec::new();
     for card in CARDS.into_iter().filter(|c| kept.contains(c)) {
-        let high = height(card, shown, short);
+        let high = height(card, shown, room);
         placed.push((card, Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), high))));
         top += high + BETWEEN;
     }
@@ -167,7 +175,7 @@ fn cards(rect: Rect, shown: Shown<'_>) -> Vec<(Card, Rect)> {
 /// Draws the column in `rect`. Returns what a slider or its button asks for.
 pub fn show(ui: &mut Ui, rect: Rect, time: Time<'_>, shown: Shown<'_>) -> Option<Set> {
     let mut set = None;
-    let short = short(rect, shown);
+    let room = room(rect, shown);
     for (card, rect) in cards(rect, shown) {
         // Where the card's first line begins.
         let top = match card {
@@ -181,8 +189,8 @@ pub fn show(ui: &mut Ui, rect: Rect, time: Time<'_>, shown: Shown<'_>) -> Option
         part.spacing_mut().item_spacing = vec2(8.0, 0.0);
         match card {
             Card::Clock => clock(&mut part, rect, &time, shown.reading),
-            Card::System => processors(&mut part, shown.reading, bars(short)),
-            Card::Network => network(&mut part, shown, short),
+            Card::System => processors(&mut part, shown.reading, bars(room)),
+            Card::Network => network(&mut part, shown, room),
             Card::Levels => set = levels(&mut part, shown.status),
             Card::Storage => disks(&mut part, shown.reading),
         }
@@ -247,7 +255,7 @@ fn beside(ui: &mut Ui, says: &str) {
 }
 
 /// The network with what goes through it, and under it the Bluetooth devices.
-fn network(ui: &mut Ui, shown: Shown<'_>, short: bool) {
+fn network(ui: &mut Ui, shown: Shown<'_>, room: Room) {
     let mut said = Vec::new();
     if let Some(wifi) = shown.status.wifi.as_ref().filter(|w| w.on && w.network.is_some()) {
         if let Some(signal) = wifi.signal {
@@ -257,43 +265,27 @@ fn network(ui: &mut Ui, shown: Shown<'_>, short: bool) {
             said.push(text::ghz(mhz));
         }
     }
-    widgets::heading(ui, "Network", |ui| beside(ui, &said.join(" · ")));
+    let (r, wifi_said) = (shown.reading, said.join(" · "));
+    widgets::heading(ui, "Network", |ui| rates(ui, [(Glyph::Up, r.net_up), (Glyph::Down, r.net_down)]));
     ui.add_space(8.0);
     let (ink, dim) = (widgets::ink(ui), widgets::dim(ui));
     if let Some(wifi) = &shown.status.wifi {
         let joined = wifi.on && wifi.network.is_some();
         let name = wifi.network.as_deref().filter(|_| wifi.on).unwrap_or("Wi-Fi");
         let state = match &wifi.network {
-            _ if !wifi.on => "Off",
-            None => "Not connected",
-            Some(_) => "Connected",
+            _ if !wifi.on => "Off".into(),
+            None => "Not connected".into(),
+            Some(_) if wifi_said.is_empty() => "Connected".into(),
+            Some(_) => format!("Connected · {wifi_said}"),
         };
         line(ui, 42.0, |ui| {
             widgets::round(ui, None, Glyph::Wifi, joined);
             ui.add_space(4.0);
-            widgets::named(ui, name, state);
+            widgets::named(ui, name, &state);
         });
         ui.add_space(8.0);
     }
-    let traffic = [
-        (Glyph::Down, "Download", shown.reading.net_down, &shown.history.down),
-        (Glyph::Up, "Upload", shown.reading.net_up, &shown.history.up),
-    ];
-    ui.columns(2, |columns| {
-        for (ui, (glyph, name, now, past)) in columns.iter_mut().zip(traffic) {
-            line(ui, 22.0, |ui| {
-                widgets::icon(ui, glyph, 16.0, dim);
-                widgets::label(ui, name, 14.0, Weight::Regular, dim);
-            });
-            let (value, scale) = text::rate_parts(now);
-            line(ui, 30.0, |ui| {
-                widgets::label(ui, value, 22.0, Weight::SemiBold, ink);
-                widgets::label(ui, scale, 13.0, Weight::Medium, dim);
-            });
-            graph(ui, past);
-        }
-    });
-    let Some(bluetooth) = shown.status.bluetooth.as_ref().filter(|_| !short) else { return };
+    let Some(bluetooth) = shown.status.bluetooth.as_ref().filter(|_| room < Room::Tight) else { return };
     ui.add_space(8.0);
     ui.add(egui::Separator::default().spacing(8.0));
     if !bluetooth.on || bluetooth.devices.is_empty() {
@@ -335,6 +327,15 @@ fn network(ui: &mut Ui, shown: Shown<'_>, short: bool) {
     }
 }
 
+/// What goes through, in the words at the right of a heading: each rate with its arrow.
+fn rates(ui: &mut Ui, rates: [(Glyph, u64); 2]) {
+    let dim = widgets::dim(ui);
+    for (mark, bytes) in rates {
+        widgets::label(ui, text::rate(bytes), 12.0, Weight::Medium, dim);
+        widgets::icon(ui, mark, 12.0, dim);
+    }
+}
+
 /// A line of a card, `height` high, filled from its left.
 fn line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
     let size = vec2(ui.available_width(), height);
@@ -365,12 +366,7 @@ fn levels(ui: &mut Ui, status: &Status) -> Option<Set> {
 /// How full the disks are, and what they read and write.
 fn disks(ui: &mut Ui, r: &Reading) {
     let (ink, dim) = (widgets::ink(ui), widgets::dim(ui));
-    widgets::heading(ui, "Storage", |ui| {
-        for (mark, bytes) in [(Glyph::Up, r.disk_write), (Glyph::Down, r.disk_read)] {
-            widgets::label(ui, text::rate(bytes), 12.0, Weight::Medium, dim);
-            widgets::icon(ui, mark, 12.0, dim);
-        }
-    });
+    widgets::heading(ui, "Storage", |ui| rates(ui, [(Glyph::Up, r.disk_write), (Glyph::Down, r.disk_read)]));
     ui.add_space(3.0);
     for disk in &r.disks {
         let size = vec2(ui.available_width(), 28.0);
@@ -396,19 +392,6 @@ fn line_column(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
         ui.set_min_size(size);
         add(ui);
     });
-}
-
-/// The past as a line, the newest at the right, scaled to its own largest.
-fn graph(ui: &mut Ui, past: &VecDeque<u64>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
-    let top = past.iter().copied().max().unwrap_or(0).max(NET_FLOOR) as f32;
-    let step = rect.width() / (system::HISTORY - 1) as f32;
-    let empty = system::HISTORY.saturating_sub(past.len());
-    let points = past
-        .iter()
-        .enumerate()
-        .map(|(i, &v)| pos2(rect.left() + (empty + i) as f32 * step, rect.bottom() - rect.height() * v as f32 / top));
-    ui.painter().add(Shape::line(points.collect(), Stroke::new(1.6, widgets::ink(ui))));
 }
 
 /// A size in kibibytes as gigabytes, without the unit.
@@ -452,6 +435,21 @@ mod tests {
         let kept: Vec<_> = cards(lower, shown).iter().map(|c| c.0).collect();
         assert_eq!(kept, [Card::Clock, Card::System, Card::Levels]);
         assert!(cards(lower, shown)[1].1.height() < placed[1].1.height());
+    }
+
+    #[test]
+    fn the_devices_are_listed_while_lower_bars_make_room_for_them() {
+        let status = Status { bluetooth: Some(crate::system::Bluetooth { on: true, devices: Vec::new() }), ..status() };
+        let reading = Reading { disks: vec![], ..Default::default() };
+        let history = History::default();
+        let shown = Shown { reading: &reading, history: &history, status: &status };
+        let tall = |room| height(Card::Network, shown, room);
+        assert!(tall(Room::Low) > tall(Room::Tight));
+        let need = |room| CARDS.map(|c| height(c, shown, room)).iter().sum::<f32>() + 4.0 * BETWEEN;
+        let column = |high: f32| Rect::from_min_size(Pos2::ZERO, vec2(556.0, high));
+        assert!(room(column(need(Room::Full)), shown) == Room::Full);
+        assert!(room(column(need(Room::Low)), shown) == Room::Low);
+        assert!(room(column(need(Room::Low) - 5.0), shown) == Room::Tight);
     }
 
     /// What a click at `at` asks for.
