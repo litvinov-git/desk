@@ -389,7 +389,7 @@ impl Session {
     fn start(ctx: &Context, path: PathBuf) -> io::Result<Self> {
         let ctl = Arc::new(Ctl::new()?);
         let model = Model::default();
-        let shared = Arc::new(Shared { state: Mutex::new(State { model, dirty: true, minute: 0 }), ctx: ctx.clone() });
+        let shared = Arc::new(Shared { state: Mutex::new(State { model, dirty: false, minute: 0 }), ctx: ctx.clone() });
         let (jobs, asked) = mpsc::channel();
         {
             let (shared, path) = (shared.clone(), path.clone());
@@ -508,11 +508,14 @@ fn connect(path: &Path) -> Result<(Snapshot, notif_core::client::Events), Client
 fn reader(shared: &Arc<Shared>, ctl: &Ctl, path: &Path, jobs: &mpsc::Sender<Job>) {
     let appears = path.parent().zip(path.file_name()).and_then(|(dir, name)| Appears::new(dir, name));
     let (mut refused, mut pause) = (0u32, Duration::from_secs(1));
+    // Whether the center was told, since it last had a connection, that there is none: not before a first try failed.
+    let mut told = false;
     while !ctl.stopped() {
         let began = Instant::now();
         match connect(path) {
             Ok((snapshot, events)) => {
                 refused = 0;
+                told = true;
                 follow(shared, ctl, jobs, snapshot, events);
                 // Gone: nothing is kept of it.
                 let mut state = shared.lock();
@@ -528,6 +531,10 @@ fn reader(shared: &Arc<Shared>, ctl: &Ctl, path: &Path, jobs: &mpsc::Sender<Job>
                 }
             }
             Err(_) => {
+                if !std::mem::replace(&mut told, true) {
+                    let state = shared.lock();
+                    shared.changed(state);
+                }
                 let timeout = match (&appears, path.exists()) {
                     // No watch: look again now and then, ever more rarely.
                     (None, _) => {
