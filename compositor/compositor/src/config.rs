@@ -29,10 +29,10 @@ const HUB: Tool = Tool {
 /// The laptop's own screen.
 const PANEL: &str = "eDP-1";
 
-const VOLUME_UP: &str = r#"wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 2%+ && makoctl dismiss -a && notify-send "$(wpctl get-volume @DEFAULT_AUDIO_SINK@)" && sleep 0.8 && makoctl dismiss -n 0"#;
-const VOLUME_DOWN: &str = r#"wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%- && makoctl dismiss -a && notify-send "$(wpctl get-volume @DEFAULT_AUDIO_SINK@)" -t 800"#;
-const MUTE: &str = r#"wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && makoctl dismiss -a && notify-send "$(wpctl get-volume @DEFAULT_AUDIO_SINK@)" -t 800"#;
-const MIC_MUTE: &str = r#"wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && makoctl dismiss -a && notify-send "[input] $(wpctl get-volume @DEFAULT_AUDIO_SOURCE@)" -t 800"#;
+const VOLUME_UP: &str = r#"wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 2%+ && { notifctl dismiss -a || :; } && notify-send "$(wpctl get-volume @DEFAULT_AUDIO_SINK@)" && sleep 0.8 && notifctl dismiss"#;
+const VOLUME_DOWN: &str = r#"wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%- && { notifctl dismiss -a || :; } && notify-send "$(wpctl get-volume @DEFAULT_AUDIO_SINK@)" -t 800"#;
+const MUTE: &str = r#"wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && { notifctl dismiss -a || :; } && notify-send "$(wpctl get-volume @DEFAULT_AUDIO_SINK@)" -t 800"#;
+const MIC_MUTE: &str = r#"wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && { notifctl dismiss -a || :; } && notify-send "[input] $(wpctl get-volume @DEFAULT_AUDIO_SOURCE@)" -t 800"#;
 
 const SUPER: Mods = Mods {
     logo: true,
@@ -98,7 +98,7 @@ pub const CONFIG: Config = Config {
         bind(SUPER, key::KEY_Up, Resize(Up)),
         bind(SUPER, key::KEY_Down, Resize(Down)),
         bind(CTRL_ALT, key::KEY_BackSpace, Quit),
-        bind(SUPER, key::KEY_Escape, Spawn("makoctl dismiss -a")),
+        bind(SUPER, key::KEY_Escape, Spawn("notifctl dismiss -a")),
         bind(SUPER_CTRL, key::KEY_q, Spawn("hyprpicker -a")),
         // The lock screen is `lock/`; the screenshot tool is `screenshot/`. Its overlay (screen, window or region,
         // picked there), and straight to the whole screen or the active window.
