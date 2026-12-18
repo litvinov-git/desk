@@ -12,6 +12,7 @@ mod memory;
 mod menu;
 mod mini;
 mod net;
+mod notifs;
 mod pages;
 mod paper;
 mod status;
@@ -31,7 +32,8 @@ The wallpaper, its blur and dimming are set in ~/.config/desk/theme.toml, and ~/
     wallpaper = \"~/Pictures/picture.jpg\"
     blur = 24
     dim = 50
-and `processes = true` there gives the processes a column of their own.
+and `processes = true` there gives the processes a column of their own; `notifications = false` leaves out
+the notification center's.
 The card's figures are read also while it is away, to be current as it comes up, unless `background_stats = false`.
 The clipboard's history (clp) is in memory only; `clipboard_save = true` in hub.toml also keeps it on disk.";
 

@@ -138,6 +138,28 @@ fn a_typed_command_is_run() {
 }
 
 #[test]
+fn the_search_field_is_shown_only_while_it_is_in_use() {
+    let (ctx, mut hub) = (Context::default(), hub_of(3));
+    let hint = |hub: &mut Hub, ctx: &Context| texts(ctx, hub, Vec::new()).iter().any(|t| t.starts_with("Search"));
+    // Typed into at once, but not seen: no box and no room for it.
+    frame(&ctx, &mut hub, Vec::new());
+    frame(&ctx, &mut hub, Vec::new());
+    assert!(hub.prompt.takes_text() && !hub.prompt.field_shown() && !hint(&mut hub, &ctx));
+    // The first letter shows it, as typed.
+    frame(&ctx, &mut hub, vec![Event::Text("b".into())]);
+    assert!(hub.prompt.field_shown());
+    assert_eq!(hub.prompt.query, "b");
+    // Left empty by a backspace while typing, it stays.
+    press(&ctx, &mut hub, Key::Backspace);
+    assert!(hub.prompt.query.is_empty() && hub.prompt.field_shown());
+    // Esc with nothing typed closes it, and it is gone; its key shows it again, empty, with its hint.
+    press(&ctx, &mut hub, Key::Escape);
+    assert!(!hub.prompt.field_shown() && !hint(&mut hub, &ctx));
+    press(&ctx, &mut hub, Key::F);
+    assert!(hub.prompt.field_shown() && hint(&mut hub, &ctx));
+}
+
+#[test]
 fn the_search_is_open_at_first_and_the_sort_opens_by_its_key() {
     let (ctx, mut hub) = (Context::default(), hub_of(3));
     assert!(hub.prompt.takes_text());
@@ -273,8 +295,8 @@ fn a_key_hint_does_on_a_click_what_its_key_does() {
 #[test]
 fn without_the_processes_there_is_no_column_to_go_to() {
     let (ctx, mut hub) = (Context::default(), hub_of(3));
-    // The processes' column is told by its search box.
-    let searches = |t: &String| t.starts_with("Search") && t.contains("task");
+    // The processes' column is told by the name of its first column (its search is not shown before it is used).
+    let searches = |t: &String| t == "Name";
     assert!(texts(&ctx, &mut hub, Vec::new()).iter().any(searches));
     hub.focus = Region::Tasks;
     hub.processes = false;
@@ -303,8 +325,8 @@ fn a_process_is_chosen_and_ended_by_two_keys() {
 fn a_click_on_a_process_takes_the_focus_and_opens_its_actions() {
     let (ctx, (mut hub, mut child)) = (Context::default(), hub_with_a_child());
     frame(&ctx, &mut hub, Vec::new());
-    // The first row of the third column.
-    let at = egui::pos2(1400.0, 155.0);
+    // The first row of the third column (its search is not shown, so the list starts higher).
+    let at = egui::pos2(1400.0, 99.0);
     let button = |pressed| Event::PointerButton {
         pos: at,
         button: egui::PointerButton::Primary,
@@ -676,9 +698,11 @@ fn a_card_that_is_away_is_read_for_only_if_the_config_asks() {
 fn the_mini_hub_is_one_card_with_the_machine_in_brief_over_the_apps() {
     let (ctx, mut hub) = mini_hub();
     let drawn = card(&ctx, &mut hub, Vec::new());
-    for text in ["CPU", "MEMORY", "NETWORK", "Search 3 applications…", "a", "b"] {
+    for text in ["CPU", "MEMORY", "NETWORK", "a", "b"] {
         assert!(drawn.iter().any(|t| t == text), "{text}: {drawn:?}");
     }
+    // The search is typed into at once but not shown until it takes a letter.
+    assert!(!drawn.iter().any(|t| t.starts_with("Search")), "{drawn:?}");
     assert!(!drawn.iter().any(|t| t.contains("task") || t == "SYSTEM"));
     key(&ctx, &mut hub, Key::B, "b");
     assert_eq!(hub.prompt.query, "b");
@@ -790,4 +814,74 @@ fn an_output_is_made_the_default() {
     press(&ctx, &mut hub, Key::ArrowDown);
     press(&ctx, &mut hub, Key::Enter);
     assert_eq!(hub.panes.aud.link.sent.last(), Some(&Act::Set("headset".into())));
+}
+
+/// A `Fake` the test can look into while the hub owns it.
+struct Shared(std::rc::Rc<std::cell::RefCell<crate::notifs::Fake>>);
+
+impl Source for Shared {
+    fn poll(&mut self) -> Option<deskkit::notification::Event> {
+        self.0.borrow_mut().poll()
+    }
+
+    fn ask(&mut self, act: deskkit::notification::Act) {
+        self.0.borrow_mut().ask(act);
+    }
+}
+
+fn a_hub_with_notifications(count: u64) -> (Hub, std::rc::Rc<std::cell::RefCell<crate::notifs::Fake>>) {
+    use deskkit::notification::Notification;
+    let items = (1..=count)
+        .map(|id| Notification {
+            id,
+            app: "App".into(),
+            title: format!("Title {id}"),
+            unread: true,
+            ..Default::default()
+        })
+        .collect();
+    let source = std::rc::Rc::new(std::cell::RefCell::new(crate::notifs::Fake::new(items)));
+    let mut hub = Hub::new(&Context::default());
+    hub.notifications = true;
+    hub.use_notifications(Box::new(Shared(source.clone())));
+    (hub, source)
+}
+
+#[test]
+fn the_center_is_a_column_that_takes_the_focus_and_asks_its_source() {
+    use deskkit::notification::Act;
+    let ctx = Context::default();
+    let (mut hub, source) = a_hub_with_notifications(3);
+    frame(&ctx, &mut hub, Vec::new());
+    assert_eq!(hub.focus, Region::Apps);
+    // Shift + l goes right, to the center, whose letters are then keys and not typed into the apps' search.
+    shift(&ctx, &mut hub, Key::L);
+    assert_eq!(hub.focus, Region::Center);
+    assert_eq!(hub.prompt.query, "");
+    frame(&ctx, &mut hub, stroke(Key::X, Default::default(), "x"));
+    frame(&ctx, &mut hub, stroke(Key::D, Default::default(), "d"));
+    assert_eq!(source.borrow().asked, [Act::Dismiss(1), Act::Dnd(true)]);
+    // Back to the apps with Shift + j.
+    shift(&ctx, &mut hub, Key::J);
+    assert_eq!(hub.focus, Region::Apps);
+}
+
+#[test]
+fn a_hub_without_the_center_has_no_column_for_the_focus_to_go_to() {
+    let ctx = Context::default();
+    let (mut hub, _) = a_hub_with_notifications(1);
+    hub.notifications = false;
+    frame(&ctx, &mut hub, Vec::new());
+    shift(&ctx, &mut hub, Key::L);
+    assert_eq!(hub.focus, Region::Apps);
+}
+
+#[test]
+fn the_center_is_on_by_default_in_the_config_and_the_hub_says_no_service_without_a_source() {
+    assert!(paper::Settings::default().notifications);
+    let ctx = Context::default();
+    let mut hub = Hub::new(&ctx);
+    hub.notifications = true;
+    frame(&ctx, &mut hub, Vec::new());
+    assert_eq!(hub.center.unread(), 0);
 }

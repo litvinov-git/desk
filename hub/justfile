@@ -5,6 +5,8 @@ cargo := "systemd-run --user --scope -q -p CPUQuota=300% -p CPUWeight=20 nice -n
 check:
     cargo fmt --all --check
     {{cargo}} clippy -p hub -p wallpaper --all-targets --release -j 3 -- -D warnings
+    # The notification center's test starts the real daemon, built beside the tests.
+    {{cargo}} build -p desk-notify --release -j 3
     {{cargo}} test -p hub -p wallpaper --release -j 3
     RUSTDOCFLAGS="-D warnings" {{cargo}} doc -p hub -p wallpaper --release --no-deps --document-private-items -j 3
 

@@ -11,7 +11,8 @@ EGL. Source in `hub/src/`:
 | `paper.rs` | `hub.toml`: a thread that follows it (the wallpaper, `processes`; `background_stats` for the card) and has the pictures prepared (`hub wallpaper`, the `wallpaper` crate), and the texture for each screen size | no |
 | `usage.rs` | how often each application was launched from the hub | no |
 | `mini.rs`, `wl/mini.rs` | the mini hub, the card over the windows (`mini.md`): the socket that `hub mini` and the compositor write to, the focused monitor, the connection, following the lock; its surfaces | `wl/mini.rs` |
-| `ui.rs` | the egui side: the three columns, the focus between them, launching and ending processes, using `deskkit` (`focus`, `hub`, `items`, `monitor`, `prompt`, `routing`, `system`, `tasks`) | no |
+| `notifs.rs`, `notifs/` | the seam for the notification center: `Source` (poll, ask, wanted), `Offline`, a `Fake` for tests; `daemon.rs` the source over `desk-notify`'s socket (a reader and an actor thread, inotify to wait for the socket, pictures, the model), `said.rs` the cards' times and day groups (`notifications.md`) | no |
+| `ui.rs` | the egui side: the columns, the focus between them, launching and ending processes, using `deskkit` (`focus`, `hub`, `items`, `monitor`, `prompt`, `routing`, `system`, `tasks`) | no |
 | `menu.rs` | what takes the apps' place (`Pane`, the table of the menu's widgets), and what is done outside: the screenshot, the lock, the power | no |
 | `tools/` | one module per tool: a `deskkit` card with its backend, behind the `Tool` trait; the backend is held in a `Link`, which starts it only on the running hub and in tests notes what was asked | no |
 | `net.rs`, `net/` | the network tool's backend: NetworkManager over D-Bus, a thread that lives while the tool is shown (`network.md`) | no |
@@ -43,7 +44,7 @@ EGL. Source in `hub/src/`:
   `SetBrightness` (never under 1%), then everything is read again.
 - Apps and processes each have their own search, sort and highlight, with the desktop's keys (default `Keymap`): `f`
   searches, `s` sorts, `i j k l` and the arrows move, Esc unwinds a step at a time. The focus starts on the apps, and both
-  searches are open: the column that has the focus is typed into. Shift + `j` / `l` moves it (also while typing), and so
+  searches are typed into from the start (their fields appear with the first letter or `f`): the column that has the focus is typed into. Shift + `j` / `l` moves it (also while typing), and so
   does a click, or the pointer while nothing is typed. `?` shows the keys in the machine's place.
 - A search whose first word is a program (in `PATH`, or a path) also lists it as a command, run with `sh -c` when
   picked: first unless some application's name starts with what is typed, else last. Its output is not shown; a

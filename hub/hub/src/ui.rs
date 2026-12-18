@@ -1,7 +1,8 @@
 //! The hub's interface, three columns of cards (`deskkit::hub`): the time and the machine (`deskkit::monitor`), the
 //! applications as a list, and the processes (`deskkit::tasks`). The apps and the processes are searched and sorted each
 //! in their own card; Shift + a motion key, or the pointer, moves the focus between the two. The keybinds take the
-//! machine's place. The config may ask for the processes' column. Space puts the hub's own actions in the apps' place
+//! machine's place. The notification center (`deskkit::notification`) is a column of its own, on unless the config says
+//! otherwise (`notifs`); the config may ask for the processes' column too. Space puts the hub's own actions in the apps' place
 //! (`menu`), and what they show takes it too. Nothing here knows about Wayland: it is given egui input, says which app to launch and asks the
 //! status thread for what a slider was moved to.
 
@@ -25,6 +26,7 @@ use deskkit::{
     keys::Keymap,
     mini,
     monitor::{self, Set},
+    notification::Center,
     prompt::{INVERT, Mode, Prompt},
     routing::{self, Listed},
     system::{self, History, Reading, Sampler, Status},
@@ -38,6 +40,7 @@ use crate::{
     icons::{self, Lookup},
     memory::Shares,
     menu::{self, Pane, Panes},
+    notifs::{self, Source},
     paper::{self, Paper},
     status::Watch,
     tools::Header,
@@ -87,6 +90,8 @@ impl Start {
 enum Region {
     /// The middle one: the apps, or what has their place.
     Apps,
+    /// The notification center.
+    Center,
     Tasks,
 }
 
@@ -126,6 +131,10 @@ pub struct Hub {
     panes: Panes,
     /// The config asks for that column.
     processes: bool,
+    /// The notification center's column, and where its notifications come from.
+    notifications: bool,
+    center: Center,
+    notifs: Box<dyn Source>,
     /// The column with the keys.
     focus: Region,
     /// How often each application has been launched.
@@ -191,6 +200,9 @@ impl Hub {
             shares: Shares::default(),
             panes: Panes::default(),
             processes: false,
+            notifications: false,
+            center: Center::default(),
+            notifs: Box::new(notifs::Offline::default()),
             focus: Region::Apps,
             usage: Usage::load(),
             help: false,
@@ -221,6 +233,12 @@ impl Hub {
         };
         hub.tick(true);
         hub
+    }
+
+    /// The notification center's source, in place of the one that says there is no service.
+    pub fn use_notifications(&mut self, source: Box<dyn Source>) {
+        self.notifs = source;
+        self.center = Center::default();
     }
 
     /// The mini hub, with its own state: what is typed or shown in the hub and in it do not disturb each other.
@@ -315,6 +333,10 @@ impl Hub {
             self.due_reading = true;
         }
         self.processes = settings.processes;
+        if settings.notifications != self.notifications {
+            self.notifications = settings.notifications;
+            self.notifs.wanted(self.notifications);
+        }
         self.touchpad = touchpad(settings);
         self.panes.open_by(settings.opening);
     }
@@ -323,6 +345,9 @@ impl Hub {
     pub fn go_live(&mut self, ctx: &Context) {
         // The mini hub borrows the hub's watcher of the clipboard when it shows it.
         self.panes.go_live(ctx, self.has_clipboard);
+        if !self.mini {
+            self.notifs.go_live(ctx);
+        }
         if self.mini {
             // For the figures of a card that was never brought up.
             self.background = paper::settings().is_ok_and(|s| s.background);
@@ -429,7 +454,12 @@ impl Hub {
         self.follow_settings();
         self.panes.update();
         self.leave_when_quiet(ui);
-        let mut columns = hub::columns(ui.max_rect(), self.processes);
+        if self.notifications
+            && let Some(event) = self.notifs.poll()
+        {
+            self.center.got(event);
+        }
+        let mut columns = hub::columns_with(ui.max_rect(), self.processes, self.notifications);
         if self.panes.shown_tool().is_some_and(|tool| tool.fills()) {
             return self.show_filled(ui, ui.max_rect());
         }
@@ -443,9 +473,12 @@ impl Hub {
         hub::separators(ui, &columns);
         let mut regions = Regions::default();
         regions.add(Region::Apps, focus::area(columns.apps));
-        match columns.tasks {
-            Some(rect) => regions.add(Region::Tasks, focus::area(rect)),
-            None => self.focus_on(Region::Apps),
+        for (region, rect) in [(Region::Center, columns.notifications), (Region::Tasks, columns.tasks)] {
+            match rect {
+                Some(rect) => regions.add(region, focus::area(rect)),
+                None if self.focus == region => self.focus_on(Region::Apps),
+                None => {}
+            }
         }
         self.pointer(ui, &regions);
         if let Some(act) = self.keys_in(ui, &regions) {
@@ -456,7 +489,8 @@ impl Hub {
             let sorts = SORTS.map(|(_, letter, name, _)| (letter, name));
             let rect = columns.machine.unwrap_or(columns.apps);
             let processes = self.processes || self.panes.shown == Pane::Top;
-            hub::keys(ui, rect, &self.keys, &sorts, processes);
+            let extra = hub::Extra { processes, notifications: self.notifications };
+            hub::keys(ui, rect, &self.keys, &sorts, extra);
         } else if let Some(rect) = columns.machine {
             let (time, date) = self.time.clone();
             let shown = monitor::Shown { reading: &self.reading, history: &self.history, status: &self.status };
@@ -469,6 +503,13 @@ impl Hub {
         let pointed = focus::pointed(ui) && !std::mem::take(&mut self.arrived);
         if !(self.help && columns.machine.is_none()) {
             self.middle(ui, columns.apps, pointed);
+        }
+        if let Some(rect) = columns.notifications {
+            let focused = self.focus == Region::Center;
+            let place = Place { rect, keys: &self.keys, focused, pointed, help: self.help };
+            if let Some(act) = self.center.show(ui, place) {
+                self.notifs.ask(act);
+            }
         }
         if let Some(rect) = columns.tasks {
             let focused = self.focus == Region::Tasks;
@@ -662,6 +703,7 @@ impl Hub {
     /// The prompt of the list that has the keys.
     fn focused_prompt(&self) -> &Prompt {
         match (self.focus, self.panes.shown) {
+            (Region::Center, _) => &self.center.prompt,
             (Region::Tasks, _) | (Region::Apps, Pane::Top) => &self.tasks.prompt,
             (Region::Apps, Pane::Apps) => &self.prompt,
             (Region::Apps, Pane::Menu) => &self.panes.menu.prompt,
@@ -712,6 +754,7 @@ impl Hub {
         if region != self.focus {
             self.focus = region;
             self.tasks.leave();
+            self.center.leave();
             if let Some(tool) = self.panes.tool() {
                 tool.leave();
             }
@@ -793,6 +836,13 @@ impl Hub {
                     Listed::Help => self.help = true,
                     Listed::Done | Listed::Options => {}
                 },
+                (Region::Center, _) => {
+                    let (asked, help) = self.center.event(&event, &self.keys);
+                    if let Some(act) = asked {
+                        self.notifs.ask(act);
+                    }
+                    self.help |= help;
+                }
                 (Region::Tasks, _) | (Region::Apps, Pane::Top) => {
                     let (asked, help) = self.tasks.event(&event, &self.keys);
                     act = asked.or(act);
@@ -952,7 +1002,7 @@ fn clock() -> (String, String) {
 /// the player's albums), the first application highlighted, at the top of the list.
 fn fresh() -> Prompt {
     let mut prompt = Prompt::lit();
-    prompt.open_search();
+    prompt.type_at_once();
     prompt.top = true;
     prompt
 }

@@ -14,7 +14,7 @@ aside on purpose. The keys stayed.
 - Columns: the machine and the applications as a list, the processes if asked for. The middle one is the widest.
 - Monochrome, in the colours of the OLED Firefox theme: pure black, thin grey lines. The app icons keep their colours.
 - No boxes (the user's choice): a thin line parts the columns, and the list that has the keys is told by its highlight.
-- A list's card has no title (the user's choice, for the room): how many it lists is said in its empty search box.
+- A list's card has no title (the user's choice, for the room): how many it lists is said in its empty search box, which is shown only while a search is in use (the user's choice: hidden fields take no room; the list starts at the card's top and moves down when the field appears).
 - The sort chips are there only while an order is being picked, in the search box's place (the user's choice).
 - The keys at a list's foot are the ones that work now and that one cannot guess; the other list shows none. A key is
   shown once: what has a name on screen (a sort chip, a column's name, a process's action) carries its key itself, and

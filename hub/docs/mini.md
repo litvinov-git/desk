@@ -40,7 +40,7 @@ in `~/.config/desk/hub.toml` turns it off; a change of the key takes effect the 
 |---|---|
 | `src/mini.rs` | the command (a datagram to `$XDG_RUNTIME_DIR/hub-<display>.sock`, mode 0600), the focused monitor (the compositor's `monitors`), the network in use |
 | `src/wl/mini.rs` | the surfaces |
-| `src/ui.rs` | `Hub::mini`, `show_card`: the same logic as the hub, one card |
+| `src/ui.rs` | `Hub::mini`, `show_card`: the same logic as the hub, one card; both call `Hub::middle`, so the lists are the same code and look |
 
 - Two surfaces, both mapped from the start: the card (`hub-mini`), and under it a sheet over the whole output
   (`hub-mini-outside`, a 1x1 buffer stretched with `wp_viewporter`) that dims the output (`deskkit::mini::DIM`) and

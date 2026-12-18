@@ -14,6 +14,8 @@ use egui::{Color32, ColorImage, Context, TextureHandle, TextureOptions};
 
 /// The key that leaves the processes' column out.
 const PROCESSES: &str = "processes";
+/// The key that leaves the notification center out.
+const NOTIFICATIONS: &str = "notifications";
 /// The key that says whether the machine is read for the card also while nothing is shown; it is, unless this is false.
 const BACKGROUND: &str = "background_stats";
 /// The key that says how fast a touchpad scrolls, in per cent of the speed of the desktop's other apps.
@@ -32,6 +34,7 @@ pub const WALLPAPER: wallpaper::App = wallpaper::App {
     scaled: true,
     others: &[
         PROCESSES,
+        NOTIFICATIONS,
         BACKGROUND,
         TOUCHPAD,
         WALLPAPERS,
@@ -44,15 +47,24 @@ pub const WALLPAPER: wallpaper::App = wallpaper::App {
 };
 
 /// What the config says of the hub itself.
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Settings {
     /// The processes have a column.
     pub processes: bool,
+    /// The notification center has one (on unless the config says otherwise).
+    pub notifications: bool,
     pub opening: Opening,
     /// The card's figures are kept read, to be current as it comes up.
     pub background: bool,
     /// The touchpad's speed in per cent; `None` for the default.
     pub touchpad: Option<u32>,
+}
+
+impl Default for Settings {
+    /// What a config with none of the keys says.
+    fn default() -> Self {
+        Self { processes: false, notifications: true, opening: Opening::default(), background: true, touchpad: None }
+    }
 }
 
 /// Which pictures are to be shown: when they were prepared, or none.
@@ -85,6 +97,7 @@ pub fn settings() -> Result<Settings, String> {
     };
     Ok(Settings {
         processes: keys.switch(PROCESSES)?.unwrap_or(false),
+        notifications: keys.switch(NOTIFICATIONS)?.unwrap_or(true),
         opening,
         background: keys.switch(BACKGROUND)?.unwrap_or(true),
         touchpad: keys.number(TOUCHPAD)?.map(|percent| percent.clamp(10, 1000)),

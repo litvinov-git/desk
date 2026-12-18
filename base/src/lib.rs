@@ -46,15 +46,44 @@ fn set_or(set: Option<OsString>, home: impl FnOnce() -> Option<PathBuf>, fallbac
 
 /// The local time now, in `strftime` notation; up to 64 bytes of it.
 pub fn local_time(format: &CStr) -> String {
+    local_time_at(format, now())
+}
+
+/// The local time of `unix` (seconds since the epoch), in `strftime` notation; up to 64 bytes of it.
+pub fn local_time_at(format: &CStr, unix: i64) -> String {
     let mut buffer = [0u8; 64];
     // Safety: `localtime_r` fills the struct it is given, and the buffer's length is passed along with it.
     let length = unsafe {
-        let now = libc::time(std::ptr::null_mut());
         let mut local = std::mem::zeroed();
-        libc::localtime_r(&now, &mut local);
+        libc::localtime_r(&(unix as libc::time_t), &mut local);
         libc::strftime(buffer.as_mut_ptr().cast(), buffer.len(), format.as_ptr(), &local)
     };
     String::from_utf8_lossy(&buffer[..length]).into_owned()
+}
+
+/// The seconds since the epoch now.
+pub fn now() -> i64 {
+    // Safety: `time` with a null pointer only returns the time.
+    unsafe { libc::time(std::ptr::null_mut()) as i64 }
+}
+
+/// The local calendar day of `unix` as a number that grows by one a day (the days since 1970-01-01 of the local date),
+/// to tell today from yesterday.
+pub fn local_day(unix: i64) -> i64 {
+    // Safety: `localtime_r` fills the struct it is given.
+    let local = unsafe {
+        let mut local = std::mem::zeroed();
+        libc::localtime_r(&(unix as libc::time_t), &mut local);
+        local
+    };
+    // Days from civil (Howard Hinnant's algorithm).
+    let (y, m, d) = (i64::from(local.tm_year) + 1900, i64::from(local.tm_mon) + 1, i64::from(local.tm_mday));
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
 }
 
 #[cfg(test)]
@@ -69,6 +98,16 @@ mod tests {
             assert_eq!(dir(ignored), Some("/home/a/.config".into()), "{ignored:?}");
         }
         assert_eq!(set_or(None, || None, ".config"), None);
+    }
+
+    #[test]
+    fn days_count_up_by_one_and_the_time_of_an_instant_is_formatted() {
+        let noon = 1_700_000_100;
+        assert_eq!(local_day(noon + 86_400 * 2) - local_day(noon), 2);
+        // One second apart is the same day in every zone but at one instant.
+        assert_eq!(local_day(noon), local_day(noon + 1));
+        assert_eq!(local_time_at(c"%H:%M", noon).len(), 5);
+        assert!(now() > noon);
     }
 
     #[test]
