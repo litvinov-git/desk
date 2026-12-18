@@ -21,6 +21,9 @@ members = [
     "files/tui",
     "term/core",
     "term/winit",
+    "notif/core",
+    "notif/notif",
+    "notif/ctl",
 ]
 default-members = ["compositor/compositor", "player/egui", "hub/hub"]
 
@@ -38,3 +41,4 @@ base = { path = "base" }
 wlkit = { path = "wlkit" }
 wallpaper = { path = "wallpaper" }
 term-core = { path = "term/core" }
+notif-core = { path = "notif/core" }

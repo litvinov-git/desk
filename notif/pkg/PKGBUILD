@@ -1,0 +1,35 @@
+# Local package: builds the checkout this file lives in (no download), so
+# `just notif::install` is the whole update. The checkout is the desk repository root.
+pkgname=desk-notify
+pkgver=0.1.0.r274.g9f2769b
+pkgrel=1
+pkgdesc='Desktop notification daemon (org.freedesktop.Notifications) and notifctl, its mako-style control'
+arch=(x86_64)
+url='https://github.com/litvinov-git/desk'
+license=(unknown)
+depends=(dbus)
+provides=(notification-daemon)
+makedepends=(cargo git)
+options=(!lto !debug)
+
+pkgver() {
+    local root="$startdir/../.."
+    printf '0.1.0.r%s.g%s' \
+        "$(git -C "$root" rev-list --count HEAD)" \
+        "$(git -C "$root" rev-parse --short HEAD)"
+}
+
+build() {
+    cd "$startdir/../.."
+    cargo build --release --locked -p desk-notify -p notifctl
+}
+
+package() {
+    local root="$startdir/../.."
+    install -Dm755 "$root/target/release/desk-notify" "$pkgdir/usr/bin/desk-notify"
+    install -Dm755 "$root/target/release/notifctl" "$pkgdir/usr/bin/notifctl"
+    # D-Bus activation by Exec only: no systemd unit (docs/no-systemd.md).
+    install -Dm644 "$root/notif/resources/org.freedesktop.Notifications.service" \
+        "$pkgdir/usr/share/dbus-1/services/org.freedesktop.Notifications.service"
+    install -Dm644 "$root/notif/resources/notif.toml" "$pkgdir/usr/share/doc/desk-notify/notif.toml"
+}

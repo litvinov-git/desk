@@ -1164,6 +1164,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "desk-notify"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "base",
+ "deskkit",
+ "egui",
+ "image",
+ "libc",
+ "notif-core",
+ "serde",
+ "serde_json",
+ "smithay-client-toolkit 0.20.0",
+ "wayland-client",
+ "wlkit",
+ "zbus 5.19.0",
+]
+
+[[package]]
 name = "desk-prompt"
 version = "0.1.0"
 dependencies = [
@@ -2373,6 +2392,7 @@ dependencies = [
  "image",
  "libc",
  "mpdgrid",
+ "notif-core",
  "png 0.18.1",
  "protocol",
  "raw-window-handle",
@@ -3221,6 +3241,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "notif-core"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "notifctl"
+version = "0.1.0"
+dependencies = [
+ "notif-core",
+ "serde_json",
 ]
 
 [[package]]

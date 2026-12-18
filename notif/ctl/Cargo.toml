@@ -1,0 +1,9 @@
+[package]
+name = "notifctl"
+version.workspace = true
+edition.workspace = true
+description = "notifctl: the command line client of the desktop's notification daemon (makoctl's counterpart)"
+
+[dependencies]
+notif-core.workspace = true
+serde_json = "1"

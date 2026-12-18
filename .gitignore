@@ -25,3 +25,6 @@
 /term/pkg/src/
 /term/pkg/pkg/
 /term/pkg/*.pkg.tar.*
+/notif/pkg/src/
+/notif/pkg/pkg/
+/notif/pkg/*.pkg.tar.*

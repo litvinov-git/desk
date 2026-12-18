@@ -1,0 +1,50 @@
+# ~/.config/desk/notif.toml: the configuration of desk-notify (copy this file there). Every key shown is optional and
+# is set to its default. The format follows mako's (man 5 mako) in TOML's syntax; see notif/docs/design.md.
+
+# How many popups are on screen at once; the rest wait.
+max-visible = 5
+# How many closed notifications are kept for `notifctl history`/`restore` and the hub's center. 0 keeps none.
+max-history = 50
+# Notifications equal in all of these are shown together (and `notifctl dismiss -g` closes the group).
+# Fields: app-name, urgency, category, summary, body, desktop-entry.
+# group-by = ["app-name"]
+
+# Settings for everything (a rule below can override them).
+default-timeout = 5000      # milliseconds when the application does not say; 0 never
+# ignore-timeout = false    # use default-timeout whatever the application asks
+# markup = true             # read <b> <i> <u> <a> in bodies
+# actions = true            # show the actions
+# history = true            # keep closed notifications in the history
+
+# Built in, written out here so that they can be changed: a critical notification does not expire by itself, and
+# the mode do-not-disturb (notifctl mode -t do-not-disturb) keeps everything but critical ones out of sight.
+[[rule]]
+match = { urgency = "critical" }
+default-timeout = 0
+
+[mode.do-not-disturb]
+invisible = true
+
+[[rule]]
+match = { mode = "do-not-disturb", urgency = "critical" }
+invisible = false
+
+# More rules, like mako's [app-name=... urgency=...] sections. All of `match` must hold; a later rule overrides an
+# earlier one key by key. Criteria: app-name, urgency, category, summary, body, desktop-entry, mode. A value is a
+# string (equal as a whole) or { regex = "..." }.
+#
+# [[rule]]
+# match = { app-name = "Spotify" }
+# ignore = true             # drop it: no popup, no history
+#
+# [[rule]]
+# match = { summary = { regex = "^Build (ok|failed)$" } }
+# default-timeout = 1000
+# history = false
+#
+# [[rule]]
+# match = { urgency = "low" }
+# invisible = true          # keep it in the history only
+
+# [look] is not read by the daemon: the popups take it over theme.toml (the width, the position...).
+# [look]

@@ -12,6 +12,7 @@ What is not done yet, across the whole desktop. What belongs to one project is i
 | [lock](lock/TODO.md) | fractional scale |
 | [screenshot](screenshot/TODO.md) | window capture, annotation |
 | [term](term/TODO.md) | the Rex client, scrollback search |
+| [notif](notif/TODO.md) | what the popup UI and the daemon still lack (hover pause, sorting and placement keys, a history that survives restarts) |
 | login | the login manager and its greeter, not started (notes: [`login/docs/login.md`](login/docs/login.md)) |
 
 ## Across the desktop, and tools not started
@@ -20,7 +21,6 @@ What is not done yet, across the whole desktop. What belongs to one project is i
 - one hub process that also draws the ordinary windows of the light tools (the player first, then settings panels and the notification center), to save memory; the file manager, compositor, lock and grant prompt stay separate. Not planned: the experiment saved about 39 MB of the 80 MB it had to (`hub/docs/single-instance.md`)
 - the indicator and revoke key for the ipc grants (the password prompt exists)
 - the password prompt drawn with a bundled font only: it uses the desktop's fonts, which the user's own processes can change to make its text mislead (`compositor/docs/control.md`, decision 7)
-- a notification daemon with its popup UI, and a notification center
 - sound settings panel
 - full featured iwd or network manager frontend
 - quick audio settings

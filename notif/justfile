@@ -1,0 +1,28 @@
+# Cargo is capped and niced so the machine stays usable while it builds.
+cargo := "systemd-run --user --scope -q -p CPUQuota=300% -p CPUWeight=20 nice -n 19 cargo"
+
+# Format check, clippy without warnings, tests (the daemon's against a private bus), rustdoc without warnings.
+check:
+    cargo fmt --all --check
+    {{cargo}} clippy -p notif-core -p desk-notify -p notifctl --all-targets --release -j 3 -- -D warnings
+    {{cargo}} test -p notif-core -p desk-notify -p notifctl --release -j 3
+    RUSTDOCFLAGS="-D warnings" {{cargo}} doc -p notif-core -p desk-notify -p notifctl --release --no-deps --document-private-items -j 3
+
+# The release build: ../target/release/desk-notify and notifctl.
+build:
+    {{cargo}} build --release -j 3 -p desk-notify -p notifctl
+
+# The popups in a compositor of their own (a headless sway hosts it: no window on your screen), with a private bus:
+# screenshots and run.log in OUT. Builds what it needs first. See docs/popup.md, "Testing".
+nested out:
+    {{cargo}} build --release -j 3 -p desk-notify -p notifctl
+    {{cargo}} build -j 3 -p compositor -p cctl
+    bash notif/tests/nested.sh {{out}}
+
+# Build the package as you (no sudo), into pkg/.
+pkg:
+    cd pkg && rm -f desk-notify-*.pkg.tar.zst && makepkg -f
+
+# Build the package, then install it (asks for sudo for pacman only).
+install: pkg
+    sudo pacman -U pkg/desk-notify-*.pkg.tar.zst
