@@ -377,3 +377,21 @@ fn hub_with_center(ui: &mut Ui, st: &mut State, cx: &Ctx, processes: bool) {
         st.tasks[0].show(ui, place, &reading);
     }
 }
+
+/// A level (the volume, the brightness) above the popups, and alone, muted.
+pub(super) fn notification_level(ui: &mut Ui, _: &mut State, _: &Ctx) {
+    hub::look(ui, None);
+    let room = ui.max_rect();
+    let shown: Vec<_> = popups().into_iter().filter(|n| n.id == 3).collect();
+    let textures = kept_textures(ui, "level");
+    let mut textures = textures.lock().unwrap_or_else(PoisonError::into_inner);
+    let card = |label: &str, level, muted| notification::LevelCard { label: label.into(), level, muted };
+    notification::level(ui, room, &card("Volume", 0.42, false));
+    let below = Rect::from_min_max(room.min + vec2(0.0, notification::LEVEL_SPACE), room.max);
+    notification::stack(ui, below, &shown, 0, &mut textures);
+    // Beside them, the other states.
+    for (side, label, level, muted) in [(-1.0, "Brightness", 1.0, false), (1.0, "Microphone", 0.0, true)] {
+        let area = room.translate(vec2(side * (notification::WIDTH + 24.0), 0.0));
+        notification::level(ui, area, &card(label, level, muted));
+    }
+}

@@ -394,6 +394,103 @@ pub fn stack(ui: &mut Ui, area: Rect, shown: &[Notification], more: usize, textu
     clicked
 }
 
+/// A level shown for a moment (the volume, the brightness): not a notification, so it has no time, no line and no click.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LevelCard {
+    /// What it is the level of: "Volume".
+    pub label: String,
+    /// 0 to 1.
+    pub level: f32,
+    /// Muted: the figure says so and the knob is dim.
+    pub muted: bool,
+}
+
+/// How high a level card is, and the room it takes in a stack: the cards under it start this far below its top.
+pub const LEVEL_HEIGHT: f32 = 2.0 * (PAD + 1.0) + 14.0 + 12.0 + 20.0;
+pub const LEVEL_SPACE: f32 = LEVEL_HEIGHT + BETWEEN;
+
+/// A card of the system's own UI, shown for a moment above the popups: not a notification, so it has no time, no line
+/// and no click. One variant for each kind the desktop has; a new kind adds its own card and a line to each method.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SystemCard {
+    Level(LevelCard),
+}
+
+impl SystemCard {
+    /// How high the card is.
+    pub fn height(&self) -> f32 {
+        match self {
+            SystemCard::Level(_) => LEVEL_HEIGHT,
+        }
+    }
+
+    /// What it takes in a stack: the popups below it start this far under its top.
+    pub fn space(&self) -> f32 {
+        self.height() + BETWEEN
+    }
+}
+
+/// The system card at the top centre of `area`, where the first popup would be. With popups, they go below it: give
+/// [`stack`] an area that starts [`SystemCard::space`] lower.
+pub fn system(ui: &mut Ui, area: Rect, card: &SystemCard) {
+    match card {
+        SystemCard::Level(card) => level(ui, area, card),
+    }
+}
+
+/// The level card's place at the top centre of `area`, where the first popup would be.
+pub fn level_rect(area: Rect) -> Rect {
+    Rect::from_min_size(pos2(area.center().x - WIDTH / 2.0, area.top() + TOP), vec2(WIDTH, LEVEL_HEIGHT))
+}
+
+/// The level card, drawn into the place [`level_rect`] gives. With popups, they go below it: give [`stack`] an area
+/// that starts [`LEVEL_SPACE`] lower.
+pub fn level(ui: &mut Ui, area: Rect, card: &LevelCard) {
+    let rect = level_rect(area);
+    let radius = theme::radius(ui.ctx());
+    let (ink, dim) = (widgets::ink(ui), widgets::dim(ui));
+    let painter = ui.painter().clone();
+    painter.rect_filled(rect, radius, widgets::ground(ui));
+    painter.rect_stroke(rect, radius, Stroke::new(1.0, oled::EDGE), StrokeKind::Inside);
+    let origin = rect.min + vec2(1.0 + PAD, 1.0 + PAD);
+    let main = WIDTH - 2.0 * (1.0 + PAD);
+    let middle = origin.y + 7.0;
+    widgets::text(
+        &painter,
+        pos2(origin.x, middle),
+        egui::Align2::LEFT_CENTER,
+        &card.label.to_uppercase(),
+        12.0,
+        Weight::Regular,
+        dim,
+        main,
+    );
+    let figure =
+        if card.muted { "muted".to_string() } else { format!("{}%", (card.level.clamp(0.0, 1.0) * 100.0).round()) };
+    widgets::text(
+        &painter,
+        pos2(origin.x + main, middle),
+        egui::Align2::RIGHT_CENTER,
+        &figure,
+        12.0,
+        Weight::Regular,
+        if card.muted { dim } else { ink },
+        main,
+    );
+    // The slider as the widgets draw it, with nothing to grab: the keys set the level, not the pointer.
+    let (left, right) = (origin.x + 7.0, origin.x + main - 7.0);
+    let y = origin.y + 14.0 + 12.0 + 10.0;
+    let track = Rect::from_min_max(pos2(left, y - BAR / 2.0), pos2(right, y + BAR / 2.0));
+    painter.rect_filled(track, BAR / 2.0, widgets::outline(ui));
+    let lit = track.width() * card.level.clamp(0.0, 1.0);
+    if lit >= 1.0 && !card.muted {
+        painter.rect_filled(Rect::from_min_size(track.min, vec2(lit.max(BAR), BAR)), BAR / 2.0, ink);
+    }
+    let knob = pos2(track.left() + lit, y);
+    painter.circle_filled(knob, 10.0, widgets::ground(ui));
+    painter.circle_filled(knob, 7.0, if card.muted { widgets::dim(ui) } else { ink });
+}
+
 // ---- The center ----------------------------------------------------------------------------------------------------
 
 /// What the app reports.

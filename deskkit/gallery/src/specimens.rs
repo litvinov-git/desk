@@ -359,6 +359,7 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "notification popup", show: notification_popup, keys: None },
     Specimen { name: "notification stack", show: notification_stack, keys: None },
     Specimen { name: "notification stack one", show: notification_stack_one, keys: None },
+    Specimen { name: "notification level", show: notification_level, keys: None },
     Specimen { name: "notification center", show: notification_center, keys: None },
     Specimen { name: "notification center selected", show: notification_center_selected, keys: None },
     Specimen { name: "notification center critical", show: notification_center_critical, keys: None },
