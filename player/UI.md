@@ -180,7 +180,7 @@ At the bottom of the whole window, in every view, whenever there is a current so
 
 ## 8. Find (`f`)
 - A field **above the list of the focused page**, on a round plate; no top bar, no placeholder, with the search icon of the
-  component, typed in the body size. It takes the keyboard at once.
+  component, typed in the body size. It takes the keyboard at once. **It is there only while the search is open** (and, once left, while it holds a text): hidden, it takes no room; opening it moves the list down by its height, in one frame, as the sort guide's row does.
 - **Fuzzy** but strict (a piece of the text or an abbreviation: `deskkit/ui/src/search.rs`); best match first and highlighted. The grid and the queue are **filtered**, not just jumped through.
   - Albums match "artist title year". Songs match "title artist album" and keep their queue numbers.
 - Typing resets the highlight to the best match and **scrolls to the top**.

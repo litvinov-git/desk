@@ -1,7 +1,7 @@
 # `deskkit/ui/src/tasks.rs`
 
 The hub's third column: the machine's processes (every one that holds memory, from `system::Reading`), by the processor or
-by memory (the default), searched, sorted and ended. The search is open from the start and typed into when the column has
+by memory (the default), searched, sorted and ended. The search is open from the start (`type_at_once`: its field appears with the first letter typed or `f`; hidden, the column names and the list start higher) and typed into when the column has
 the focus (Esc leaves it, for `s` and the motion letters).
 
 `Tasks` is its state: a `Prompt` of its own, the order, the process the highlight is on and the open actions.

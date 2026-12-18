@@ -16,7 +16,9 @@ a smaller rectangle. The ground's colour with a thin border, round corners, a th
   cut with "…".
 - `keys(ui, areas, keymap, sorts, processes)`: `hub::keys`' list over the whole card, in two columns.
 
-Gallery specimens: `hub mini`, `hub mini bare`, `hub mini info`, `hub mini info long`, `hub mini keys`.
+The list under the header is the big hub's list (`hub::apps_card`, `card::Card`), with no title; its search field is hidden until used.
+
+Gallery specimens: `hub mini`, `hub mini search`, `hub mini bare`, `hub mini info`, `hub mini info long`, `hub mini keys`.
 
 ## Headers of tools
 

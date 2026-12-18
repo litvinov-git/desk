@@ -149,7 +149,7 @@ pub struct Networks {
 /// A list's prompt: the search open and being typed, the first item highlighted.
 fn fresh() -> Prompt {
     let mut prompt = Prompt::lit();
-    prompt.open_search();
+    prompt.type_at_once();
     prompt.top = true;
     prompt
 }
@@ -197,7 +197,7 @@ impl Networks {
             form.fields.cancel();
         }
         if self.password.take().is_some() {
-            self.prompt.open_search();
+            self.prompt.type_at_once();
         }
     }
 
@@ -569,7 +569,7 @@ impl Networks {
                 let mut asking = self.password.take()?;
                 let (ssid, password) = (asking.ssid.clone(), std::mem::take(&mut asking.typed));
                 if self.prompt.mode == Mode::Search {
-                    self.prompt.open_search();
+                    self.prompt.type_at_once();
                 }
                 self.busy = Some(Busy { says: format!("Connecting to {ssid}…"), cancel: true, then: None });
                 return Some(Act::Connect { ssid, password: Some(password) });

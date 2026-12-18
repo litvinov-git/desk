@@ -154,10 +154,10 @@ pub(super) fn system_stats_idle(ui: &mut Ui, _: &mut State, _: &Ctx) {
     fake_panel(ui, &reading, &history, &status);
 }
 
-/// The processes' column in each of its states: the one that works, a search, the sort guide, the actions of a process
+/// The processes' column in each of its states: the one that works (its search hidden), a search typed, one just opened, the sort guide, the actions of a process
 /// a signal that was refused, the libraries apart and, before they are read, waiting for them.
-pub(super) fn fake_tasks() -> [Tasks; 7] {
-    let mut all: [Tasks; 7] = Default::default();
+pub(super) fn fake_tasks() -> [Tasks; 8] {
+    let mut all: [Tasks; 8] = Default::default();
     (all[5].split, all[6].split) = (true, true);
     let library = |name: &str, memory, users| Library { name: name.into(), memory, users };
     all[5].got(Split {
@@ -173,6 +173,8 @@ pub(super) fn fake_tasks() -> [Tasks; 7] {
     });
     all[1].prompt.open_search();
     all[1].prompt.query = "mpd".into();
+    // Typing, with nothing typed yet: the field is shown, with its hint.
+    all[7].prompt.open_search();
     all[2].prompt.mode = Mode::Sort;
     all[2].order = ProcessOrder::Cpu;
     let (reading, _) = fake_machine();
@@ -198,6 +200,10 @@ pub(super) fn hub_tasks(ui: &mut Ui, st: &mut State, cx: &Ctx) {
 
 pub(super) fn hub_tasks_search(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     lone_tasks(ui, st, cx, 1);
+}
+
+pub(super) fn hub_tasks_typing(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    lone_tasks(ui, st, cx, 7);
 }
 
 pub(super) fn hub_tasks_sort(ui: &mut Ui, st: &mut State, cx: &Ctx) {

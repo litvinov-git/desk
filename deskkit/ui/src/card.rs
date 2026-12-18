@@ -62,9 +62,12 @@ impl<'a> Card<'a> {
         let Place { rect, keys, focused, help, .. } = *place;
         let doing = if self.taken && focused && !help { Doing::Typing } else { Doing::of(prompt, focused, help) };
         let search = hub::search_rect(rect);
-        if !self.covered {
-            hub::search_field(ui, search, prompt, self.salt, self.hint, focused);
-        }
+        // The row of the search stays where something else is typed in its place; else it is there only while in use.
+        let lift = if self.covered || hub::search_field(ui, search, prompt, self.salt, self.hint, focused) {
+            0.0
+        } else {
+            hub::PROMPT
+        };
         let mut shown: Vec<_> = hub::foot(keys, doing).into_iter().filter(|h| h.0 != keys.sort).collect();
         // The list's own keys, while they would work, before the help's.
         if doing == Doing::Browsing {
@@ -73,7 +76,10 @@ impl<'a> Card<'a> {
         }
         let bottom = hub::hints(ui, rect, &shown);
         let (left, right) = (search.left(), search.right());
-        let line = Rect::from_min_max(pos2(left, rect.top() + HEAD_TOP), pos2(right, rect.top() + HEAD_TOP + HEAD));
+        let line = Rect::from_min_max(
+            pos2(left, rect.top() + HEAD_TOP - lift),
+            pos2(right, rect.top() + HEAD_TOP - lift + HEAD),
+        );
         let builder = UiBuilder::new()
             .scope_id(ui.scope_id().with((self.salt, "head")))
             .max_rect(line)
@@ -83,7 +89,7 @@ impl<'a> Card<'a> {
         if self.head {
             ui.painter().hline(left..=right, line.bottom() - 1.0, Stroke::new(1.0, widgets::outline(ui)));
         }
-        let top = rect.top() + if self.head { BODY_TOP } else { HEAD_TOP };
+        let top = rect.top() + if self.head { BODY_TOP } else { HEAD_TOP } - lift;
         let room = Rect::from_min_max(pos2(left, top), pos2(right, bottom.max(top)));
         Parts { head, body: hub::list_ui(ui, room, self.salt), doing }
     }

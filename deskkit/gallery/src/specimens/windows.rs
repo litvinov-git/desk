@@ -54,6 +54,16 @@ pub(super) fn hub_windows(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     lone_windows(ui, cx, room, Some(fake_windows()), true);
 }
 
+/// The windows' search just opened: the field shown, empty.
+pub(super) fn hub_windows_search(ui: &mut Ui, _: &mut State, cx: &Ctx) {
+    let rect = lone_column(ui);
+    let mut windows = Windows::default();
+    windows.got(fake_windows());
+    windows.prompt.open_search();
+    let place = Place { rect, keys: &Default::default(), focused: true, pointed: cx.pointed, help: false };
+    windows.show(ui, place, |_, _| None);
+}
+
 pub(super) fn hub_windows_listing(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     let room = lone_column(ui);
     lone_windows(ui, cx, room, None, false);

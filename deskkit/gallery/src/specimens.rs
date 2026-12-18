@@ -47,6 +47,7 @@ mod hub_card;
 mod machine;
 mod mini_hub;
 mod networks;
+mod notifications;
 mod player;
 mod screens;
 mod sound;
@@ -59,6 +60,7 @@ use hub_card::*;
 use machine::*;
 use mini_hub::*;
 use networks::*;
+use notifications::*;
 use player::*;
 use screens::*;
 use sound::*;
@@ -103,7 +105,7 @@ pub struct State {
     pub apps: Prompt,
     apps_reverse: bool,
     /// The hub's processes: the one with the keys in the whole hub and on its own, then one for each state.
-    tasks: [Tasks; 7],
+    tasks: [Tasks; 8],
     /// The plain field takes the keyboard on its first frame.
     pub focus: bool,
     pub albums: Vec<Album>,
@@ -136,9 +138,9 @@ impl Default for State {
         Self {
             query: String::new(),
             apps: {
-                // As the hub opens: the search being typed.
+                // As the hub opens: the search typed into at once, its field hidden until it takes a letter.
                 let mut apps = on();
-                apps.open_search();
+                apps.type_at_once();
                 apps
             },
             apps_reverse: false,
@@ -256,6 +258,7 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "system stats idle", show: system_stats_idle, keys: None },
     Specimen { name: "system stats low", show: system_stats_low, keys: None },
     Specimen { name: "hub", show: hub_page, keys: Some(APPS_KEYS) },
+    Specimen { name: "hub search", show: hub_search, keys: Some(APPS_KEYS) },
     Specimen { name: "hub command", show: hub_command, keys: None },
     Specimen { name: "hub processes", show: hub_with_processes, keys: None },
     Specimen { name: "hub actions", show: hub_actions, keys: None },
@@ -293,6 +296,7 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "mini sound", show: mini_sound, keys: None },
     Specimen { name: "mini sound none", show: mini_sound_none, keys: None },
     Specimen { name: "hub windows", show: hub_windows, keys: None },
+    Specimen { name: "hub windows search", show: hub_windows_search, keys: None },
     Specimen { name: "hub windows listing", show: hub_windows_listing, keys: None },
     Specimen { name: "hub windows empty", show: hub_windows_empty, keys: None },
     Specimen { name: "hub windows failed", show: hub_windows_failed, keys: None },
@@ -339,17 +343,37 @@ pub const ALL: &[Specimen] = &[
     Specimen { name: "hub wallpaper", show: hub_wallpaper, keys: None },
     Specimen { name: "hub keys", show: hub_keys, keys: None },
     Specimen { name: "hub mini", show: hub_mini, keys: Some(APPS_KEYS) },
+    Specimen { name: "hub mini search", show: hub_mini_search, keys: Some(APPS_KEYS) },
     Specimen { name: "hub mini bare", show: hub_mini_bare, keys: None },
     Specimen { name: "hub mini info", show: hub_mini_info, keys: None },
     Specimen { name: "hub mini info long", show: hub_mini_info_long, keys: None },
     Specimen { name: "hub mini keys", show: hub_mini_keys, keys: None },
     Specimen { name: "hub tasks", show: hub_tasks, keys: None },
     Specimen { name: "hub tasks search", show: hub_tasks_search, keys: None },
+    Specimen { name: "hub tasks typing", show: hub_tasks_typing, keys: None },
     Specimen { name: "hub tasks sort", show: hub_tasks_sort, keys: None },
     Specimen { name: "hub tasks actions", show: hub_tasks_actions, keys: None },
     Specimen { name: "hub tasks failed", show: hub_tasks_failed, keys: None },
     Specimen { name: "hub tasks libraries", show: hub_tasks_libraries, keys: None },
     Specimen { name: "hub tasks libraries reading", show: hub_tasks_libraries_reading, keys: None },
+    Specimen { name: "notification popup", show: notification_popup, keys: None },
+    Specimen { name: "notification stack", show: notification_stack, keys: None },
+    Specimen { name: "notification stack one", show: notification_stack_one, keys: None },
+    Specimen { name: "notification center", show: notification_center, keys: None },
+    Specimen { name: "notification center selected", show: notification_center_selected, keys: None },
+    Specimen { name: "notification center critical", show: notification_center_critical, keys: None },
+    Specimen { name: "notification center away", show: notification_center_away, keys: None },
+    Specimen { name: "notification center long", show: notification_center_long, keys: None },
+    Specimen { name: "notification center dnd", show: notification_center_dnd, keys: None },
+    Specimen { name: "notification center search", show: notification_center_search, keys: None },
+    Specimen { name: "notification center typed", show: notification_center_typed, keys: None },
+    Specimen { name: "notification center nothing found", show: notification_center_nothing, keys: None },
+    Specimen { name: "notification center clear", show: notification_center_clear, keys: None },
+    Specimen { name: "notification center empty", show: notification_center_empty, keys: None },
+    Specimen { name: "notification center listing", show: notification_center_listing, keys: None },
+    Specimen { name: "notification center off", show: notification_center_off, keys: None },
+    Specimen { name: "hub notifications", show: hub_notifications, keys: None },
+    Specimen { name: "hub notifications processes", show: hub_notifications_processes, keys: None },
     Specimen { name: "grant prompt", show: grant_prompt, keys: None },
     Specimen { name: "grant failed", show: grant_failed, keys: None },
     Specimen { name: "lock screen", show: lock_screen, keys: None },

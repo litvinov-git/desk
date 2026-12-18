@@ -186,7 +186,7 @@ impl Default for Menu {
     /// The search open and being typed, the first action highlighted.
     fn default() -> Self {
         let mut prompt = Prompt::lit();
-        prompt.open_search();
+        prompt.type_at_once();
         prompt.top = true;
         Self { prompt, how: Opening::default(), seen: String::new(), rest: None }
     }

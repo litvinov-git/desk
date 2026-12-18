@@ -76,7 +76,7 @@ impl Default for Windows {
     /// The search open, the first window highlighted, the list awaited.
     fn default() -> Self {
         let mut prompt = Prompt::lit();
-        prompt.open_search();
+        prompt.type_at_once();
         prompt.top = true;
         let windows = Vec::new();
         Self { prompt, windows, listing: true, known: false, error: None, rows: Rows::default(), closing: false }

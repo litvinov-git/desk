@@ -5,7 +5,7 @@ list kept by `Rows`; it does not draw a button, a confirmation, a row or a level
 egui with the pieces of `widgets.md`, in points.
 
 - `Card { salt, hint, taken, covered, head, more }`: the card: search, head line, key hints at the foot. `taken` while
-  something over the list has the keys (no hints), `covered` while a password or a PIN is typed (no search). `show`
+  something over the list has the keys (no hints), `covered` while a password or a PIN is typed (no search). The search is drawn only while it is in use (`hub::search_field`); without it the head line and the list start `hub::PROMPT` higher. `show`
   returns `Parts { head, body, doing }`: the `Ui` of the head line (laid out from the left), the `Ui` under it for the
   list, and what the list is doing (`hub::Doing`).
 - `Say` (`Quiet`, `Plain`, `Error`): the words on the head line, where there is nothing to pick.

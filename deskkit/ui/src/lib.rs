@@ -5,7 +5,7 @@
 //!   egui events), `prompt` (search, sort and the highlighted item of a list or grid), `focus` (which region has the
 //!   focus), `search` (fuzzy matching), `text` (small formatting helpers).
 //! - Components: `widgets` (the one set: pill, rows, text, bar, slider, round button, core bars, key guide, inline field), `items` (a list or a grid with the highlight built in),
-//!   `fields` (name and value rows edited in place), `grid` (its tiles), `image` (a picture), `page` (a picture with details), `playbar`, `hub` (the launcher's look, app rows and three columns), `monitor` (the machine's panel), `tasks` (the processes, to search, sort and kill), `actions`, `networks`, `outputs`, `clips`, `windows`, `pictures` (what the hub's Space menu puts in the apps' place), `glyph` (its line drawings), `layout` (margins and the side panel).
+//!   `fields` (name and value rows edited in place), `grid` (its tiles), `image` (a picture), `page` (a picture with details), `playbar`, `hub` (the launcher's look, app rows and three columns), `monitor` (the machine's panel), `tasks` (the processes, to search, sort and kill), `actions`, `networks`, `outputs`, `clips`, `windows`, `pictures`, `notification` (the popups, and the center that lists them) (what the hub's Space menu puts in the apps' place), `glyph` (its line drawings), `layout` (margins and the side panel).
 //! - The machine: `system` (processor, memory, disk, network, battery and process readings).
 //! - `card`: what the cards of the hub's tools share (search, head line, chips, verbs, rows, levels).
 //! - Screens drawn without a GPU: `password` (the field), `lock` (the lock screen), `grant` (the grant prompt), `capture` (the screenshot
@@ -33,6 +33,7 @@ pub mod mini;
 pub mod monitor;
 pub mod nav;
 pub mod networks;
+pub mod notification;
 pub mod outputs;
 pub mod page;
 pub mod password;

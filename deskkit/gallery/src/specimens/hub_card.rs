@@ -8,7 +8,7 @@ use super::*;
 pub(super) fn hub_keys(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     hub_of(ui, st, cx, |ui, rect| {
         let sorts = [('a', "name"), ('n', "new"), ('o', "often")];
-        hub::keys(ui, rect, &Default::default(), &sorts, true);
+        hub::keys(ui, rect, &Default::default(), &sorts, hub::Extra { processes: true, notifications: true });
     });
 }
 
@@ -41,6 +41,21 @@ pub(super) fn hub_page(ui: &mut Ui, st: &mut State, cx: &Ctx) {
         monitor::show(ui, rect, FAKE_TIME, shown);
     }
     hub_apps(ui, st, cx, columns.apps);
+}
+
+/// The hub's apps with the search just opened by its key: the field shown, empty, with its hint. (The specimen `hub` has
+/// it hidden, as the hub opens.)
+pub(super) fn hub_search(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    opened(st, |st| hub_page(ui, st, cx));
+}
+
+/// `show` with the hub's apps searched with their field open, and the state put back.
+pub(super) fn opened(st: &mut State, show: impl FnOnce(&mut State)) {
+    let mut open = Prompt::lit();
+    open.open_search();
+    std::mem::swap(&mut st.apps, &mut open);
+    show(st);
+    std::mem::swap(&mut st.apps, &mut open);
 }
 
 /// The hub with its config's `processes = true`: the processes beside the apps.

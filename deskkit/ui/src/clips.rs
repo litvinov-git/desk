@@ -181,7 +181,7 @@ impl Default for Clips {
     /// The search open, the newest entry highlighted, the list awaited.
     fn default() -> Self {
         let mut prompt = Prompt::lit();
-        prompt.open_search();
+        prompt.type_at_once();
         prompt.top = true;
         Self {
             prompt,
@@ -231,7 +231,7 @@ impl Clips {
     /// Closes what is open over the list, as when the focus leaves.
     pub fn leave(&mut self) {
         if std::mem::take(&mut self.clearing) {
-            self.prompt.open_search();
+            self.prompt.type_at_once();
         }
     }
 

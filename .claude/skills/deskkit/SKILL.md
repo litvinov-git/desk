@@ -26,6 +26,7 @@ is the player's.
 - Keyboard first, mouse equal: everything common has a key, everything shown can be clicked, a click does what the key does.
 - Nothing floats: no pop-ups or dialogs. Search, sort, options and help appear in place.
 - Same thing, same look, same code. Reuse before inventing.
+- A search field is hidden until it is used (focused or holding a text) and then takes its room; hidden it takes none, and a search typed into at once (the hub) shows it with the first letter. deskkit does this (`Prompt`).
 - No filler: no headings over guides, no search placeholder, no on/off hints, no menus, toolbars or tab labels.
 - Instant and idle: repaint only when something changed; no frame loops.
 - Add no feature or text that was not asked for.
@@ -48,7 +49,7 @@ keys for list behaviour. If it does, that belongs in deskkit.
 | App startup look | `file::install_watched(ctx)` (live `~/.config/desk/theme.toml`); `theme::install` only for a screen that must not read it |
 | A page that is one list: all the keys | `routing::single_list(ui, &keys, &mut prompt, &mut help)` before drawing; `routing::single_list_help` for `?` |
 | Several regions | `routing::command` + `routing::closes_help`; follow `Gallery::on_event` (`deskkit/gallery/src/main.rs`) and `player/egui/src/input.rs` |
-| Highlight, search, sort state | `prompt::Prompt<T>` (`Prompt::lit()`); `controls` draws the field or sort guide, `matches` filters; `bring_back`, `go`, `handle`, `close_after_play`, `done_sorting` |
+| Highlight, search, sort state | `prompt::Prompt<T>` (`Prompt::lit()`; `type_at_once` for a search typed into from the start, shown by its first letter; `field_shown`); `controls` draws the field (only while shown) or sort guide, `matches` filters; `bring_back`, `go`, `handle`, `close_after_play`, `done_sorting` |
 | Scrolling list / grid of items | `items::list` / `items::grid` (highlight, Enter, click, pointer, scroll built in) |
 | Tile (picture, name, muted line) | `grid::cell`, sized by `grid::Opts` |
 | Rows | `widgets::row`, `widgets::numbered_row` |
@@ -66,11 +67,12 @@ keys for list behaviour. If it does, that belongs in deskkit.
 | Pointer takes the focus, arrows the app used | `focus::pointed`, `focus::follow_pointer`, `input::plain_arrow` |
 | Lock screen | `lock::draw` |
 | Text, a pill, a row, a bar, a slider, a round button, core bars | `widgets::{label, pill, item, bar, slider, round, cores}`: the one set, no painting of your own |
-| Hub layout | `hub::columns`, `hub::apps_card`, `hub::app_row`, `hub::keys` |
+| Hub layout | `hub::columns`, `hub::apps_card`, `hub::app_row`, `hub::keys` (the big hub and the mini hub draw the same lists: `apps_card` / `card::Card`, `hub::list_ui`, `items::list`; a search field's absence lifts them by `hub::PROMPT`) |
 | Key hints at a card's foot, by what its list is doing | `hub::foot`, `hub::Doing`, `hub::hints` |
 | Line drawings (the hub's only) | `glyph::paint` |
 | Machine panel (time, CPU, memory, links, levels, disks) | `monitor::show` |
 | Processes: list, search, sort, end one | `tasks::Tasks` |
+| A notification: popup card, stack of popups, the hub's center (list, keys) | `notification::{popup, stack, Center}` (rows of different heights: `items::list_measured`) |
 | A tool in the hub's apps' place | `card::Card`, then `card::Rows` (or `card::list`) of `widgets::item`; see `windows`, `actions` |
 | Its head line: words, a choice, buttons | `card::Say`, `card::chips`, `card::ends` |
 | Verbs of an item; asking before something is lost | `card::verbs`, `card::confirm`, `card::letter` |
@@ -150,7 +152,7 @@ keys for list behaviour. If it does, that belongs in deskkit.
 ## Verify
 - Names: `cargo run --release -p gallery -- --list`.
 - `just deskkit::shot "item grid" /abs/out.png [scale] [WxH]`, then Read the PNG. Try narrow, wide, tall and scale 1.25.
-  A specimen shot has no focus, so no highlight or open search; `window` shows the gallery with a highlight. Test key
+  A specimen shot has no focus, so no highlight; a search shows only where the specimen opens it (`open_search`, or a query), so a list's specimen has the field hidden and, beside it, one with the search open (`hub search`, `hub windows search`); `window` shows the gallery with a highlight. Test key
   behaviour with egui events, as the tests in `routing.rs`, `prompt.rs` and `hub/hub/src/ui.rs` do.
 - `just deskkit::compare "item list" /abs/out.png` (real vs draft vs difference; needs Chrome). Run after a port.
 - A whole app or a Wayland surface: a nested compositor, per `compositor/docs/testing.md` (its window appears on the

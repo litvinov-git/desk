@@ -4,6 +4,7 @@
 
 use crate::{grid, prompt::Prompt, widgets::rows};
 use egui::{Response, Ui};
+use fastframe_ui::VirtualList;
 
 /// A scrolling list of `len` rows of text `size`. `row(ui, i, lit)` draws row `i` (`lit`: it has the highlight) and
 /// returns its response. Returns the position of the row that was picked.
@@ -14,12 +15,39 @@ pub fn list<T>(
     pointed: bool,
     len: usize,
     size: f32,
+    row: impl FnMut(&mut Ui, usize, bool) -> Response,
+) -> Option<usize> {
+    scrolled(ui, prompt, focused, pointed, len, rows(ui, len, size), row)
+}
+
+/// [`list`] whose rows are as high as what they hold (a row not drawn yet counts as `estimate` points). Returns the
+/// position of the row that was picked.
+pub fn list_measured<T>(
+    ui: &mut Ui,
+    prompt: &mut Prompt<T>,
+    focused: bool,
+    pointed: bool,
+    len: usize,
+    estimate: f32,
+    row: impl FnMut(&mut Ui, usize, bool) -> Response,
+) -> Option<usize> {
+    let rows = VirtualList::new(len).measured(estimate).scrollable(|s| s.auto_shrink(false));
+    scrolled(ui, prompt, focused, pointed, len, rows, row)
+}
+
+fn scrolled<T>(
+    ui: &mut Ui,
+    prompt: &mut Prompt<T>,
+    focused: bool,
+    pointed: bool,
+    len: usize,
+    rows: VirtualList<'_>,
     mut row: impl FnMut(&mut Ui, usize, bool) -> Response,
 ) -> Option<usize> {
     let frame = prompt.frame(len, 1);
     let mut picked = (frame.enter && len > 0).then_some(frame.selected);
     let lit = prompt.highlighted(focused);
-    frame.scroll(rows(ui, len, size)).show(ui, |ui, i| {
+    frame.scroll(rows).show(ui, |ui, i| {
         let response = row(ui, i, lit == Some(i));
         prompt.point(pointed, &response, i);
         if response.clicked() {

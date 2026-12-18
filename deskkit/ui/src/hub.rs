@@ -24,7 +24,7 @@ use fastframe_fonts::Weight;
 /// An app's icon on its row.
 pub const ICON: f32 = 36.0;
 /// The columns' widths, the room between two and around them.
-const COLUMNS: [f32; 3] = [556.0, 720.0, 556.0];
+const COLUMNS: [f32; 4] = [556.0, 720.0, 556.0, 556.0];
 const GAP: f32 = 20.0;
 const MARGIN: f32 = 24.0;
 /// A screen that would make the columns narrower than this share of their width has fewer of them.
@@ -44,22 +44,32 @@ pub struct Columns {
     /// The machine, left out where two columns are all that fit.
     pub machine: Option<Rect>,
     pub apps: Rect,
+    /// The notification center, right of the apps, where the config asks for it.
+    pub notifications: Option<Rect>,
     /// The processes, left out where only one column fits.
     pub tasks: Option<Rect>,
 }
 
-/// The columns of a screen: as many of the three as fit, together in its middle. Without `processes` their column is left
-/// empty, the apps staying where they are; where it was all that was beside them, they take the middle.
+/// The columns of a screen with no notification center: [`columns_with`].
 pub fn columns(screen: Rect, processes: bool) -> Columns {
-    // Which columns there are with one, two and three of them.
-    let shown = |count: usize| match count {
-        3 => &COLUMNS[..],
-        2 => &COLUMNS[1..],
-        _ => &COLUMNS[1..2],
+    columns_with(screen, processes, false)
+}
+
+/// The columns of a screen: as many of the machine, the apps, the notification center and the processes as fit,
+/// together in its middle. With neither extra their place is left empty, the apps staying where they are; with one it is
+/// the third column; with both the center is the third and the processes the fourth. A narrow screen leaves out the
+/// machine, then the processes, then the center, and where an extra was all that was beside the apps, they take the
+/// middle.
+pub fn columns_with(screen: Rect, processes: bool, notifications: bool) -> Columns {
+    // The places there are: machine, apps, the third, and a fourth only where both extras are.
+    let places = if processes && notifications { 4 } else { 3 };
+    // Which columns there are with `count` of them: the machine goes first, then those at the right.
+    let shown = |count: usize| {
+        if count == places { &COLUMNS[..places] } else { &COLUMNS[1..1 + count] }
     };
     let wide = |count: usize| shown(count).iter().sum::<f32>() + (count - 1) as f32 * GAP + 2.0 * MARGIN;
-    let count = (2..=3).rev().find(|&n| screen.width() + 0.5 >= wide(n) * NARROWEST).unwrap_or(1);
-    let count = if count == 2 && !processes { 1 } else { count };
+    let count = (2..=places).rev().find(|&n| screen.width() + 0.5 >= wide(n) * NARROWEST).unwrap_or(1);
+    let count = if count == 2 && !(processes || notifications) { 1 } else { count };
     let fit = (screen.width() / wide(count)).min(1.0);
     let total = (wide(count) - 2.0 * MARGIN) * fit;
     let mut x = screen.center().x - total / 2.0;
@@ -68,18 +78,28 @@ pub fn columns(screen: Rect, processes: bool) -> Columns {
         x += (width + GAP) * fit;
         rect
     });
-    let machine = if count == 3 { rects.next() } else { None };
+    let machine = if count == places { rects.next() } else { None };
     let apps = rects.next().unwrap_or(screen);
-    Columns { machine, apps, tasks: rects.next().filter(|_| processes) }
+    let (third, fourth) = (rects.next(), rects.next());
+    // The third place is the center's if there is one, else the processes'.
+    let (notifications, tasks) = match (notifications, processes) {
+        (true, true) => (third, fourth),
+        (true, false) => (third, None),
+        (false, true) => (None, third),
+        (false, false) => (None, None),
+    };
+    Columns { machine, apps, notifications, tasks }
 }
 
 /// A thin line in the middle of each gap between two columns.
 pub fn separators(ui: &Ui, columns: &Columns) {
     let apps = columns.apps;
-    let gaps = [
-        columns.machine.map(|m| (m.right() + apps.left()) / 2.0),
-        columns.tasks.map(|t| (apps.right() + t.left()) / 2.0),
-    ];
+    let mut gaps = vec![columns.machine.map(|m| (m.right() + apps.left()) / 2.0)];
+    let mut left = apps.right();
+    for rect in [columns.notifications, columns.tasks].into_iter().flatten() {
+        gaps.push(Some((left + rect.left()) / 2.0));
+        left = rect.right();
+    }
     for x in gaps.into_iter().flatten() {
         ui.painter().vline(x, apps.y_range(), Stroke::new(1.0, widgets::outline(ui)));
     }
@@ -99,6 +119,12 @@ pub fn look(ui: &mut Ui, wallpaper: Option<&TextureHandle>) {
         let uv = Rect::from_center_size(pos2(0.5, 0.5), shown / size);
         ui.painter().image(picture.id(), screen, uv, Color32::WHITE);
     }
+}
+
+/// How a hint writes its key: not at all for Esc, Enter and Space, which need no guide.
+fn shown_key(bind: &Bind) -> Option<String> {
+    let plain = !bind.ctrl && !bind.alt;
+    (!(plain && ["escape", "enter", "space"].contains(&bind.key.as_str()))).then(|| bind.label())
 }
 
 /// A key and what it does, as the bar at a card's foot shows them.
@@ -161,11 +187,11 @@ pub fn hints(ui: &mut Ui, card: Rect, hints: &[Hint]) -> f32 {
         return card.bottom() - INSET;
     }
     let (left, right) = (card.left() + INSET, card.right() - INSET);
-    let mut lines: Vec<Vec<(String, &str, &Bind)>> = vec![Vec::new()];
+    let mut lines: Vec<Vec<(Option<String>, &str, &Bind)>> = vec![Vec::new()];
     let mut x = left;
     for (bind, does) in hints {
-        let key = bind.label();
-        let width = widgets::pill_width(ui, does, Some(&key), false);
+        let key = shown_key(bind);
+        let width = widgets::pill_width(ui, does, key.as_deref(), false);
         if x + width > right && x > left {
             lines.push(Vec::new());
             x = left;
@@ -187,7 +213,7 @@ pub fn hints(ui: &mut Ui, card: Rect, hints: &[Hint]) -> f32 {
         let mut row = ui.new_child(builder);
         row.spacing_mut().item_spacing.x = 8.0;
         for (key, does, bind) in line {
-            if widgets::pill(&mut row, does, Some(key), false).clicked() {
+            if widgets::pill(&mut row, does, key.as_deref(), false).clicked() {
                 row.data_mut(|data| data.insert_temp(hint_id(), Some((*bind).clone())));
                 row.ctx().request_repaint();
             }
@@ -224,17 +250,27 @@ pub fn search_rect(card: Rect) -> Rect {
     Rect::from_min_size(inner.min, vec2(inner.width(), SEARCH))
 }
 
-/// The search of a card, in `rect`: a plate with the glass and the field, its border brighter while it is typed into.
-pub fn search_field<T>(ui: &mut Ui, rect: Rect, prompt: &mut Prompt<T>, salt: &str, hint: &str, focused: bool) {
-    let line = if focused && prompt.takes_text() { widgets::focus_line(ui) } else { widgets::outline(ui) };
-    widgets::plate(ui, rect, widgets::raise(ui));
-    let radius = crate::theme::radius(ui.ctx());
-    ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, line), StrokeKind::Inside);
-    let glass = pos2(rect.left() + 23.0, rect.center().y);
-    glyph::paint(ui.painter(), Glyph::Search, glass, 16.0, widgets::dim(ui));
+/// What the search row takes, with the room under it: the list of a card whose search is not shown starts that much higher.
+pub const PROMPT: f32 = SEARCH + 12.0;
+
+/// The search of a card, in `rect`: a plate with the glass and the field, its border brighter while it is typed into. It
+/// is drawn only while the search is in use (`Prompt::field_shown`): the first letter typed, or the search key, shows it.
+/// Returns whether it is shown. If not, it took no room: what is under it starts [`PROMPT`] higher.
+pub fn search_field<T>(ui: &mut Ui, rect: Rect, prompt: &mut Prompt<T>, salt: &str, hint: &str, focused: bool) -> bool {
+    // The plate goes behind the text, and is only known to be wanted once the field has been given its input.
+    let behind = ui.painter().add(egui::Shape::Noop);
     let room = Rect::from_min_max(pos2(rect.left() + 43.0, rect.top()), pos2(rect.right() - 12.0, rect.bottom()));
     let font = FontId::new(14.0, crate::theme::weighted(ui.ctx(), Weight::Regular));
-    prompt.search_box(ui, salt, room, font, hint, focused);
+    if !prompt.search_box(ui, salt, room, font, hint, focused) {
+        return false;
+    }
+    let line = if focused && prompt.takes_text() { widgets::focus_line(ui) } else { widgets::outline(ui) };
+    let radius = crate::theme::radius(ui.ctx());
+    let (fill, stroke) = (widgets::raise(ui), Stroke::new(1.0, line));
+    ui.painter().set(behind, egui::epaint::RectShape::new(rect, radius, fill, stroke, StrokeKind::Inside));
+    let glass = pos2(rect.left() + 23.0, rect.center().y);
+    glyph::paint(ui.painter(), Glyph::Search, glass, 16.0, widgets::dim(ui));
+    true
 }
 
 /// What a search box says while empty: how many there are to search, which is told nowhere else; 0 while unknown.
@@ -261,6 +297,7 @@ pub fn apps_card<T>(
 ) -> (Rect, Option<char>) {
     let search = search_rect(rect);
     let mut picked = None;
+    let shown;
     if doing == Doing::Sorting {
         let reversed = chips.iter().any(|c| c.what == INVERT && c.on);
         // The order in use is picked again only to undo its inversion.
@@ -273,11 +310,12 @@ pub fn apps_card<T>(
         let mut row = ui.new_child(builder);
         row.spacing_mut().item_spacing.x = 8.0;
         picked = card::chips(&mut row, &keyed);
+        shown = true;
     } else {
-        search_field(ui, search, prompt, salt, hint, focused);
+        shown = search_field(ui, search, prompt, salt, hint, focused);
     }
     let bottom = hints(ui, rect, &foot(keys, doing));
-    let top = search.bottom() + 12.0;
+    let top = if shown { search.bottom() + 12.0 } else { search.top() };
     let list = Rect::from_min_max(pos2(search.left(), top), pos2(search.right(), bottom.max(top)));
     (list, picked)
 }
@@ -305,16 +343,24 @@ pub fn list_ui(ui: &mut Ui, room: Rect, salt: &str) -> Ui {
 /// The key that leaves a tool for the applications, where it has nothing open and nothing is typed or being sorted.
 pub const QUIT: egui::Key = egui::Key::Q;
 
-/// The keybinds list in the machine's place: the keys of a list, those between the columns and on a process, with `sorts`
-/// the apps' orders as (letter, name). Without a column of `processes`, only the apps' keys.
-pub fn keys(ui: &mut Ui, rect: Rect, keys: &Keymap, sorts: &[(char, &str)], processes: bool) {
+/// The columns beside the apps that the keybinds list tells the keys of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Extra {
+    pub processes: bool,
+    pub notifications: bool,
+}
+
+/// The keybinds list in the machine's place: the keys of a list, those between the columns and on a process or a
+/// notification, with `sorts` the apps' orders as (letter, name). Without a column of `processes` or of notifications,
+/// only the apps' keys.
+pub fn keys(ui: &mut Ui, rect: Rect, keys: &Keymap, sorts: &[(char, &str)], extra: Extra) {
     let room = rect.shrink2(vec2(21.0, INSET));
     let builder = UiBuilder::new().id_salt("keys card").max_rect(room).layout(Layout::top_down(Align::Min));
     let mut card = ui.new_child(builder);
     widgets::caps(&mut card, "Keys");
     card.add_space(8.0);
     let room = card.available_rect_before_wrap();
-    key_column(&mut card, room, "keys", &key_list(keys, sorts, processes), 14.0);
+    key_column(&mut card, room, "keys", &key_list(keys, sorts, extra), 14.0);
 }
 
 /// A column of the keybinds list in `room`.
@@ -325,7 +371,8 @@ pub(crate) fn key_column(ui: &mut Ui, room: Rect, salt: &str, pairs: &[(String, 
 }
 
 /// What the keybinds list says, as (key, what it does).
-pub(crate) fn key_list(keys: &Keymap, sorts: &[(char, &str)], processes: bool) -> Vec<(String, String)> {
+pub(crate) fn key_list(keys: &Keymap, sorts: &[(char, &str)], extra: Extra) -> Vec<(String, String)> {
+    let Extra { processes, notifications } = extra;
     let orders = tasks::SORTS.map(|(_, letter, name)| (letter, name));
     // Listed with the orders, as it is picked.
     let orders = orders.into_iter().chain([(tasks::LIBRARIES, "libs")]).filter(|_| processes);
@@ -351,9 +398,19 @@ pub(crate) fn key_list(keys: &Keymap, sorts: &[(char, &str)], processes: bool) -
     pairs.push(("Delete, D".into(), "Clipboard: delete an entry".into()));
     pairs.push(("Shift+Delete, C".into(), "Clipboard: clear".into()));
     pairs.push(("Delete, C, middle click".into(), "Window: close".into()));
-    if processes {
+    if notifications {
+        pairs.extend(crate::notification::key_pairs());
+    }
+    if processes || notifications {
         let [_, left, _, right] = keys.focus().map(|(_, bind)| bind.label());
-        pairs.insert(3, (format!("{left}, {right}"), "Apps, processes".into()));
+        let columns = match (processes, notifications) {
+            (true, true) => "Apps, notifications, processes",
+            (true, false) => "Apps, processes",
+            _ => "Apps, notifications",
+        };
+        pairs.insert(3, (format!("{left}, {right}"), columns.into()));
+    }
+    if processes {
         let acts = tasks::ACTIONS.map(|(_, letter, name)| (format!("Enter, {}", letter.to_uppercase()), name));
         pairs.extend(acts.map(|(key, name)| (key, format!("Process: {name}"))));
     }
@@ -451,7 +508,7 @@ mod tests {
     #[test]
     fn the_keys_list_is_of_what_there_is() {
         let does = |processes| {
-            let pairs = key_list(&Keymap::default(), &[('a', "name")], processes);
+            let pairs = key_list(&Keymap::default(), &[('a', "name")], Extra { processes, notifications: false });
             pairs.into_iter().map(|p| p.1).collect::<Vec<_>>().join("; ")
         };
         assert!(does(true).contains("Sort: cpu") && does(true).contains("Process: kill"));

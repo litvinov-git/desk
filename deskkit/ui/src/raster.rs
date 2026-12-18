@@ -100,12 +100,23 @@ impl Raster {
     }
 
     /// Draws the primitives over what `canvas` already holds (a picture, say); otherwise as `paint`.
-    pub fn draw(
+    pub fn draw(&self, canvas: &mut [u8], size: (usize, usize), scale: f32, primitives: &[ClippedPrimitive]) {
+        self.draw_over(canvas, size, scale, primitives, false);
+    }
+
+    /// Draws the primitives into a canvas of `Argb8888` (blue, green, red, alpha; premultiplied), over what it holds:
+    /// for a surface that is transparent where nothing is drawn (a popup). Zero it first for a clean one.
+    pub fn draw_argb(&self, canvas: &mut [u8], size: (usize, usize), scale: f32, primitives: &[ClippedPrimitive]) {
+        self.draw_over(canvas, size, scale, primitives, true);
+    }
+
+    fn draw_over(
         &self,
         canvas: &mut [u8],
         (width, height): (usize, usize),
         scale: f32,
         primitives: &[ClippedPrimitive],
+        alpha: bool,
     ) {
         if canvas.len() < width * height * 4 {
             return;
@@ -123,7 +134,7 @@ impl Raster {
             for triangle in mesh.indices.as_chunks::<3>().0.iter() {
                 let vertex = |i: u32| mesh.vertices.get(i as usize);
                 if let (Some(a), Some(b), Some(c)) = (vertex(triangle[0]), vertex(triangle[1]), vertex(triangle[2])) {
-                    fill(canvas, width, clip, scale, texture, [a, b, c]);
+                    fill(canvas, width, clip, scale, texture, [a, b, c], alpha);
                 }
             }
         }
@@ -133,7 +144,7 @@ impl Raster {
 /// Blends `color` over every pixel of `canvas`, as a rectangle of that colour covering it would; much faster.
 pub fn shade(canvas: &mut [u8], color: Color32) {
     for pixel in canvas.as_chunks_mut::<4>().0 {
-        blend(pixel, color);
+        blend(pixel, color, false);
     }
 }
 
@@ -145,6 +156,7 @@ fn fill(
     scale: f32,
     texture: &Texture,
     [a, b, c]: [&Vertex; 3],
+    alpha: bool,
 ) {
     let p = |v: &Vertex| (v.pos.x * scale, v.pos.y * scale);
     let (pa, pb, pc) = (p(a), p(b), p(c));
@@ -188,7 +200,7 @@ fn fill(
                     modulate(sample(texture, u, v), color)
                 }
             };
-            blend(&mut canvas[(y * width + x) * 4..][..4], source);
+            blend(&mut canvas[(y * width + x) * 4..][..4], source, alpha);
         }
     }
 }
@@ -199,13 +211,16 @@ fn modulate(t: Color32, v: Color32) -> Color32 {
     Color32::from_rgba_premultiplied(m(t.r(), v.r()), m(t.g(), v.g()), m(t.b(), v.b()), m(t.a(), v.a()))
 }
 
-/// Premultiplied `source` over the opaque pixel (blue, green, red, unused).
-fn blend(pixel: &mut [u8], source: Color32) {
+/// Premultiplied `source` over the pixel (blue, green, red, and the alpha if `alpha`, else unused: opaque).
+fn blend(pixel: &mut [u8], source: Color32, alpha: bool) {
     let inverse = 255 - source.a() as u16;
     let over = |dst: u8, src: u8| (src as u16 + (dst as u16 * inverse + 127) / 255).min(255) as u8;
     pixel[0] = over(pixel[0], source.b());
     pixel[1] = over(pixel[1], source.g());
     pixel[2] = over(pixel[2], source.r());
+    if alpha {
+        pixel[3] = over(pixel[3], source.a());
+    }
 }
 
 /// Bilinear, like the GPU's linear filter, clamped at the edges.
@@ -252,5 +267,24 @@ mod tests {
         assert_eq!(at(10, 10), 255);
         assert_eq!(at(2, 2), 0);
         assert_eq!(at(17, 10), 0);
+    }
+
+    /// On an alpha canvas what is not drawn stays clear, and what is drawn is opaque.
+    #[test]
+    fn an_argb_canvas_keeps_its_alpha() {
+        let context = Context::default();
+        let input =
+            RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(20.0, 20.0))), ..Default::default() };
+        let mut output = context.run_ui(input, |_| {
+            let painter = context.layer_painter(egui::LayerId::background());
+            painter.rect_filled(Rect::from_min_max(Pos2::new(5.0, 5.0), Pos2::new(15.0, 15.0)), 0.0, Color32::WHITE);
+        });
+        let primitives = context.tessellate(output.shapes, output.pixels_per_point);
+        let mut raster = Raster::default();
+        raster.update(&mut output.textures_delta);
+        let mut canvas = vec![0u8; 20 * 20 * 4];
+        raster.draw_argb(&mut canvas, (20, 20), 1.0, &primitives);
+        assert_eq!(canvas[(10 * 20 + 10) * 4..][..4], [255, 255, 255, 255]);
+        assert_eq!(canvas[(2 * 20 + 2) * 4..][..4], [0, 0, 0, 0]);
     }
 }

@@ -97,7 +97,7 @@ impl Default for Tasks {
     /// The search is open, and typed into as soon as the column has the focus; the highlight on the first process.
     fn default() -> Self {
         let mut prompt = Prompt::lit();
-        prompt.open_search();
+        prompt.type_at_once();
         Self {
             prompt,
             order: ProcessOrder::default(),
@@ -252,8 +252,10 @@ impl Tasks {
         let Place { rect, keys, focused, help, .. } = place;
         let search = hub::search_rect(rect);
         let hint = hub::search_hint(reading.tasks, "task", "tasks");
-        hub::search_field(ui, search, &mut self.prompt, "tasks", &hint, focused);
-        let act = self.head(ui, rect, focused);
+        let shown = hub::search_field(ui, search, &mut self.prompt, "tasks", &hint, focused);
+        // The names of the columns, and the list under them, start higher while the search is not shown.
+        let lift = if shown { 0.0 } else { hub::PROMPT };
+        let act = self.head(ui, rect, focused, lift);
 
         let bottom = hub::hints(ui, rect, &self.foot(keys, focused, help));
 
@@ -269,7 +271,7 @@ impl Tasks {
         let before = self.prompt.selected;
 
         // Under the columns' names.
-        let top = rect.top() + HEAD + 24.0;
+        let top = rect.top() + HEAD + 24.0 - lift;
         let room = Rect::from_min_max(pos2(search.left(), top), pos2(search.right(), bottom.max(top)));
         let mut list = hub::list_ui(ui, room, "tasks");
         let shared = self.shared.as_ref();
@@ -309,11 +311,11 @@ impl Tasks {
     /// The line over the list: the columns' names, which order by a click, with their keys while the order is asked for
     /// and the column has the keys; or in its place the actions of a process, or what went wrong. The names stand over
     /// the list's columns.
-    fn head(&mut self, ui: &mut Ui, rect: Rect, focused: bool) -> Option<Act> {
+    fn head(&mut self, ui: &mut Ui, rect: Rect, focused: bool, lift: f32) -> Option<Act> {
         let inner = rect.shrink2(vec2(hub::INSET, 0.0));
         let line = Rect::from_min_max(
-            pos2(inner.left(), rect.top() + HEAD - 16.0),
-            pos2(inner.right(), rect.top() + HEAD + 16.0),
+            pos2(inner.left(), rect.top() + HEAD - 16.0 - lift),
+            pos2(inner.right(), rect.top() + HEAD + 16.0 - lift),
         );
         let builder = UiBuilder::new().scope_id(ui.scope_id().with("tasks head")).max_rect(line);
         let mut head = ui.new_child(builder.layout(Layout::left_to_right(Align::Center)));

@@ -61,6 +61,11 @@ pub(super) fn hub_mini(ui: &mut Ui, st: &mut State, cx: &Ctx) {
     hub_apps(ui, st, cx, areas.body);
 }
 
+/// The mini hub with the apps' search just opened: the field shown.
+pub(super) fn hub_mini_search(ui: &mut Ui, st: &mut State, cx: &Ctx) {
+    opened(st, |st| hub_mini(ui, st, cx));
+}
+
 /// The mini hub on a machine without a battery and with no network, on its actions.
 pub(super) fn hub_mini_bare(ui: &mut Ui, _: &mut State, cx: &Ctx) {
     let areas = mini_card(ui);

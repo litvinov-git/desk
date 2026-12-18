@@ -298,7 +298,7 @@ pub fn keys(ui: &mut Ui, areas: &Areas, keys: &Keymap, sorts: &[(char, &str)], p
     let dim = widgets::dim(ui);
     let at = areas.card.min + vec2(21.0, 23.0);
     widgets::text(ui.painter(), at, Align2::LEFT_CENTER, "KEYS", 12.0, Weight::SemiBold, dim, areas.card.width());
-    let pairs = hub::key_list(keys, sorts, processes);
+    let pairs = hub::key_list(keys, sorts, hub::Extra { processes, notifications: false });
     let top = areas.card.top() + 49.0;
     let width = (areas.card.width() - 42.0 - 24.0) / 2.0;
     for (i, column) in pairs.chunks(pairs.len().div_ceil(2).max(1)).enumerate() {

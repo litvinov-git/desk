@@ -1,0 +1,151 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hub: the notification center</title>
+<!-- The notification center in the hub (the hub as built: ground.html), listing the popups themselves (the picked look,
+     saved/notifications-images.html) with their images. Here the key hints belong, unlike in the popups. The machine column is a short
+     stand-in. Fake data. Keys: switcher.js. -->
+<style>
+  @font-face { font-family:Inter; src:url(../fonts/InterVariable.ttf); font-weight:100 900; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; overflow:hidden; background:#000; }
+  body { font:14px Inter,sans-serif; color:var(--ink); font-variant-numeric:tabular-nums;
+    --ground:#000; --ink:#d6d5da; --soft:#b4b3b8; --dim:#949297; --edge:#3f3e42; --line:#312f33; --raise:#1d1b1f; }
+  #stage { position:absolute; width:1920px; height:1080px; transform-origin:0 0; }
+  .col { position:absolute; top:24px; height:1032px; overflow:hidden; }
+  .rule { position:absolute; top:39px; width:1px; height:1002px; background:var(--line); }
+  #machine { left:72px; width:499px; padding-top:20px; display:flex; flex-direction:column; }
+  #apps { left:627px; width:666px; padding-top:30px; }
+  #center { left:1349px; width:499px; padding-top:30px; display:flex; flex-direction:column; }
+  /* place: 2 in place of the apps, 3 in place of the machine */
+  body.instead #center { left:627px; width:666px; } body.instead #apps, body.instead .r2 { display:none; }
+  body.machine #center { left:72px; width:499px; } body.machine #machine, body.machine .r1 { display:none; }
+  body.machine .r2 { left:600px !important; } body.machine #apps { left:627px; }
+  body.machine #apps { display:block; } body.machine #center { z-index:1; }
+
+  .row { display:flex; align-items:center; } .between { justify-content:space-between; }
+  .head { display:flex; justify-content:space-between; font-size:12px; font-weight:600; color:var(--dim); line-height:1; margin-bottom:14px; padding:0 4px; }
+  .head span + span { font-weight:500; }
+  .dim { color:var(--dim); }
+  .clock { font-size:64px; font-weight:600; line-height:1; letter-spacing:-.01em; } .date { font-size:16px; color:var(--dim); margin-top:12px; }
+  .name { font-size:15px; font-weight:500; line-height:1.2; } .sub { font-size:12.5px; color:var(--dim); line-height:1.3; }
+  .sec { margin-top:49px; }
+  .disc { width:33px; height:33px; border-radius:50%; background:var(--ink); color:var(--ground); display:flex; align-items:center; justify-content:center; flex:none; }
+  svg { fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .level { height:42px; display:flex; align-items:center; gap:16px; }
+  .bar { height:6px; border-radius:3px; background:var(--raise); position:relative; flex:1; } .bar i { position:absolute; inset:0 auto 0 0; border-radius:3px; background:var(--ink); }
+  .search { height:43px; border:1px solid var(--dim); border-radius:8px; background:var(--raise); display:flex; align-items:center; gap:12px; padding:0 15px; color:var(--dim); }
+  .app { height:56px; display:flex; align-items:center; gap:13px; padding:0 12px; }
+  .app .ic { width:35px; height:35px; border-radius:50%; flex:none; }
+  .chips { display:flex; gap:8px; margin:11px 0 8px; }
+  .chip { height:31px; padding:0 14px; border:1px solid var(--line); border-radius:8px; color:var(--dim); display:flex; align-items:center; font-size:13px; }
+  .chip.on { background:var(--ink); border-color:var(--ink); color:var(--ground); font-weight:600; }
+  kbd { font:500 11px Inter,sans-serif; line-height:1; color:var(--soft); border:1px solid var(--edge); border-bottom-width:2px; border-radius:6px; padding:3px 6px; min-width:20px; text-align:center; display:inline-block; }
+
+  /* the center: the popups themselves (saved/notifications-images.html: outlined, dot, compact), listed */
+  .dnd { display:flex; align-items:center; gap:10px; height:34px; padding:0 4px; color:var(--dim); font-size:13px; margin:11px 0 4px; }
+  .dnd .sw { width:26px; height:14px; border-radius:7px; border:1px solid var(--edge); position:relative; } .dnd .sw::after { content:''; position:absolute; left:2px; top:2px; width:8px; height:8px; border-radius:50%; background:var(--dim); }
+  .dnd kbd { margin-left:auto; }
+  .list { flex:1; overflow:hidden; }
+  .gh { font-size:12px; font-weight:600; color:var(--dim); padding:16px 4px 8px; display:flex; justify-content:space-between; line-height:1; }
+  .gh span + span { font-weight:500; } .gh.first { padding-top:8px; }
+  .n { position:relative; display:flex; flex-wrap:wrap; gap:0 12px; padding:11px; background:var(--ground); border:1px solid var(--edge); border-radius:8px; margin-bottom:8px; }
+  .n.read { border-color:var(--line); } .n.read .sum { color:var(--soft); font-weight:450; }
+  .n.sel { border-color:var(--dim); }
+  .main { flex:1 1 0; min-width:0; }
+  .top { display:flex; align-items:center; gap:7px; font-size:12px; color:var(--dim); line-height:1; margin-bottom:6px; }
+  .top .t { margin-left:auto; }
+  .dot { display:none; width:6px; height:6px; border-radius:50%; background:var(--ink); } .crit .dot { display:inline-block; }
+  .sum { font-size:14px; font-weight:500; line-height:1.25; }
+  .body { font-size:12.5px; color:var(--dim); line-height:1.35; margin-top:2px; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+  .img { order:1; flex:none; width:56px; height:56px; border-radius:6px; overflow:hidden; position:relative; border:1px solid var(--line); }
+  .img.avatar { border-radius:50%; border:0; display:flex; align-items:center; justify-content:center; font-weight:600; font-size:22px; color:var(--ground); }
+  .shot { background:#0d0d10; } .shot i { position:absolute; left:10%; right:10%; height:2px; background:#3a3a42; } .shot i:nth-child(1){top:22%;width:46%;background:#6b6a73} .shot i:nth-child(2){top:42%;width:70%} .shot i:nth-child(3){top:62%;width:58%}
+  .cover { background:conic-gradient(from 210deg at 35% 65%, #2b3a5c, #8a6fb0, #e8a07a, #2b3a5c); }
+  .file { background:linear-gradient(135deg,#d6d5da 0 55%,#9a99a0 55%); }
+  body.banner .img:not(.avatar) { order:-1; width:100%; height:110px; margin-bottom:10px; flex-basis:100%; }
+  body.banner .img.avatar { order:-1; }
+  /* keys: 1 the foot guide; 2 the selected card's own actions, inside it */
+  .acts { display:none; gap:8px; margin-top:10px; flex-basis:100%; }
+  .pill { height:26px; padding:0 10px 0 6px; border:1px solid var(--line); border-radius:8px; display:flex; align-items:center; gap:7px; font-size:12.5px; color:var(--soft); }
+  body.inside .n.sel .acts { display:flex; } body.inside .foot { display:none; }
+  .foot { margin-top:auto; border-top:1px solid var(--line); padding:12px 4px 0; display:flex; justify-content:center; gap:20px; font-size:12.5px; color:var(--dim); height:46px; flex:none; }
+  .foot span { display:flex; align-items:center; gap:8px; }
+  .gt, .ga, .gf { display:none; } .gt { display:block; } body.byapp .gt { display:none; } body.byapp .ga { display:block; } body.flat .gt { display:none; } body.flat .gf { display:block; }
+</style>
+
+<div id="stage">
+  <div class="col" id="machine">
+    <div><div class="clock">14:07</div><div class="date">Fri, 18 December</div></div>
+    <div class="sec"><div class="head" style="padding:0"><span>NETWORK</span><span>−52 dBm · 5.2 GHz</span></div>
+      <div class="row" style="gap:12px"><div class="disc"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M3 9.2a13.5 13.5 0 0 1 18 0M6.2 12.7a8.8 8.8 0 0 1 11.6 0M9.4 16.1a4.2 4.2 0 0 1 5.2 0M12 19.3h.01"/></svg></div><div><div class="name">Homelab 5G</div><div class="sub">Connected</div></div></div></div>
+    <div class="sec">
+      <div class="level"><div class="disc"><svg width="18" height="18" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2"/></svg></div><span class="bar"><i style="width:60%"></i></span><span>60%</span></div>
+      <div class="level"><div class="disc"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M11 5.5 6.5 9H3v6h3.5l4.5 3.5zM15 9a4.5 4.5 0 0 1 0 6"/></svg></div><span class="bar"><i style="width:74%"></i></span><span>74%</span></div>
+    </div>
+  </div>
+  <div class="rule r1" style="left:600px"></div>
+  <div class="col" id="apps">
+    <div class="head"><span>APPLICATIONS</span><span>45 installed</span></div>
+    <div class="search">Search applications…</div>
+    <div class="chips"><span class="chip">A–Z</span><span class="chip">New</span><span class="chip on">Often</span></div>
+    <div id="applist"></div>
+  </div>
+  <div class="rule r2" style="left:1320px"></div>
+  <div class="col" id="center">
+    <div class="head"><span>NOTIFICATIONS</span><span id="count"></span></div>
+    <div class="search"><svg width="16" height="16" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>Search notifications…</div>
+    <div class="dnd"><span class="sw"></span>Do not disturb off<kbd>D</kbd></div>
+    <div class="list"><div class="gt" id="gt"></div><div class="ga" id="ga"></div><div class="gf" id="gf"></div></div>
+    <div class="foot"><span><kbd>↵</kbd>Open</span><span><kbd>X</kbd>Dismiss</span><span><kbd>R</kbd>Read</span><span><kbd>C</kbd>Clear all</span></div>
+  </div>
+</div>
+<script src="switcher.js"></script>
+<script>
+const G = {
+  chat:'<path d="M4 5.5h16v10H9.5L5.5 19v-3.5H4z"/>', bat:'<rect x="2.5" y="7.5" width="17" height="9" rx="2.5"/><path d="M22 10.8v2.4M6 10.8v2.4"/>',
+  music:'<path d="M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-2.5-2.5A2.5 2.5 0 0 1 9 18zM19 16a2.5 2.5 0 1 1-2.5-2.5A2.5 2.5 0 0 1 19 16z"/>',
+  disk:'<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 14h.01M10 14h5"/>', shot:'<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M8 10h8M8 14h5"/>',
+  dl:'<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+};
+const N = [
+  ['Telegram','chat','#e89999','Anna','Are we still on for tonight? I booked the table for eight.','14:06','Today',1,0,'avatar','A'],
+  ['Screenshot','shot','#99d1e8','Screenshot saved','Pictures/Screenshots/2026-12-18 14.07.png, copied','14:07','Today',1,0,'shot'],
+  ['Power','bat','#e8d199','Battery low','8% left, about 12 minutes.','13:52','Today',1,1],
+  ['mpdgrid','music','#d1e899','Nils Frahm: Says','Spaces, track 3 of 9','13:40','Today',0,0,'cover'],
+  ['Telegram','chat','#e89999','Anna','Sent you a photo.','11:20','Today',0,0,'avatar','A'],
+  ['Downloads','dl','#99e8d1','report-q4.pdf','Finished, 2.4 MB','10:05','Today',0,0,'file'],
+  ['Backup','disk','#99d1e8','Backup finished','290 GB in 14 min, 0 errors.','03:00','Today',0,0],
+  ['Telegram','chat','#e89999','Nils','See you at the station.','22:41','Yesterday',0,0,'avatar','N'],
+  ['mpdgrid','music','#d1e899','Brian Eno: An Ending','Apollo, track 9 of 14','21:10','Yesterday',0,0,'cover'],
+  ['Screenshot','shot','#99d1e8','Screenshot saved','Pictures/Screenshots/2026-12-17 18.30.png, copied','18:30','Yesterday',0,0,'shot'],
+];
+const ACT = { Telegram:[['R','Reply'],['M','Mute']], Screenshot:[['O','Open'],['D','Delete']], Power:[['S','Saver']], mpdgrid:[['P','Play']], Downloads:[['O','Open']], Backup:[['L','Log']] };
+const row = (n, sel) => { const [app,ic,c,sum,body,tm,,unread,crit,img,inner] = n;
+  return `<div class="n ${sel?'sel':''} ${unread?'':'read'} ${crit?'crit':''}">
+    <div class="main"><div class="top"><span class="dot"></span><span>${app.toUpperCase()}</span><span class="t">${tm}</span></div>
+      <div class="sum">${sum}</div><div class="body">${body}</div></div>
+    ${img ? `<span class="img ${img}" ${img==='avatar'?`style="background:linear-gradient(135deg,${c},#e8d199)"`:''}>${img==='shot'?'<i></i><i></i><i></i>':inner||''}</span>` : ''}
+    <div class="acts">${[['X','Dismiss'],...ACT[app]].map(([k,l]) => `<span class="pill"><kbd>${k}</kbd>${l}</span>`).join('')}</div></div>`; };
+const days = ['Today','Yesterday']; let first = true;
+gt.innerHTML = days.map(d => { const rs = N.filter(n => n[6] === d);
+  return `<div class="gh ${d==='Today'?'first':''}"><span>${d.toUpperCase()}</span><span>${rs.length}</span></div>` + rs.map(n => row(n, n === N[0])).join(''); }).join('');
+const apps = [...new Set(N.map(n => n[0]))];
+ga.innerHTML = apps.map((a,i) => { const rs = N.filter(n => n[0] === a);
+  return `<div class="gh ${i?'':'first'}"><span>${a.toUpperCase()}</span><span>${rs.length}</span></div>` + rs.map(n => row(n, i === 0 && n === rs[0])).join(''); }).join('');
+gf.innerHTML = N.map(n => row(n, n === N[0])).join('');
+count.textContent = N.length + ' · ' + N.filter(n => n[7]).length + ' unread';
+const A = [['Calculator','Do the sums','#9b99e8'],['Files','Browse the file system','#99d1e8'],['Firefox','Web browser','#99e8d1'],['mpdgrid','Music player for mpd','#d1e899'],['Settings','Sound, network, display','#e8d199'],['Telegram','Messaging','#e89999'],['Terminal','A GPU terminal emulator','#e899d1']];
+applist.innerHTML = A.map(([n,d,c]) => `<div class="app"><span class="ic" style="background:${c}"></span><div><div class="name">${n}</div><div class="sub">${d}</div></div></div>`).join('');
+
+switcher({ groups: [
+  { key: 'p', name: 'Place', options: [['', 'Third column'], ['instead', 'Instead of apps'], ['machine', 'Instead of machine']] },
+  { key: 'g', name: 'Grouping', options: [['', 'By time'], ['byapp', 'By app'], ['flat', 'Flat']] },
+  { key: 'i', name: 'Image', options: [['', 'Right'], ['banner', 'Banner']] },
+  { key: 'k', name: 'Keys', options: [['', 'At the foot'], ['inside', 'In the card']] },
+] });
+function fit() {
+  const k = Math.min(innerWidth / 1920, innerHeight / 1080);
+  stage.style.transform = `translate(${(innerWidth - 1920*k)/2}px, ${(innerHeight - 1080*k)/2}px) scale(${k})`;
+}
+addEventListener('resize', fit); fit();
+</script>

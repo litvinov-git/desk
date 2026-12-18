@@ -1,5 +1,5 @@
 //! The highlight model every list and grid shares: the search field and the sort list, drawn in place above the items and
-//! driven by single keys, and the highlighted item with the moves, Enter and the pointer that change it. One highlight
+//! driven by single keys (the field only while it is in use: [`Prompt::field_shown`]), and the highlighted item with the moves, Enter and the pointer that change it. One highlight
 //! serves the keys and the pointer, drawn as hover. A page holds a `Prompt<T>`, where `T` is what its options are asked
 //! for (the app's own type for "this item").
 
@@ -8,7 +8,7 @@ use crate::{
     widgets::{Entry, field, guide},
 };
 use crate::{keys::Keymap, nav::Nav, search::fuzzy};
-use egui::{Align, Event, Id, Key, Response, Ui};
+use egui::{Align, Event, Id, Key, Rect, Response, Stroke, Ui, vec2};
 use fastframe_ui::{Input, VirtualList};
 
 /// Which prompt is open above the list.
@@ -41,6 +41,9 @@ pub struct Prompt<T = ()> {
     focus: bool,
     /// The open search field has the keyboard. Esc or a click elsewhere takes it away; the search stays.
     typing: bool,
+    /// The search was opened for the field to be seen: by its key, or by the first letter typed. Without it (a search
+    /// that is typed into from the start, `type_at_once`) the field stays hidden until it holds something.
+    opened: bool,
     /// The highlighted item (while searching, 0 is the best match).
     pub selected: usize,
     /// Whether the page has a highlighted item at all: Esc drops it, a move key or the search brings one back.
@@ -67,6 +70,7 @@ impl<T> Default for Prompt<T> {
             query: String::new(),
             focus: false,
             typing: false,
+            opened: false,
             selected: 0,
             item: false,
             steps: (0, 0),
@@ -192,9 +196,21 @@ impl<T> Prompt<T> {
         Out::None
     }
 
-    /// Opens the search, or goes back to typing in it.
+    /// Opens the search, or goes back to typing in it: its field is shown.
     pub fn open_search(&mut self) {
+        (self.mode, self.typing, self.focus, self.opened) = (Mode::Search, true, true, true);
+    }
+
+    /// The search is typed into at once, as a launcher's is, but its field is not shown until it takes input: the first
+    /// character typed shows it (`search_box`), and so does the search key. Closing the search ends this.
+    pub fn type_at_once(&mut self) {
         (self.mode, self.typing, self.focus) = (Mode::Search, true, true);
+    }
+
+    /// The search field is to be drawn: it is open and has the keyboard or holds a text. Hidden otherwise (not opened
+    /// yet, closed, or left empty), and then it takes no room.
+    pub fn field_shown(&self) -> bool {
+        self.mode == Mode::Search && (!self.query.is_empty() || self.typing && self.opened)
     }
 
     /// Stops typing in the search, which stays.
@@ -205,7 +221,7 @@ impl<T> Prompt<T> {
     /// Closes the search and shows everything again from the top.
     pub fn close_search(&mut self) {
         self.query.clear();
-        (self.mode, self.typing) = (Mode::Idle, false);
+        (self.mode, self.typing, self.opened) = (Mode::Idle, false, false);
         self.selected = 0;
         self.top = true;
     }
@@ -237,13 +253,25 @@ impl<T> Prompt<T> {
         }
     }
 
-    /// The search field or the sort guide, whichever is open, above the list. Returns the letter of the sort entry that
-    /// was clicked, so a click does what its key does.
+    /// The search field or the sort guide, whichever is open, above the list; nothing, and no room, while neither is
+    /// (`field_shown`). Returns the letter of the sort entry that was clicked, so a click does what its key does.
     pub fn controls(&mut self, ui: &mut Ui, salt: &str, sorts: &[Entry], focused: bool) -> Option<char> {
         match self.mode {
             Mode::Idle => None,
             Mode::Search => {
                 let id = Id::unique(("search", salt));
+                if !self.field_shown() {
+                    // A search typed into at once takes its first letter before it is seen.
+                    if self.typing {
+                        let font = egui::TextStyle::Body.resolve(ui.style());
+                        let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 0.0));
+                        self.search_box(ui, salt, room, font, "", focused);
+                        if self.field_shown() {
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                    return None;
+                }
                 let shown = field(ui, Input::search(&mut self.query).clear_on_escape(false), id, &mut self.focus);
                 self.follow(&shown, focused);
                 if shown.changed() {
@@ -261,19 +289,34 @@ impl<T> Prompt<T> {
         }
     }
 
-    /// The search as a box that is always there, in `rect` with `hint` in it while empty: `controls`' field for a page
-    /// that draws its own box around it. A click in it opens the search.
+    /// The search as a box in `rect`, with `hint` in it while empty: `controls`' field for a page that draws its own box
+    /// around it. Nothing is drawn while the field is not shown (`field_shown`), but a search that is typed into takes
+    /// the keyboard all the same, unseen, so that its first letter reaches it; the page draws its plate when this has
+    /// returned and the field is shown. Returns whether it is.
     pub fn search_box(
         &mut self,
         ui: &mut Ui,
         salt: &str,
-        rect: egui::Rect,
+        rect: Rect,
         font: egui::FontId,
         hint: &str,
         focused: bool,
-    ) {
+    ) -> bool {
+        // Text on its way to the field: it is shown from this frame on, before its first letter is drawn.
+        let coming = || ui.input(|i| i.events.iter().any(|e| matches!(e, Event::Text(t) if !t.is_empty())));
+        if self.mode == Mode::Search && self.typing && focused && !self.opened && coming() {
+            self.opened = true;
+        }
+        if !self.query.is_empty() {
+            self.opened = true;
+        }
+        let seen = self.field_shown();
+        if !seen && !(self.mode == Mode::Search && self.typing) {
+            return false;
+        }
         let id = Id::unique(("search", salt));
-        let hint = egui::RichText::new(hint).font(font.clone()).color(ui.visuals().weak_text_color());
+        let hint =
+            egui::RichText::new(if seen { hint } else { "" }).font(font.clone()).color(ui.visuals().weak_text_color());
         let edit = egui::TextEdit::singleline(&mut self.query)
             .id(id)
             .font(font)
@@ -281,7 +324,16 @@ impl<T> Prompt<T> {
             .frame(egui::Frame::NONE)
             .align(egui::Align2::LEFT_CENTER)
             .desired_width(rect.width());
-        let shown = ui.put(rect, edit);
+        let shown = if seen {
+            ui.put(rect, edit)
+        } else {
+            // Without a cursor, in a corner of the card where nothing is.
+            ui.scope(|ui| {
+                ui.visuals_mut().text_cursor.stroke = Stroke::NONE;
+                ui.put(Rect::from_min_size(rect.min, vec2(rect.width(), 1.0)), edit)
+            })
+            .inner
+        };
         // Not after the search was closed again before its box was drawn, and not while another region has the keys:
         // the request waits, or the field there would lose the keyboard.
         if focused && std::mem::take(&mut self.focus) && self.takes_text() {
@@ -293,7 +345,7 @@ impl<T> Prompt<T> {
         if self.mode == Mode::Search {
             self.follow(&shown, focused);
         }
-        // The box is always there, so it lets go of the keyboard when nothing is being typed.
+        // A field that is left lets go of the keyboard.
         if !self.takes_text() && shown.has_focus() && !shown.gained_focus() {
             shown.surrender_focus();
         }
@@ -301,6 +353,10 @@ impl<T> Prompt<T> {
             self.selected = 0;
             self.top = true;
         }
+        if !self.query.is_empty() {
+            self.opened = true;
+        }
+        self.field_shown()
     }
 
     /// There is a search text to filter by.
@@ -401,6 +457,31 @@ mod tests {
         let up = Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers };
         let typed = (!text.is_empty()).then(|| Event::Text(text.into()));
         [Some(down), typed, Some(up)].into_iter().flatten().collect()
+    }
+
+    #[test]
+    fn the_field_is_shown_only_while_it_is_in_use() {
+        let (ctx, mut prompt) = (egui::Context::default(), Prompt::default());
+        let run = |prompt: &mut Prompt, events| frame(&ctx, prompt, events, true, true);
+        assert!(!prompt.field_shown());
+        // Typed into at once: it takes the letters, hidden, and shows with the first.
+        prompt.type_at_once();
+        run(&mut prompt, Vec::new());
+        run(&mut prompt, Vec::new());
+        assert!(prompt.takes_text() && !prompt.field_shown());
+        run(&mut prompt, press(Key::A, "a"));
+        assert!((prompt.query.as_str(), prompt.field_shown()) == ("a", true));
+        // Left, it stays while it holds a text; closed, it is gone.
+        run(&mut prompt, press(Key::Escape, ""));
+        assert!(!prompt.takes_text() && prompt.field_shown());
+        run(&mut prompt, press(Key::Escape, ""));
+        assert!(prompt.idle() && !prompt.field_shown());
+        // Its key opens it empty, and shown.
+        run(&mut prompt, press(Key::F, "f"));
+        assert!(prompt.field_shown() && prompt.query.is_empty());
+        // Left empty, with nothing in it and nothing typed, it is hidden again.
+        prompt.leave_field();
+        assert!(!prompt.field_shown());
     }
 
     #[test]
