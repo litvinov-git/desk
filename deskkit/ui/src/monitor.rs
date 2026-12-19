@@ -99,19 +99,17 @@ const CARDS: [Card; 5] = [Card::Clock, Card::System, Card::Network, Card::Levels
 /// The same, the ones kept first: where not all fit, the sliders are worth more than what is only looked at.
 const KEPT: [Card; 5] = [Card::Clock, Card::Levels, Card::System, Card::Network, Card::Storage];
 
-/// How much of a card is said, by the room the column has: all of it, lower bars (the devices still listed), or lower
-/// bars and no list of devices.
+/// How much of a card is said, by the room the column has: all of it, or no list of devices.
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
 enum Room {
     Full,
-    Low,
     Tight,
 }
 
-/// The processors' bars' height.
-fn bars(room: Room) -> f32 {
-    if room == Room::Full { 150.0 } else { 80.0 }
-}
+/// The height of a processors' row: a line of the figure beside its bar, which is as high.
+const ROW: f32 = 28.0;
+/// The space between the two rows.
+const ROWS: f32 = 8.0;
 
 /// The most that fits in a column `rect`: the first of the [`Room`]s that holds every card.
 fn room(rect: Rect, shown: Shown<'_>) -> Room {
@@ -120,7 +118,7 @@ fn room(rect: Rect, shown: Shown<'_>) -> Room {
         let gaps = high.iter().filter(|&&h| h > 0.0).count().saturating_sub(1);
         high.iter().sum::<f32>() + gaps as f32 * BETWEEN <= rect.height() + 0.5
     };
-    [Room::Full, Room::Low].into_iter().find(|&room| fits(room)).unwrap_or(Room::Tight)
+    [Room::Full].into_iter().find(|&room| fits(room)).unwrap_or(Room::Tight)
 }
 
 /// The height of a card; 0 for one with nothing to show. With less `room` a card says less.
@@ -128,7 +126,7 @@ fn height(card: Card, shown: Shown<'_>, room: Room) -> f32 {
     let status = shown.status;
     match card {
         Card::Clock => 129.0,
-        Card::System => 50.0 + bars(room),
+        Card::System => 50.0 + 2.0 * ROW + ROWS,
         Card::Network => {
             let wifi = if status.wifi.is_some() { 50.0 } else { 0.0 };
             let devices = status.bluetooth.as_ref().map_or(0, |b| b.devices.len().clamp(1, DEVICES));
@@ -189,7 +187,7 @@ pub fn show(ui: &mut Ui, rect: Rect, time: Time<'_>, shown: Shown<'_>) -> Option
         part.spacing_mut().item_spacing = vec2(8.0, 0.0);
         match card {
             Card::Clock => clock(&mut part, rect, &time, shown.reading),
-            Card::System => processors(&mut part, shown.reading, bars(room)),
+            Card::System => processors(&mut part, shown.reading),
             Card::Network => network(&mut part, shown, room),
             Card::Levels => set = levels(&mut part, shown.status),
             Card::Storage => disks(&mut part, shown.reading),
@@ -215,7 +213,7 @@ fn clock(ui: &mut Ui, card: Rect, time: &Time<'_>, r: &Reading) {
     widgets::icon(&mut beside, Glyph::Battery(battery.percent), 18.0, color);
 }
 
-fn processors(ui: &mut Ui, r: &Reading, high: f32) {
+fn processors(ui: &mut Ui, r: &Reading) {
     let mut said = Vec::new();
     if let Some(degrees) = r.temperature {
         said.push(format!("{degrees:.0} °C"));
@@ -229,23 +227,34 @@ fn processors(ui: &mut Ui, r: &Reading, high: f32) {
     widgets::heading(ui, "System", |ui| beside(ui, &said.join(" · ")));
     ui.add_space(8.0);
     let (ink, dim) = (widgets::ink(ui), widgets::dim(ui));
-    let values = [(Glyph::Cpu, format!("{:.0}%", r.cpu * 100.0)), (Glyph::Memory, text::size(r.ram_used * 1024))];
-    let size = vec2(ui.available_width(), high);
-    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Min), |ui| {
-        widgets::cores(ui, &r.cores, vec2((size.x - 150.0).max(0.0), size.y));
-        ui.vertical(|ui| {
-            ui.add_space((high / 2.0 - 40.0).max(0.0));
-            for (glyph, value) in values {
-                let line = vec2(ui.available_width(), 40.0);
-                ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Center), |ui| {
-                    ui.set_min_size(line);
-                    widgets::label(ui, value, 22.0, Weight::SemiBold, ink);
-                    ui.add_space(8.0);
-                    widgets::icon(ui, glyph, 18.0, dim);
-                });
+    let width = ui.available_width();
+    let rows: [(Glyph, String, Option<f32>); 2] = [
+        (Glyph::Cpu, format!("{:.0}%", r.cpu * 100.0), None),
+        (
+            Glyph::Memory,
+            text::size(r.ram_used * 1024),
+            (r.ram_total > 0).then(|| r.ram_used as f32 / r.ram_total as f32),
+        ),
+    ];
+    for (i, (glyph, value, share)) in rows.into_iter().enumerate() {
+        if i > 0 {
+            ui.add_space(ROWS);
+        }
+        ui.allocate_ui_with_layout(vec2(width, ROW), Layout::left_to_right(Align::Center), |ui| {
+            ui.set_min_size(vec2(width, ROW));
+            widgets::icon(ui, glyph, 18.0, dim);
+            // The bars are as high as the line of the figure at their right.
+            let bars = vec2((width - 18.0 - 90.0 - 3.0 * 8.0).max(0.0), ROW);
+            match share {
+                Some(share) => widgets::bar_high(ui, bars, share, ink),
+                None => widgets::cores(ui, &r.cores, bars),
             }
+            let line = vec2(ui.available_width(), ROW);
+            ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Center), |ui| {
+                widgets::label(ui, value, 22.0, Weight::SemiBold, ink);
+            });
         });
-    });
+    }
 }
 
 /// The words at the right of a heading.
@@ -430,26 +439,24 @@ mod tests {
         let bare = Status::default();
         let without = Shown { status: &bare, ..shown };
         assert!(cards(column, without).iter().all(|c| c.0 != Card::Levels));
-        // A low column shortens the cards, and keeps the sliders before what is only looked at.
+        // A low column leaves out cards, and keeps the sliders before what is only looked at.
         let lower = Rect::from_min_size(Pos2::ZERO, vec2(556.0, 450.0));
         let kept: Vec<_> = cards(lower, shown).iter().map(|c| c.0).collect();
         assert_eq!(kept, [Card::Clock, Card::System, Card::Levels]);
-        assert!(cards(lower, shown)[1].1.height() < placed[1].1.height());
     }
 
     #[test]
-    fn the_devices_are_listed_while_lower_bars_make_room_for_them() {
+    fn the_devices_are_listed_while_the_column_has_room_for_them() {
         let status = Status { bluetooth: Some(crate::system::Bluetooth { on: true, devices: Vec::new() }), ..status() };
         let reading = Reading { disks: vec![], ..Default::default() };
         let history = History::default();
         let shown = Shown { reading: &reading, history: &history, status: &status };
         let tall = |room| height(Card::Network, shown, room);
-        assert!(tall(Room::Low) > tall(Room::Tight));
+        assert!(tall(Room::Full) > tall(Room::Tight));
         let need = |room| CARDS.map(|c| height(c, shown, room)).iter().sum::<f32>() + 4.0 * BETWEEN;
         let column = |high: f32| Rect::from_min_size(Pos2::ZERO, vec2(556.0, high));
         assert!(room(column(need(Room::Full)), shown) == Room::Full);
-        assert!(room(column(need(Room::Low)), shown) == Room::Low);
-        assert!(room(column(need(Room::Low) - 5.0), shown) == Room::Tight);
+        assert!(room(column(need(Room::Full) - 5.0), shown) == Room::Tight);
     }
 
     /// What a click at `at` asks for.

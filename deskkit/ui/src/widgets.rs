@@ -221,18 +221,23 @@ pub fn icon(ui: &mut Ui, glyph: Glyph, size: f32, color: Color32) -> Response {
 }
 
 fn paint_bar(ui: &Ui, rect: Rect, fraction: f32, color: Color32) {
-    let radius = rect.height() / 2.0;
+    let radius = (rect.height() / 2.0).min(3.0);
     ui.painter().rect_filled(rect, radius, raise(ui));
     let lit = rect.width() * fraction.clamp(0.0, 1.0);
     if lit >= 1.0 {
-        let lit = Rect::from_min_size(rect.min, vec2(lit.max(rect.height()), rect.height()));
+        let lit = Rect::from_min_size(rect.min, vec2(lit.max(2.0 * radius), rect.height()));
         ui.painter().rect_filled(lit, radius, color);
     }
 }
 
 /// A bar with round ends, `fraction` of it lit in `color`.
 pub fn bar(ui: &mut Ui, width: f32, fraction: f32, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
+    bar_high(ui, vec2(width, 6.0), fraction, color);
+}
+
+/// The same in a room of `size`: as high as a line of text, it is a row of its own.
+pub fn bar_high(ui: &mut Ui, size: Vec2, fraction: f32, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     paint_bar(ui, rect, fraction, color);
 }
 
@@ -267,10 +272,7 @@ pub fn round(ui: &mut Ui, id: Option<Id>, glyph: Glyph, on: bool) -> bool {
     id.is_some_and(|id| ui.interact(rect, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked())
 }
 
-/// Up to this many processors are numbered under their bars.
-const NUMBERED: usize = 16;
-
-/// The load of every processor as a bar, 0 to 1, in a room of `size`, each with its figure under it while they are few.
+/// The load of every processor as a bar, 0 to 1, in a room of `size`, without figures.
 pub fn cores(ui: &mut Ui, loads: &[f32], size: Vec2) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let count = loads.len();
@@ -279,8 +281,7 @@ pub fn cores(ui: &mut Ui, loads: &[f32], size: Vec2) {
     }
     let gap = if count > 32 { 1.0 } else { 4.0 };
     let width = ((rect.width() - gap * (count - 1) as f32) / count as f32).min(80.0);
-    let numbered = count <= NUMBERED;
-    let bottom = rect.bottom() - if numbered { 16.0 } else { 0.0 };
+    let bottom = rect.bottom();
     for (i, &load) in loads.iter().enumerate() {
         let x = rect.left() + i as f32 * (width + gap);
         let room = Rect::from_min_max(pos2(x, rect.top()), pos2(x + width, bottom));
@@ -290,11 +291,6 @@ pub fn cores(ui: &mut Ui, loads: &[f32], size: Vec2) {
         if lit >= 1.0 {
             let bar = Rect::from_min_max(pos2(room.left(), room.bottom() - lit), room.max);
             ui.painter().rect_filled(bar, round.min(lit / 2.0), ink(ui));
-        }
-        if numbered {
-            let number = format!("{:.0}", load * 100.0);
-            let at = pos2(x + width / 2.0, bottom + 9.0);
-            text(ui.painter(), at, Align2::CENTER_CENTER, &number, 11.0, Weight::Regular, dim(ui), width + gap);
         }
     }
 }
