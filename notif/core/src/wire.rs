@@ -269,6 +269,9 @@ pub enum Event {
     },
     /// The config was read again.
     Reloaded,
+    /// A level was shown (`ui level`, as the volume and brightness keys do): the machine has this level now, so a
+    /// subscriber that shows levels (the hub's sliders) need not read it back.
+    Level(Level),
 }
 
 /// Standard base64 with padding.

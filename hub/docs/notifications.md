@@ -66,6 +66,8 @@ Nothing runs until the hub is live and the column wanted; then a session starts 
   X really removes a card); `Clear` is `dismiss all` and `clear-history`; `Dnd` adds or removes the mode `do-not-disturb`.
   A refused or failed act marks the list changed, so the next list is the truth.
 
+**Starting the daemon.** Nothing in the session starts `desk-notify`; it is D-Bus activated by the first notification. When the first connection fails and the socket file does not exist, the real source (`Daemon::new`, not `Daemon::at`, so tests never touch the bus) asks the session bus once to start `org.freedesktop.Notifications` (`dbus-send … StartServiceByName`, detached, errors ignored), and the watch below finds the socket when it appears.
+
 **Connecting, and why it is idle-friendly.** There is no polling loop. While there is no daemon, the reader blocks in
 `poll(2)` on an inotify watch of the runtime directory for the creation of the socket's name (and an eventfd that ends the
 session), so a daemon that starts later is found at once and a missing one costs nothing. When the connection ends (the

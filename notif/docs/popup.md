@@ -65,8 +65,8 @@ card at the top of the stack, the popups below it, with nothing to grab. It take
 the input region), is replaced by the next card and goes after `stays(ui)` (1.2 s for a level), when the surface closes
 up or goes if nothing else is shown. A new kind is: a variant of `wire::Ui`, a card in deskkit with its
 `SystemCard` variant (its `height`, its drawing), `system_card` and `stays` in `ui.rs`, a `notifctl ui` word, and a
-specimen. The compositor's volume, mute and brightness keys run `notifctl ui level`
-(`compositor/compositor/src/config.rs`).
+specimen. The compositor's volume, mute and brightness keys run `notifctl level …`
+(`compositor/compositor/src/config.rs`), which changes the level, shows this card and starts the daemon if needed.
 
 ## What the popup does not do
 

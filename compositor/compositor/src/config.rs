@@ -29,56 +29,14 @@ const HUB: Tool = Tool {
 /// The laptop's own screen.
 const PANEL: &str = "eDP-1";
 
-/// Shows a sound device's level as a slider (`notifctl ui level`, which is no notification: nothing is queued or kept).
-macro_rules! show_sound {
-    ($device:literal, $kind:literal) => {
-        concat!(
-            r#"v=$(wpctl get-volume "#,
-            $device,
-            r#"); p=$(echo "$v" | awk '{printf "%d", $2*100+0.5}'); "#,
-            r#"case $v in *MUTED*) notifctl ui level "#,
-            $kind,
-            r#" "$p" muted;; *) notifctl ui level "#,
-            $kind,
-            r#" "$p";; esac"#
-        )
-    };
-}
-macro_rules! sound {
-    ($change:literal, $device:literal, $kind:literal) => {
-        concat!(
-            "wpctl ",
-            $change,
-            " ",
-            $device,
-            " && { ",
-            show_sound!($device, $kind),
-            "; }"
-        )
-    };
-}
-const VOLUME_UP: &str = sound!(
-    "set-volume -l 1 @DEFAULT_AUDIO_SINK@ 2%+",
-    "@DEFAULT_AUDIO_SINK@",
-    "volume"
-);
-const VOLUME_DOWN: &str = sound!(
-    "set-volume @DEFAULT_AUDIO_SINK@ 2%-",
-    "@DEFAULT_AUDIO_SINK@",
-    "volume"
-);
-const MUTE: &str = sound!(
-    "set-mute @DEFAULT_AUDIO_SINK@ toggle",
-    "@DEFAULT_AUDIO_SINK@",
-    "volume"
-);
-const MIC_MUTE: &str = sound!(
-    "set-mute @DEFAULT_AUDIO_SOURCE@ toggle",
-    "@DEFAULT_AUDIO_SOURCE@",
-    "input"
-);
-const BRIGHTNESS_UP: &str = r#"brightnessctl -e4 -n2 set 5%+ -m | cut -d, -f4 | tr -d % | xargs -r notifctl ui level brightness"#;
-const BRIGHTNESS_DOWN: &str = r#"brightnessctl -e4 -n2 set 5%- -m | cut -d, -f4 | tr -d % | xargs -r notifctl ui level brightness"#;
+/// The level keys: `notifctl level` changes the level with the system's tool, shows it as a slider (no notification:
+/// nothing is queued or kept) and tells the hub, which need not read it back.
+const VOLUME_UP: &str = "notifctl level volume up";
+const VOLUME_DOWN: &str = "notifctl level volume down";
+const MUTE: &str = "notifctl level volume mute";
+const MIC_MUTE: &str = "notifctl level input mute";
+const BRIGHTNESS_UP: &str = "notifctl level brightness up";
+const BRIGHTNESS_DOWN: &str = "notifctl level brightness down";
 
 const SUPER: Mods = Mods {
     logo: true,

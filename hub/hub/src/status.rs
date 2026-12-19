@@ -8,7 +8,11 @@ use std::{
     collections::HashMap,
     fs,
     path::Path,
-    sync::mpsc::{self, Receiver, Sender},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, Sender},
+    },
     time::Duration,
 };
 
@@ -16,6 +20,7 @@ use deskkit::{
     monitor::Set,
     system::{Bluetooth, Device, DeviceKind, Status},
 };
+use notif_core::wire::{Level, LevelKind};
 use zbus::{
     blocking::{Connection, Proxy, connection},
     proxy::MethodFlags,
@@ -33,6 +38,8 @@ const BUS_TIMEOUT: Duration = Duration::from_secs(2);
 enum Ask {
     Read,
     Set(Set),
+    /// A level the desktop has just set (the volume and brightness keys, through `notifctl level`).
+    Pushed(Level),
 }
 
 /// The reading thread, from the outside.
@@ -46,18 +53,41 @@ impl Watch {
     pub fn new(wake: impl Fn() + Send + 'static) -> Self {
         let (ask, asked) = mpsc::channel();
         let (send, got) = mpsc::channel();
+        let pushes = ask.clone();
         std::thread::spawn(move || {
             let mut bus = None;
             let mut last = Some(Status::default());
+            let mut now = Status::default();
+            let listening = Arc::new(AtomicBool::new(false));
             while let Ok(first) = asked.recv() {
                 // All that waits is taken at once: a dragged slider asks faster than a program runs.
-                let sets = latest(std::iter::once(first).chain(asked.try_iter()));
+                let batch: Vec<Ask> = std::iter::once(first).chain(asked.try_iter()).collect();
+                let pushed_levels: Vec<Level> =
+                    batch.iter().filter_map(|a| if let Ask::Pushed(l) = a { Some(*l) } else { None }).collect();
+                if !pushed_levels.is_empty() {
+                    pushed_levels.into_iter().for_each(|level| pushed(&mut now, level));
+                    last = Some(now.clone());
+                    if send.send(now.clone()).is_err() {
+                        break;
+                    }
+                    wake();
+                    if batch.iter().all(|a| matches!(a, Ask::Pushed(_))) {
+                        continue;
+                    }
+                }
+                // The keys tell of their changes through the notification daemon: listen to it, when it is there. It
+                // is looked for again at every reading, which the hub makes anyway, so nothing polls for it.
+                if batch.iter().any(|a| matches!(a, Ask::Read)) && !listening.load(Ordering::Relaxed) {
+                    listen(&pushes, &listening);
+                }
+                let sets = latest(batch.into_iter());
                 if !sets.is_empty() {
                     sets.iter().for_each(|&set| apply(&mut bus, set));
                     // What was asked for is already on the screen: it is corrected even by the same reading.
                     last = None;
                 }
                 let status = read(&mut bus);
+                now = status.clone();
                 if last.as_ref() != Some(&status) {
                     last = Some(status.clone());
                     if send.send(status).is_err() {
@@ -83,6 +113,46 @@ impl Watch {
     /// The newest reading that has not been taken.
     pub fn take(&self) -> Option<Status> {
         self.got.try_iter().last()
+    }
+}
+
+/// Follows the notification daemon's levels on a thread of its own, if the daemon is there: each is sent as `Pushed`.
+/// The thread ends with the connection, and `listening` says whether it lives.
+fn listen(to: &Sender<Ask>, listening: &Arc<AtomicBool>) {
+    let (Some(dir), display) = (std::env::var_os("XDG_RUNTIME_DIR"), std::env::var_os("WAYLAND_DISPLAY")) else {
+        return;
+    };
+    let path = notif_core::wire::socket_path(dir.as_ref(), &display.unwrap_or_default());
+    let Ok(client) = notif_core::client::Client::connect(&path) else { return };
+    let _ = client.set_timeout(Some(BUS_TIMEOUT));
+    let Ok((_, events)) = client.subscribe() else { return };
+    let _ = events.set_timeout(None);
+    listening.store(true, Ordering::Relaxed);
+    let (to, listening) = (to.clone(), listening.clone());
+    std::thread::spawn(move || {
+        for event in events {
+            match event {
+                Ok(notif_core::wire::Event::Level(level)) if to.send(Ask::Pushed(level)).is_err() => break,
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        listening.store(false, Ordering::Relaxed);
+    });
+}
+
+/// What the status is after the daemon was told of `level`.
+fn pushed(status: &mut Status, level: Level) {
+    let value = f32::from(level.percent) / 100.0;
+    match level.kind {
+        LevelKind::Brightness => status.brightness = Some(value),
+        LevelKind::Volume | LevelKind::Input => {
+            let volume = if level.kind == LevelKind::Volume { &mut status.output } else { &mut status.input };
+            if let Some(v) = volume {
+                v.level = value;
+                v.muted = level.muted;
+            }
+        }
     }
 }
 

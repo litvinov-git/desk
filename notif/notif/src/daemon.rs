@@ -11,7 +11,7 @@ use std::{
 
 use notif_core::{
     Center, CenterError, Config, Effect, Notice, Now,
-    wire::{Command, ErrorCode, Event, ImageData, Reply, Request, Target, base64},
+    wire::{Command, ErrorCode, Event, ImageData, Reply, Request, Target, Ui, base64},
 };
 use serde_json::Value;
 
@@ -171,6 +171,9 @@ impl<S: Signals> Daemon<S> {
             Command::Ping => Value::Null,
             Command::Ui(ui) => {
                 self.presenter.ui(&ui);
+                match ui {
+                    Ui::Level(level) => self.broadcast(&Event::Level(level)),
+                }
                 Value::Null
             }
             Command::Dismiss { target } => json(&self.center.dismiss(target).map_err(center_error)?),

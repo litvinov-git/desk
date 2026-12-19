@@ -68,7 +68,7 @@ EGL. Source in `hub/src/`:
   callback comes: the hub asks for one when a reading is due, so nothing is read while the compositor does not draw it
   (the screen is locked, or windows cover the hub: `render/frames.rs`); the card away is the exception
   (`background_stats`, `mini.md`). The graphs hold the last 60 readings and have
-  no gap marks. The links and levels (`status.rs`) are asked for with each reading and arrive when they arrive; what
+  no gap marks. The links and levels (`status.rs`) are asked for with each reading and arrive when they arrive (the volume and brightness keys also push their level at once through the daemon's `level` event); what
   the machine lacks, or what does not answer, is left out.
 - The pointer highlights the row it moves over, scrolls a list with the wheel or a touchpad and shows the hand over a
   row. Where it rests when it arrives (the windows were hidden under it) does not take the highlight.

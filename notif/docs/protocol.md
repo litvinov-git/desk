@@ -24,7 +24,7 @@ read, else 0), `bad-arguments`, `too-long`, `not-found`, `failed`. A request is 
 |---|---|---|
 | `ping` | | `null` |
 | `dismiss` | `target`: `"latest"` (the top one shown), `"all"`, `{"id":N}`, `{"group":N}` (all in N's group; only N without `group-by`) | the ids closed (reason 2) |
-| `ui` | `ui`: the card, which is the second tag of the request: `"level"` with `kind` (`"volume"`, `"input"`, `"brightness"`), `percent` (0 to 100) and `muted` (bool, optional) | `null`. A card of the system's own UI, not a notification: shown by the popups for a moment (a level 1.2 s; the next card replaces it) and kept nowhere: no id, queue, history, signal or event. `{"id":1,"cmd":"ui","ui":"level","kind":"volume","percent":42}`; `notifctl ui level volume 42 [muted]` is what the volume and brightness keys run. Kinds to come (a device or a network coming up) are more cards of the same command |
+| `ui` | `ui`: the card, which is the second tag of the request: `"level"` with `kind` (`"volume"`, `"input"`, `"brightness"`), `percent` (0 to 100) and `muted` (bool, optional) | `null`. A card of the system's own UI, not a notification: shown by the popups for a moment (a level 1.2 s; the next card replaces it) and kept nowhere: no id, queue, history, signal or event. `{"id":1,"cmd":"ui","ui":"level","kind":"volume","percent":42}`; `notifctl level volume|input|brightness up|down|mute [STEP]` is what the volume and brightness keys run: it changes the level with the system's tool (`wpctl`, else `pactl`; `brightnessctl`), then sends this command with the result, and starts the daemon by D-Bus activation if it is not running (`ctl/src/level.rs`). Kinds to come (a device or a network coming up) are more cards of the same command |
 | `invoke` | `notification`: N or absent (the top one shown), `action`: key or absent (`default`) | N. Sends `ActionInvoked`, then dismisses unless resident. Error if there is no such action |
 | `list` | | `[Info]`: active, newest first (the order of the group-by) |
 | `history` | | `[Info]`: closed, newest first, with `reason` |
@@ -62,6 +62,7 @@ and an `event` key:
 | `history-cleared` | | |
 | `forgotten` | `id` | removed from the history by `forget` (an active one is first `closed`) |
 | `reloaded` | | the config was read again (what is visible may have changed: a `shown` follows if so) |
+| `level` | `kind`, `percent`, `muted` | a level was shown (`ui level`): the machine has this level now. The hub follows it for its sliders instead of reading the level back |
 
 A client that falls behind is dropped: a line that cannot be written at once ends the subscription (the daemon never
 waits for a client). Reconnect and take the snapshot again. The center should do that on any read error.

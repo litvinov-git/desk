@@ -121,7 +121,7 @@ impl Model {
             Mode { modes } => self.modes = modes,
             HistoryCleared => self.history.clear(),
             Forgotten { id } => self.remove(id),
-            Invoked { .. } | Shown { .. } | Reloaded => return false,
+            Invoked { .. } | Shown { .. } | Reloaded | Level(_) => return false,
         }
         true
     }
@@ -386,7 +386,7 @@ struct Session {
 }
 
 impl Session {
-    fn start(ctx: &Context, path: PathBuf) -> io::Result<Self> {
+    fn start(ctx: &Context, path: PathBuf, activate: bool) -> io::Result<Self> {
         let ctl = Arc::new(Ctl::new()?);
         let model = Model::default();
         let shared = Arc::new(Shared { state: Mutex::new(State { model, dirty: false, minute: 0 }), ctx: ctx.clone() });
@@ -397,7 +397,9 @@ impl Session {
         }
         {
             let (shared, ctl, jobs) = (shared.clone(), ctl.clone(), jobs.clone());
-            std::thread::Builder::new().name("notifs".into()).spawn(move || reader(&shared, &ctl, &path, &jobs))?;
+            std::thread::Builder::new()
+                .name("notifs".into())
+                .spawn(move || reader(&shared, &ctl, &path, &jobs, activate))?;
         }
         Ok(Self { shared, ctl, jobs })
     }
@@ -505,7 +507,7 @@ fn connect(path: &Path) -> Result<(Snapshot, notif_core::client::Events), Client
 /// bound it and not yet listened (a few tries, 50 ms doubling) or a dead one's leftover (then the wait is for a new
 /// file); and a connection that ended at once again and again, which waits 1 s doubling up to 30 s, so that a daemon
 /// that drops the center cannot be hammered.
-fn reader(shared: &Arc<Shared>, ctl: &Ctl, path: &Path, jobs: &mpsc::Sender<Job>) {
+fn reader(shared: &Arc<Shared>, ctl: &Ctl, path: &Path, jobs: &mpsc::Sender<Job>, mut activate: bool) {
     let appears = path.parent().zip(path.file_name()).and_then(|(dir, name)| Appears::new(dir, name));
     let (mut refused, mut pause) = (0u32, Duration::from_secs(1));
     // Whether the center was told, since it last had a connection, that there is none: not before a first try failed.
@@ -531,6 +533,11 @@ fn reader(shared: &Arc<Shared>, ctl: &Ctl, path: &Path, jobs: &mpsc::Sender<Job>
                 }
             }
             Err(_) => {
+                // Nothing starts the daemon with the session, only the first notification does (D-Bus activation):
+                // ask the bus once. Its socket appearing is what the wait below is for.
+                if std::mem::take(&mut activate) && !path.exists() {
+                    start_service();
+                }
                 if !std::mem::replace(&mut told, true) {
                     let state = shared.lock();
                     shared.changed(state);
@@ -554,6 +561,29 @@ fn reader(shared: &Arc<Shared>, ctl: &Ctl, path: &Path, jobs: &mpsc::Sender<Job>
             }
         }
     }
+}
+
+/// Asks the session bus to start the notification service (`org.freedesktop.Notifications`, which the daemon's service
+/// file names), as a first notification would. Nothing is waited for, and nothing is said if there is no `dbus-send` or
+/// no bus: the center then says what it says without a daemon.
+fn start_service() {
+    use std::process::{Command, Stdio};
+    let _ = Command::new("dbus-send")
+        .args([
+            "--session",
+            "--dest=org.freedesktop.DBus",
+            "--type=method_call",
+            "--reply-timeout=5000",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus.StartServiceByName",
+            "string:org.freedesktop.Notifications",
+            "uint32:0",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|mut child| std::thread::spawn(move || child.wait()));
 }
 
 /// One connection's life: the snapshot taken in, then every event, until the daemon goes or the session is stopped.
@@ -700,6 +730,8 @@ pub struct Daemon {
     ctx: Option<Context>,
     wanted: bool,
     session: Option<Session>,
+    /// Whether to ask the bus to start the daemon when it is not there (not in tests).
+    activate: bool,
     /// The "no service" has been said (without a session there is nothing else to say).
     told: bool,
 }
@@ -709,11 +741,13 @@ impl Daemon {
     pub fn new() -> Self {
         let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|d| d.is_absolute());
         let display = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default();
-        Self::at(dir.map(|dir| wire::socket_path(&dir, &display)), Box::new(Local))
+        let mut daemon = Self::at(dir.map(|dir| wire::socket_path(&dir, &display)), Box::new(Local));
+        daemon.activate = true;
+        daemon
     }
 
     fn at(path: Option<PathBuf>, zone: Box<dyn Zone>) -> Self {
-        Self { path, zone, ctx: None, wanted: false, session: None, told: false }
+        Self { path, zone, ctx: None, wanted: false, session: None, activate: false, told: false }
     }
 
     /// Starts or ends the session as the hub's state asks.
@@ -723,7 +757,8 @@ impl Daemon {
             // Its threads end by themselves; nothing is kept.
             self.session = None;
         } else if self.session.is_none() {
-            self.session = self.path.clone().and_then(|path| Session::start(self.ctx.as_ref()?, path).ok());
+            self.session =
+                self.path.clone().and_then(|path| Session::start(self.ctx.as_ref()?, path, self.activate).ok());
         }
     }
 }

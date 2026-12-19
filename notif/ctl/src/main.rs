@@ -1,11 +1,18 @@
 //! `notifctl`: the command line client of `desk-notify`, in the manner of `makoctl`.
 
-use std::{env, path::PathBuf, process::ExitCode};
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::{Command as Process, ExitCode, Stdio},
+    time::{Duration, Instant},
+};
 
 use notif_core::{
     client::{Client, ClientError},
     wire::{Command, Event, Info, Level, LevelKind, ModeOp, Target, Ui, socket_path},
 };
+
+mod level;
 
 const USAGE: &str = "\
 usage: notifctl COMMAND [ARGS]
@@ -25,6 +32,11 @@ usage: notifctl COMMAND [ARGS]
   reload                             read ~/.config/desk/notif.toml again
   watch                              print the events as JSON lines until the daemon goes
 
+  level volume|input|brightness up|down|mute [STEP]
+                                     change a level with the system's tool (wpctl or pactl, brightnessctl: by 2% for
+                                     sound, 5% for the brightness unless STEP says), then show it as `ui level` does and
+                                     tell the subscribers; starts the daemon if it is not running
+
 exit status: 0 done, 1 the daemon refused or an error, 2 wrong usage, 3 no daemon is running";
 
 fn main() -> ExitCode {
@@ -34,6 +46,10 @@ fn main() -> ExitCode {
         Err(Failure::Usage(message)) => {
             eprintln!("notifctl: {message}\n\n{USAGE}");
             ExitCode::from(2)
+        }
+        Err(Failure::Tool(message)) => {
+            eprintln!("notifctl: {message}");
+            ExitCode::FAILURE
         }
         Err(Failure::Daemon(ClientError::Io(e)))
             if e.kind() == std::io::ErrorKind::NotFound || e.kind() == std::io::ErrorKind::ConnectionRefused =>
@@ -50,6 +66,8 @@ fn main() -> ExitCode {
 
 enum Failure {
     Usage(String),
+    /// The system's tool failed.
+    Tool(String),
     Daemon(ClientError),
 }
 
@@ -57,6 +75,37 @@ impl From<ClientError> for Failure {
     fn from(e: ClientError) -> Self {
         Failure::Daemon(e)
     }
+}
+
+/// Asks the session bus to start the notification service (the daemon's service file names it), then waits for the
+/// daemon's socket to take connections, a couple of seconds at most. Says whether it did.
+fn start_service(path: &Path) -> bool {
+    let started = Process::new("dbus-send")
+        .args([
+            "--session",
+            "--dest=org.freedesktop.DBus",
+            "--type=method_call",
+            "--reply-timeout=5000",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus.StartServiceByName",
+            "string:org.freedesktop.Notifications",
+            "uint32:0",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    if !started.is_ok_and(|s| s.success()) {
+        return false;
+    }
+    let until = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < until {
+        if Client::connect(path).is_ok() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    false
 }
 
 fn usage<T>(message: impl Into<String>) -> Result<T, Failure> {
@@ -142,10 +191,22 @@ fn run(args: &[String]) -> Result<(), Failure> {
             }
         }
         "ui" => ui(&rest)?,
+        "level" => {
+            let (kind, change, step) = level::parse(&rest).map_err(Failure::Usage)?;
+            // The change is made whether or not there is a daemon to show it.
+            let level = level::apply(kind, change, step).map_err(Failure::Tool)?;
+            Command::Ui(Ui::Level(level))
+        }
         "mode" => Command::Mode { op: mode_op(&rest)? },
         other => return usage(format!("unknown command \"{other}\"")),
     };
-    let mut client = Client::connect(&socket()?)?;
+    let path = socket()?;
+    let mut client = match Client::connect(&path) {
+        // Nothing starts the daemon with the session; the first notification does (D-Bus activation). A level is
+        // shown at once, so ask the bus to start it and wait for its socket.
+        Err(ClientError::Io(_)) if matches!(command, Command::Ui(_)) && start_service(&path) => Client::connect(&path)?,
+        other => other?,
+    };
     let command = match command {
         Command::Dismiss { target: Target::Group(0) } => {
             let shown = client.ask_as::<Vec<Info>>(Command::List)?.into_iter().find(|i| i.visible);
